@@ -1,0 +1,11 @@
+{
+  "name": "ants-engine",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@yowasp/clang": "22.0.0-git20695-13"
+  }
+}

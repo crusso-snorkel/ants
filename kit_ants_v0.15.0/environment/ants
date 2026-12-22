@@ -1,0 +1,171 @@
+#!/usr/bin/env node
+// ants command and static editor server. The practice service compiles and runs programs.
+const fs=require('node:fs');
+const http=require('node:http');
+const https=require('node:https');
+const path=require('node:path');
+const {parseArgs}=require('node:util');
+
+const engine=process.env.ARC_ANTS_URL??'http://engine:8080';
+const localAssets=path.join(__dirname,'ui/public');
+const assets=fs.existsSync(localAssets)?localAssets:'/usr/local/share/ants/ui';
+const pages=process.env.ARC_ANTS_UI??assets;
+const {practiceRequest,progressText,runBudgetMs}=require(path.join(assets,'practice-client.js'));
+const offline='No Ants engine at '+engine;
+const usage=`ants · Write a C++17 program in a .cpp, .cc or .cxx file.
+
+  ants tasks                                    list the practice tasks
+  ants train PROGRAM                            play in order until the first failure
+  ants train PROGRAM <task> [task ...]          show how each task ended
+  ants replay PROGRAM <task> [out.json]         save a replay (large replays are sampled)
+  ants submission PROGRAM [title]               print the program as a submission
+  ants ui [port]                                serve the UI on this port (default 3000)
+
+Practice options for train and replay (Ctrl+C stops a run)
+  --max-turns N             turns per task (default 20000)
+  --timeout SECONDS         play time per task (0.001 to 7200, default 7200)
+  --time                    show task results with elapsed seconds
+
+Train options
+  --all                     use the whole catalog (default without task numbers)
+  --continue-on-failure     try every task (default with task numbers)
+  --stop-on-failure         stop at the first failure (default for the catalog)`;
+
+const call=(...args)=>practiceRequest(engine,...args);
+function program(file){
+  if(!/\.(cpp|cc|cxx)$/i.test(file))throw Error('Use a C++ program (.cpp, .cc or .cxx).');
+  const bytes=fs.readFileSync(file);
+  // Preserve every source byte, including a possible UTF-8 byte order mark.
+  try{return {language:'cpp',source:new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes)};}
+  catch{throw Error('Save '+file+' as UTF-8.');}
+}
+function number(task){
+  if(!/^\d+$/.test(task))throw Error(task+' is not a task number. `ants tasks` lists them.');
+  return Number(task);
+}
+function ended(task,run){
+  const outcome='Practice Task '+task+' · '+run.reason;
+  if(run.reason.includes('timed out'))return outcome+' · '+(run.ticks-1).toLocaleString('en-US')+' confirmed turns';
+  return outcome+' after '+run.ticks.toLocaleString('en-US')+(run.ticks===1?' turn':' turns');
+}
+
+function report(label,everyUpdate=false){
+  let updates=0;
+  return progress=>{
+    updates++;
+    if(everyUpdate || process.stderr.isTTY || updates===1 || updates%5===0)
+      console.error(label+' · '+progressText(progress));
+  };
+}
+
+async function practice(command,args){
+  const replay=command==='replay';
+  const flag={type:'boolean'};
+  const {values,positionals:[file,...ids]}=parseArgs({args,allowPositionals:true,options:{
+    'max-turns':{type:'string'},timeout:{type:'string'},time:flag,
+    ...(!replay && {all:flag,'continue-on-failure':flag,'stop-on-failure':flag})
+  }});
+  if(!file || (replay && ![1,2].includes(ids.length)))throw Error(usage);
+  if(values.all && ids.length)throw Error('Choose --all or a list of task numbers.');
+  if(values['continue-on-failure'] && values['stop-on-failure'])throw Error('Choose one failure mode.');
+  const limits={};
+  if(values['max-turns']!==undefined){
+    limits.maxTurns=Number(values['max-turns']);
+    if(!Number.isSafeInteger(limits.maxTurns) || limits.maxTurns<1)throw Error('--max-turns needs a positive integer.');
+  }
+  if(values.timeout!==undefined){
+    limits.timeout=Number(values.timeout);
+    if(!(limits.timeout>=0.001 && limits.timeout<=7200))throw Error('--timeout needs 0.001 to 7200 seconds.');
+  }
+  const code=program(file), signal=AbortSignal.timeout(runBudgetMs), start=performance.now();
+  const catalog=!ids.length, keepGoing=values['continue-on-failure'] || (!catalog && !values['stop-on-failure']);
+  const tasks=catalog?(await call('tasks',undefined,signal)).tasks:
+    (replay?ids.slice(0,1):ids).map(id=>({task:number(id)}));
+  const {bytes}=await call('check',code,signal,report('Checking program',values.time));
+  let solved=0,passed=0,failed=0;
+  for(const {task,kind} of tasks){
+    const mode=replay?true:catalog?false:'final';
+    let run;
+    try{run=await call('simulate',{...code,task,replay:mode,...limits},signal,report('Practice Task '+task,values.time));}
+    catch(error){
+      if(!signal.aborted || !catalog)throw error;
+      console.error('Practice time limit reached on task '+task);
+      break;
+    }
+    const summary=ended(task,run)+(values.time?' · '+(run.elapsedMs/1000).toFixed(3)+' s':'');
+    if(replay){
+      const out=ids[1]??'replay-'+task+'.json';
+      fs.writeFileSync(out,JSON.stringify(run));
+      console.log(summary+' · saved '+out);
+      return;
+    }
+    if(!catalog){
+      console.log(summary);
+      console.log(run.picture.join('\n'));
+    }else if(!run.passed || keepGoing || values.time)console.log(summary+' ('+kind+')');
+    if(run.passed){
+      passed++;
+      if(!failed)solved++;
+    }else{
+      failed++;
+      if(!keepGoing)break;
+    }
+  }
+  if(values.time)console.error('Total · '+((performance.now()-start)/1000).toFixed(3)+' s');
+  if(catalog){
+    const score=solved?100001*solved+100000-bytes:0;
+    console.log(JSON.stringify({score,solved,tasks:tasks.length,bytes,...(keepGoing && {passed,failed})}));
+  }
+}
+async function submission(file,title){
+  const code=program(file);
+  await call('check',code,undefined,report('Checking program'));
+  console.log(JSON.stringify({language:code.language,program:code.source,title:title||undefined}));
+}
+
+function forward(request,response){
+  const client=engine.startsWith('https:')?https:http;
+  const upstream=client.request(engine+request.url,{
+    method:request.method,headers:{'Content-Type':'application/json'}
+  },result=>{
+    response.writeHead(result.statusCode,{'Content-Type':result.headers['content-type']??'application/json'});
+    result.on('error',()=>response.destroy()).pipe(response);
+  });
+  upstream.on('error',()=>{
+    if(!response.headersSent)response.writeHead(502,{'Content-Type':'application/json'}).end(JSON.stringify({error:offline}));
+  });
+  response.on('close',()=>upstream.destroy());
+  request.on('error',()=>upstream.destroy()).pipe(upstream);
+}
+const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.ico':'image/x-icon'};
+function ui(port='3000'){
+  if(!/^\d+$/.test(port) || Number(port)>65535)throw Error(port+' is not a port number.');
+  const server=http.createServer((request,response)=>{
+    response.setHeader('Cache-Control','no-store');
+    if(request.url.startsWith('/api/') && ['GET','POST'].includes(request.method))return forward(request,response);
+    const url=request.url.split('?')[0], file=url==='/'?'index.html':url.slice(1);
+    const type=types[path.extname(file)];
+    if(!['GET','HEAD'].includes(request.method) || !type || !/^[\w.-]+$/.test(file))return response.writeHead(404).end();
+    fs.readFile(path.join(pages,file),(error,body)=>{
+      if(error)return response.writeHead(404).end();
+      response.writeHead(200,{'Content-Type':type+'; charset=utf-8'}).end(body);
+    });
+  });
+  // Published container ports must be reachable from outside the container.
+  server.listen(Number(port),process.env.ARC_ANTS_HOST??'0.0.0.0',()=>{
+    console.log('The Ants UI is on port '+server.address().port);
+  });
+}
+async function main(command,...args){
+  if(command==='train' || command==='replay')return practice(command,args);
+  if(command==='--help' || command==='help')return console.log(usage);
+  if(command==='submission' && [1,2].includes(args.length))return submission(...args);
+  if(command==='ui' && args.length<2)return ui(...args);
+  if(command==='tasks' && !args.length){
+    for(const {task,kind} of (await call('tasks')).tasks)console.log(task,kind);
+    return;
+  }
+  throw Error(usage);
+}
+process.stdout.on('error',error=>{if(error.code==='EPIPE')process.exit(0);throw error;});
+main(...process.argv.slice(2)).catch(error=>{console.error(error.message);process.exitCode=1;});

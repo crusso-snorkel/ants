@@ -1,0 +1,28 @@
+services:
+  main:
+    build:
+      context: environment
+    profiles:
+    - main
+    stdin_open: true
+    tty: true
+    depends_on:
+      engine:
+        condition: service_healthy
+    ports:
+    - 127.0.0.1:3000:3000
+  engine:
+    build:
+      context: services/engine
+      args:
+        VERSION: v0.15.0
+    environment: {}
+    ports:
+    - 127.0.0.1:8080:8080
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - node /srv/health.js
+      interval: 1s
+      timeout: 5s
+      retries: 120

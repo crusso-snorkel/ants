@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f8f8f6"><title>Ants</title><link rel="icon" href="/ants.svg">
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/player.css"></head>
+<body><header><div class="bar">
+  <div class="bar-start"><button id="page-back" class="ghost" type="button" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Back</button><a class="brand" href="#/" aria-label="Ants home"><img src="/ants.svg" alt="" width="32" height="32">Ants</a></div>
+  <div id="program-actions"><button id="open-help" class="ghost" type="button" aria-haspopup="dialog" aria-controls="help-dialog">Help</button></div>
+</div></header>
+<dialog id="help-dialog" aria-labelledby="help-title" aria-describedby="help-message" closedby="any">
+  <div class="row"><h2 id="help-title">Help</h2>
+    <form method="dialog"><button class="dismiss" aria-label="Close help" title="Close" autofocus><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+  </div>
+  <p id="help-message">Please ping Slack for help/troubleshooting.</p>
+</dialog>
+<main id="app"><p role="status">Loading…</p></main><div id="notice" role="alert"></div>
+<template id="suite-results-template">
+  <dialog class="suite-results" aria-labelledby="suite-title">
+    <div class="suite-heading">
+      <h2 id="suite-title"></h2>
+      <div class="tabs suite-filters" role="group" aria-label="Filter task results">
+        <button type="button" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" data-filter="passed" aria-pressed="false">Passed</button>
+        <button type="button" data-filter="failed" aria-pressed="false">Failed</button>
+      </div>
+      <form method="dialog"><button class="dismiss" autofocus aria-label="Close suite results" title="Close">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button></form>
+    </div>
+    <dl class="suite-stats">
+      <div><dt>Practice score</dt><dd data-score>—</dd></div>
+      <div><dt>Passed</dt><dd data-passed>0</dd></div>
+      <div><dt>Failed</dt><dd data-failed>0</dd></div>
+    </dl>
+    <div class="suite-progress">
+      <div class="suite-meter">
+        <div class="suite-progress-labels">
+          <p role="status">Checking program…</p>
+          <span class="suite-estimate"></span>
+        </div>
+        <progress value="0" aria-label="Suite progress"></progress>
+      </div>
+      <button type="button" class="stop-suite">Stop run</button>
+    </div>
+    <p class="suite-empty" hidden></p>
+    <div class="gallery suite-gallery" role="group" aria-label="Task results"></div>
+  </dialog>
+</template>
+<template id="api-template">
+  <dialog id="api-dialog" aria-labelledby="api-title" closedby="any">
+    <div class="api-heading">
+      <h2 id="api-title">C++17 API</h2>
+      <form method="dialog"><button class="dismiss" aria-label="Close API" title="Close">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button></form>
+    </div>
+    <div class="api-tabs" role="tablist" aria-label="API topics">
+      <button type="button" role="tab" id="tab-program" aria-controls="api-program" aria-selected="true">Program</button>
+      <button type="button" role="tab" id="tab-sensors" aria-controls="api-sensors" aria-selected="false" tabindex="-1">Sensing</button>
+      <button type="button" role="tab" id="tab-actions" aria-controls="api-actions" aria-selected="false" tabindex="-1">Actions</button>
+      <button type="button" role="tab" id="tab-memory" aria-controls="api-memory" aria-selected="false" tabindex="-1">Memory</button>
+    </div>
+    <section class="api-pane" id="api-program" role="tabpanel" aria-labelledby="tab-program" tabindex="0">
+      <h3>Program</h3>
+      <p>Define <code>Action step()</code> in a single C++17 source file. Player objects on screen will run this program every frame. Figure out how the puzzles work, and write a program that solves each puzzle in 20,000 frames or less.</p>
+      <div class="api-snippet">
+        <div class="snippet-bar"><h4>Starter program</h4></div>
+        <pre><code>Action <em>step</em>() {
+    <b>if</b> (memory[<span>"turn"</span>]++ &gt;= 100) <b>return</b> <em>done</em>();
+    Tile east = <em>sense</em>(1, 0);
+    <b>return</b> <em>move</em>(east.object == Object::Empty ? <span>'E'</span> : <span>'S'</span>);
+}</code></pre>
+      </div>
+      <dl>
+        <div><dt><code>step()</code></dt><dd>Called once per player per turn with fresh C++ state. Returns one action.</dd></div>
+        <div><dt><code>player_id</code></dt><dd>The current player’s zero-based integer ID.</dd></div>
+        <div><dt>Source</dt><dd>Up to 100,000 UTF-8 bytes. The compiled WebAssembly module may be up to 2 MiB.</dd></div>
+        <div><dt>Resources</dt><dd>64 KiB stack and up to 16 MiB of linear memory per call. No exceptions, RTTI or system I/O.</dd></div>
+      </dl>
+    </section>
+    <section class="api-pane" id="api-sensors" role="tabpanel" aria-labelledby="tab-sensors" tabindex="0" hidden>
+      <h3><code>sense(dx, dy)</code></h3>
+      <p>Returns a <code>Tile</code> from the start of the turn. Both offsets are integers from −2 to 2 relative to the player. Positive x is east and positive y is south.</p>
+      <div class="api-snippet">
+        <div class="snippet-bar"><h4>Sensing example</h4></div>
+        <pre><code>Action <em>step</em>() {
+    <b>if</b> (memory[<span>"turn"</span>]++ &gt;= 100) <b>return</b> <em>done</em>();
+
+    Tile here = <em>sense</em>(0, 0);
+    <b>if</b> (here.paint == -1) <b>return</b> <em>paint</em>(3);
+
+    Tile east = <em>sense</em>(1, 0);
+    <b>if</b> (east.object == Object::Empty) <b>return</b> <em>move</em>(<span>'E'</span>);
+
+    Tile north = <em>sense</em>(0, -1);
+    <b>if</b> (north.role == Tile::Floor &amp;&amp;
+        north.object == Object::Empty) <b>return</b> <em>move</em>(<span>'N'</span>);
+    <b>return</b> <em>wait</em>();
+}</code></pre>
+      </div>
+      <dl>
+        <div><dt><code>role</code></dt><dd><code>Tile::Floor</code>, <code>Tile::Target</code>, <code>Tile::Input</code>, <code>Tile::Output</code>, <code>Tile::Test</code>, <code>Tile::Answer</code></dd></div>
+        <div><dt><code>object</code></dt><dd><code>Object::Empty</code>, <code>Object::Player</code>, <code>Object::Wall</code>, <code>Object::BlockA</code>, <code>Object::BlockB</code>, <code>Object::BlockC</code></dd></div>
+        <div><dt><code>paint</code></dt><dd>Integer from 0 to 9, or −1 if unpainted.</dd></div>
+        <div><dt><code>memory</code></dt><dd>Read-only snapshot of the occupying player’s memory. Supports <code>[key]</code> and <code>.has(key)</code>. Empty if no player is present.</dd></div>
+      </dl>
+    </section>
+    <section class="api-pane" id="api-actions" role="tabpanel" aria-labelledby="tab-actions" tabindex="0" hidden>
+      <h3>Actions</h3>
+      <p>The <code>step()</code> function must return exactly one action per turn.</p>
+      <dl>
+        <div><dt><code>move(dir)</code></dt><dd><code>'N'</code>, <code>'E'</code>, <code>'S'</code>, <code>'W'</code> or the corresponding one-character C string.</dd></div>
+        <div><dt><code>paint(color)</code></dt><dd>Integer from 0 to 9.</dd></div>
+        <div><dt><code>wait()</code></dt><dd>Take no action this turn.</dd></div>
+        <div>
+          <dt><code>reset()</code></dt>
+          <dd>
+            <p>All players must return <code>reset()</code> on the same turn. This restores starting positions and keeps the board’s paint.</p>
+            <p>If everyone repeats <code>reset()</code> on the very next turn, all paint is erased and the original colors return. Each player’s internal memory is still preserved, along with the global turn count.</p>
+          </dd>
+        </div>
+        <div>
+          <dt><code>done()</code></dt>
+          <dd>
+            <p>Solve the puzzle, then have all players return <code>done()</code> on the same turn. This ends the attempt. <strong>You get one solution check.</strong></p>
+            <p>The task is failed if everyone calls done before the puzzle is solved, or if 20,000 turns have passed before everyone calls done.</p>
+          </dd>
+        </div>
+      </dl>
+    </section>
+    <section class="api-pane" id="api-memory" role="tabpanel" aria-labelledby="tab-memory" tabindex="0" hidden>
+      <h3>Memory</h3>
+      <p>Each player’s memory starts empty and persists across turns within a task. When <code>step()</code> returns, memory must fit in 1,024 bytes of compact UTF-8 JSON, including keys.</p>
+      <dl>
+        <div><dt><code>memory[key]</code></dt><dd>Read or write a signed 32-bit integer. Keys are UTF-8 C strings. Missing keys read as zero.</dd></div>
+        <div><dt><code>memory.has(key)</code></dt><dd>Returns <code>true</code> if the key exists.</dd></div>
+        <div><dt><code>memory.clear()</code></dt><dd>Removes all entries.</dd></div>
+      </dl>
+    </section>
+  </dialog>
+</template>
+<script type="module" src="/ui.js"></script></body></html>
