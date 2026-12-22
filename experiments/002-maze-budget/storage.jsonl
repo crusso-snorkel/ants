@@ -1,0 +1,25 @@
+{"task": 1, "family": "maze", "size": [29, 29], "ants": 6, "chunks": 42, "chunks_per_ant": 7.0, "crate_tiles": [16], "hidden_tiles": [0]}
+{"task": 3, "family": "maze", "size": [43, 43], "ants": 6, "chunks": 72, "chunks_per_ant": 12.0, "crate_tiles": [16], "hidden_tiles": [0]}
+{"task": 4, "family": "maze", "size": [50, 50], "ants": 8, "chunks": 99, "chunks_per_ant": 12.4, "crate_tiles": [16, 16], "hidden_tiles": [0, 0]}
+{"task": 8, "family": "maze", "size": [78, 78], "ants": 12, "chunks": 224, "chunks_per_ant": 18.7, "crate_tiles": [16, 16, 16, 16], "hidden_tiles": [0, 0, 0, 0]}
+{"task": 9, "family": "maze", "size": [85, 85], "ants": 12, "chunks": 270, "chunks_per_ant": 22.5, "crate_tiles": [16, 16, 16, 16], "hidden_tiles": [0, 0, 0, 0]}
+{"task": 10, "family": "maze", "size": [92, 92], "ants": 14, "chunks": 304, "chunks_per_ant": 21.7, "crate_tiles": [16, 16, 16, 16, 16], "hidden_tiles": [0, 0, 0, 0, 0]}
+{"task": 12, "family": "maze", "size": [60, 56], "ants": 6, "chunks": 130, "chunks_per_ant": 21.7, "crate_tiles": [18], "hidden_tiles": [0]}
+{"task": 13, "family": "maze", "size": [72, 68], "ants": 8, "chunks": 180, "chunks_per_ant": 22.5, "crate_tiles": [17, 16], "hidden_tiles": [0, 0]}
+{"task": 15, "family": "maze", "size": [92, 88], "ants": 10, "chunks": 302, "chunks_per_ant": 30.2, "crate_tiles": [24, 21, 22], "hidden_tiles": [0, 0, 0]}
+{"task": 16, "family": "maze", "size": [100, 96], "ants": 14, "chunks": 357, "chunks_per_ant": 25.5, "crate_tiles": [10, 30, 20, 25, 15], "hidden_tiles": [0, 0, 0, 0, 0]}
+{"task": 17, "family": "maze", "size": [108, 101], "ants": 16, "chunks": 395, "chunks_per_ant": 24.7, "crate_tiles": [20, 40, 28, 32, 36, 24], "hidden_tiles": [0, 0, 0, 0, 0, 0]}
+{"task": 18, "family": "maze", "size": [116, 106], "ants": 16, "chunks": 454, "chunks_per_ant": 28.4, "crate_tiles": [30, 50, 38, 42, 46, 34], "hidden_tiles": [0, 0, 0, 0, 3, 0]}
+{"task": 19, "family": "maze", "size": [124, 112], "ants": 18, "chunks": 511, "chunks_per_ant": 28.4, "crate_tiles": [40, 60, 47, 50, 53, 57, 43], "hidden_tiles": [0, 0, 0, 0, 0, 0, 0]}
+{"task": 20, "family": "maze", "size": [132, 118], "ants": 20, "chunks": 563, "chunks_per_ant": 28.1, "crate_tiles": [50, 70, 56, 59, 61, 64, 67, 53], "hidden_tiles": [4, 0, 0, 0, 0, 0, 0, 0]}
+{"task": 21, "family": "sokoban", "size": [26, 26], "ants": 4, "chunks": 30, "chunks_per_ant": 7.5, "crate_tiles": [16], "hidden_tiles": [0]}
+{"task": 22, "family": "sokoban", "size": [50, 50], "ants": 4, "chunks": 99, "chunks_per_ant": 24.8, "crate_tiles": [16], "hidden_tiles": [0]}
+{"task": 23, "family": "sokoban", "size": [50, 50], "ants": 4, "chunks": 85, "chunks_per_ant": 21.2, "crate_tiles": [16, 16], "hidden_tiles": [0, 0]}
+{"task": 24, "family": "sokoban", "size": [38, 38], "ants": 4, "chunks": 56, "chunks_per_ant": 14.0, "crate_tiles": [16, 16], "hidden_tiles": [0, 0]}
+{"task": 26, "family": "sokoban", "size": [26, 26], "ants": 4, "chunks": 28, "chunks_per_ant": 7.0, "crate_tiles": [16, 16, 16], "hidden_tiles": [0, 0, 0]}
+{"task": 27, "family": "sokoban", "size": [50, 50], "ants": 4, "chunks": 87, "chunks_per_ant": 21.8, "crate_tiles": [16, 16, 16], "hidden_tiles": [0, 0, 0]}
+{"task": 28, "family": "sokoban", "size": [36, 36], "ants": 4, "chunks": 56, "chunks_per_ant": 14.0, "crate_tiles": [16, 16, 16, 16], "hidden_tiles": [0, 0, 0, 0]}
+{"task": 30, "family": "sokoban", "size": [50, 50], "ants": 4, "chunks": 94, "chunks_per_ant": 23.5, "crate_tiles": [16, 16, 16, 16, 16], "hidden_tiles": [0, 0, 0, 0, 0]}
+{"task": 31, "family": "sokoban", "size": [18, 18], "ants": 4, "chunks": 16, "chunks_per_ant": 4.0, "crate_tiles": [11, 11, 16], "hidden_tiles": [0, 0, 0]}
+{"task": 32, "family": "sokoban", "size": [22, 22], "ants": 4, "chunks": 24, "chunks_per_ant": 6.0, "crate_tiles": [10, 11, 12, 12], "hidden_tiles": [0, 0, 0, 0]}
+{"task": 34, "family": "sokoban", "size": [30, 30], "ants": 4, "chunks": 34, "chunks_per_ant": 8.5, "crate_tiles": [10, 12, 10, 11, 11, 12], "hidden_tiles": [0, 0, 0, 0, 0, 0]}

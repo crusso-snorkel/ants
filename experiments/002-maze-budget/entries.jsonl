@@ -1,0 +1,6 @@
+{"task": 1, "model": "meet", "peak_entries_open_partial": [38, 27, 11], "bytes_at_15_each": 571}
+{"task": 3, "model": "meet", "peak_entries_open_partial": [79, 50, 29], "bytes_at_15_each": 1186}
+{"task": 1, "model": "solo", "peak_entries_open_partial": [40, 30, 10], "bytes_at_15_each": 601}
+{"task": 3, "model": "solo", "peak_entries_open_partial": [79, 62, 17], "bytes_at_15_each": 1186}
+{"task": 12, "model": "meet", "peak_entries_open_partial": [157, 103, 54], "bytes_at_15_each": 2356}
+{"task": 12, "model": "solo", "peak_entries_open_partial": [155, 108, 47], "bytes_at_15_each": 2326}

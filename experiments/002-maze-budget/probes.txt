@@ -1,0 +1,7 @@
+capacity: 68 ten-digit values -> Turn limit
+capacity: 69 ten-digit values -> C++: Memory holds 1024 bytes of JSON
+dead reckoning, task 1: Turn limit, 6 ants, 30000 positions checked, 0 wrong, 328 lost contests detected
+dead reckoning, task 10: Turn limit, 14 ants, 70000 positions checked, 0 wrong, 237 lost contests detected
+dead reckoning, task 20: Turn limit, 20 ants, 100000 positions checked, 0 wrong, 292 lost contests detected
+flood fill of 29x29x4 on every step: 0.031 ms per step (Turn limit)
+flood fill of 132x118x4 on every step: 0.303 ms per step (Turn limit)
