@@ -38,7 +38,7 @@ inline Action finish(int rank) {
 }
 
 inline Action approach(int rank) {
-  findParking(count(me.present) - 4);
+  if (!findParking(count(me.present) - 4)) { me.abort = 1; return wait(); }
   return takePlace(parking[rank][0], parking[rank][1]);
 }
 
@@ -70,7 +70,8 @@ inline Action crew() {
 #endif
   if (me.abort) return wait();
   int rank = 0;
-  while (me.crew[rank] != me.id) rank++;
+  while (rank < 4 && me.crew[rank] != me.id) rank++;
+  if (rank == 4) { me.abort = 1; return wait(); }
   if (me.legs && !me.leg && !me.len[0] && !mayLeaveFirstSide(rank)) return approach(rank);
   while (me.leg < me.legs && me.pushed >= me.len[me.leg]) { me.leg++; me.pushed = 0; }
   if (me.leg == me.legs) return finish(rank);

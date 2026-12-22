@@ -3,7 +3,6 @@
 #include "actions.hpp"
 
 constexpr int EXPECTED = 6;     // a hint only: practice mazes have four ants and two per crate
-constexpr int PATIENCE = 1000;  // then the host leaves with the ants it has
 static int places[IDS][2];
 
 inline bool startCrate(int x, int y) { return me.crate.has(x, y); }
@@ -76,7 +75,7 @@ inline bool makePlan() {
   if (me.legs) assignSlots();
   if (!findParking(count(me.present) - 4)) return false;
   me.plan = planHash(me);
-  me.acks = 1 << me.id;
+  me.acks = 1 << me.id; me.last = me.T;
   return true;
 }
 
@@ -93,7 +92,7 @@ inline Action agree() {
       me.present = o.present; me.legs = o.legs;
       for (int j = 0; j < 4; j++) me.crew[j] = o.crew[j];
       for (int j = 0; j < MAX_LEGS; j++) { me.side[j] = o.side[j]; me.len[j] = o.len[j]; me.ccw[j] = o.ccw[j]; }
-      if (planHash(me) == o.plan) { me.plan = o.plan; me.acks = 1 << me.id; }
+      if (planHash(me) == o.plan) { me.plan = o.plan; me.acks = 1 << me.id; me.last = me.T; }
       else { me = keep; me.errors += me.errors < 15; }
     }
     if (me.plan && o.plan == me.plan) { me.acks |= o.acks; if (o.go) me.go = o.go; }
@@ -105,7 +104,7 @@ inline Action agree() {
     bool all = me.present == me.roster && me.present == (1 << EXPECTED) - 1;
     if ((all || (n >= 4 && me.T - me.last > PATIENCE)) && !makePlan()) { me.why = NO_ROUTE; me.plan = 0; }
   }
-  if (me.plan && host && !me.go && (me.acks & me.present) == me.present) me.go = me.T + 8;
+  if (me.plan && host && !me.go && (me.acks & me.present) == me.present) me.go = me.T + count(me.present) + 2;  // time for the news to pass along the chain
   if (me.go && me.T >= me.go) {
     me.phase = SPARE;
     for (int c : me.crew) if (c == me.id) me.phase = CREW;
@@ -118,14 +117,27 @@ inline Action gather() {
   Action out;
   if (explore(out)) return out;
   // The map is complete. Without a crate and a goal area of the supported shape there is nothing to do.
-  if (me.crate.w != SIDE || me.crate.h != SIDE || me.goal.w != SIDE || me.goal.h != SIDE) return wait();
+  bool square = me.crate.w == SIDE && me.crate.h == SIDE && me.goal.w == SIDE && me.goal.h == SIDE;
+  for (int i = 0; i < 16 && square; i++) {
+    unsigned char &tile = grid[me.crate.y + i / SIDE][me.crate.x + i % SIDE];
+    if (me.solid >> i & 1) continue;
+    if (tile) square = false;                    // seen, and it was not crate
+    else { tile = 1; me.solid |= 1 << i; }       // never seen from outside: inside the crate
+  }
+  if (!square && !me.why) me.why = CRATE_SHAPE;
+  if (me.why) return wait();
   int n = EXPECTED;
   for (int i = n; i < IDS; i++) if (me.roster >> i & 1) n = i + 1;
   avoidNothing();
   avoidAround(me.crate, 2);
   if (me.id >= n || pick(me.crate, n, true, places) <= me.id) return wait();
   int gx = places[me.id][0], gy = places[me.id][1];
-  if (me.x == gx && me.y == gy) return agree();
+  // Two ants can block each other's last steps for good. The place itself does not matter: an ant that
+  // is stuck in sight of seated ants joins them where it stands, and then stays.
+  bool seated = me.present || (me.x == gx && me.y == gy);
+  for (int i = 0; i < nears && me.T - me.last > 40; i++)
+    seated = seated || (near[i].s.present && near[i].s.frame == me.frame && near[i].s.epoch == me.epoch);
+  if (seated) return agree();
   return walkTo(gx, gy, startCrate, [&](int x, int y) {
     for (int i = 0; i < n; i++) if (places[i][0] == x && places[i][1] == y) return true;
     return false;

@@ -1,0 +1,14 @@
+{"task": 1, "box": [29, 29], "tiles": 841, "solo_turns": 281, "base3_bits": 1448, "full_bits": 126, "peak_bits": 196, "full_bits_trained": 107, "peak_bits_trained": 158, "contexts": 4826}
+{"task": 3, "box": [43, 43], "tiles": 1849, "solo_turns": 732, "base3_bits": 3184, "full_bits": 207, "peak_bits": 317, "full_bits_trained": 199, "peak_bits_trained": 307, "contexts": 4821}
+{"task": 4, "box": [50, 50], "tiles": 2500, "solo_turns": 892, "base3_bits": 4306, "full_bits": 267, "peak_bits": 407, "full_bits_trained": 284, "peak_bits_trained": 381, "contexts": 4820}
+{"task": 8, "box": [78, 78], "tiles": 6084, "solo_turns": 2199, "base3_bits": 10478, "full_bits": 483, "peak_bits": 906, "full_bits_trained": 567, "peak_bits_trained": 917, "contexts": 4794}
+{"task": 9, "box": [85, 85], "tiles": 7225, "solo_turns": 2427, "base3_bits": 12443, "full_bits": 635, "peak_bits": 1041, "full_bits_trained": 768, "peak_bits_trained": 1067, "contexts": 4810}
+{"task": 10, "box": [92, 92], "tiles": 8464, "solo_turns": 2867, "base3_bits": 14577, "full_bits": 663, "peak_bits": 1110, "full_bits_trained": 795, "peak_bits_trained": 1153, "contexts": 4809}
+{"task": 12, "box": [60, 56], "tiles": 3360, "solo_turns": 1220, "base3_bits": 5787, "full_bits": 2305, "peak_bits": 2354, "full_bits_trained": 1975, "peak_bits_trained": 2012, "contexts": 4747}
+{"task": 13, "box": [72, 68], "tiles": 4896, "solo_turns": 1718, "base3_bits": 8432, "full_bits": 3215, "peak_bits": 3215, "full_bits_trained": 2829, "peak_bits_trained": 2829, "contexts": 4748}
+{"task": 15, "box": [92, 88], "tiles": 8096, "solo_turns": 3102, "base3_bits": 13943, "full_bits": 5278, "peak_bits": 5284, "full_bits_trained": 4785, "peak_bits_trained": 4786, "contexts": 4691}
+{"task": 16, "box": [100, 96], "tiles": 9600, "solo_turns": 2995, "base3_bits": 16533, "full_bits": 5348, "peak_bits": 5352, "full_bits_trained": 4852, "peak_bits_trained": 4862, "contexts": 4714}
+{"task": 17, "box": [108, 101], "tiles": 10908, "solo_turns": 3974, "base3_bits": 18786, "full_bits": 6702, "peak_bits": 6702, "full_bits_trained": 6142, "peak_bits_trained": 6142, "contexts": 4618}
+{"task": 18, "box": [116, 106], "tiles": 12296, "solo_turns": 4174, "base3_bits": 21176, "full_bits": 7466, "peak_bits": 7471, "full_bits_trained": 6883, "peak_bits_trained": 6912, "contexts": 4664}
+{"task": 19, "box": [124, 112], "tiles": 13888, "solo_turns": 4633, "base3_bits": 23918, "full_bits": 7515, "peak_bits": 7515, "full_bits_trained": 6955, "peak_bits_trained": 6955, "contexts": 4654}
+{"task": 20, "box": [132, 118], "tiles": 15576, "solo_turns": 4731, "base3_bits": 26825, "full_bits": 7472, "peak_bits": 7506, "full_bits_trained": 6861, "peak_bits_trained": 6882, "contexts": 4647}

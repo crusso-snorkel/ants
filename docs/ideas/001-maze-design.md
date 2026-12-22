@@ -1,6 +1,7 @@
 # 001: Solving mazes, starting with practice maze 1
 
-Status: version 2, Dec 22, 2026. Maze 1 is built and solved; see Result for what differs from the plan. Revised after the Codex, agy and Grok
+Status: version 2, Dec 22, 2026. Maze 1 is built and solved; see Result for what differs from the plan. The solver was reviewed and fixed the same day.
+`002-shared-maps-design.md` replaces the shared-map outline in section 7. Revised after the Codex, agy and Grok
 reviews in `docs/reviews/2026-12-22-*-maze-design.md`. Those reviews cover version 1. Version 2 has not been reviewed.
 
 ## Idea
@@ -285,7 +286,7 @@ the finish walk, both probes combined in one program, and everything in section 
 |---|---|
 | **Maze 1:** not solved within two build sessions, or ants still disagree on the plan after confirming the hash | The host hands out one move at a time through neighbors' memory. Slower, but there is time |
 | **Open-floor push check:** any wrong position in replays of the synthetic room, including blocked, late and repainted cases, that one session cannot fix | Push only along walls or landmarks, and re-measure |
-| **Maze 3 map sharing:** any lost or wrong piece, or any ant over 1,024 bytes, in the first replay tests, not fixed within one session | Store the map in paint on the floor instead |
+| **Maze 3 map sharing:** replaced by the kill rules in `002-shared-maps-design.md` | |
 
 ## Result
 
@@ -315,4 +316,35 @@ the finish walk, both probes combined in one program, and everything in section 
 - An ant that meets something unsupported stops and waits: a full map, a crate or goal that is not 4x4, a second crate, or no route.
 - The tunnel rule, map sharing, other crate shapes and several crates are **not built**.
 
-**Known weakness.** If the host gives up on a missing ant and leaves without it, recovery may have to wait for the fallback reset at turn 8,192.
+### After the code reviews
+
+The build is now 30,943 bytes. Maze 1 still takes 493 turns; peak memory is 901 bytes. Results are in `experiments/005-review-fixes/`.
+
+| Reviewers' finding | Fix |
+|---|---|
+| Map boxes could leave the grid after a frame change | Both corners are checked, for our own box, the crate and the goal, and for every neighbour's box |
+| An odd crate in a 4x4 box could lead to `done()` | An ant counts as late only if it sees a crew, or a crate that was fully seen is gone, or a crew left paint behind |
+| A map conflict stopped an ant for good, so no reset could work | The ant stands still, joins resets, and starts over with an empty map after one |
+| Unsupported mazes painted and reset at turns 8,192 and 14,336 | They no longer take part in resets |
+| At most 15 route legs | 24. Maze 3 needs 18 |
+
+Also fixed: reset windows missed during a frame change, the "go" delay and the yielding cycle for larger teams, and planner tables that were tied to the map size.
+
+**New bugs found while checking this:**
+
+1. A late ant remembered the crate where the crew had pushed it. After the reset it was wrong for good. It now forgets its map and crate on a reset.
+2. Two ants could block each other's last steps to their gathering places. A stuck ant now joins from where it stands.
+3. If an ant that had already signed in got lost, the host waited forever for its confirmation. The team now asks for a reset after 64 turns.
+
+| Check | Result |
+|---|---|
+| Made-up mazes, no forced failure | 765 of 765 solved, slowest 617 turns |
+| Maze 1 with forced failures | 19 of 19 solved |
+| Made-up mazes with a forced abort or map conflict | 120 of 120 solved, two of them only after the fallback reset |
+| Made-up mazes with an ant that sleeps past turn 1,200 or 1,400 | **49 of 60 solved** |
+| Mazes with two crates or an odd crate, 15,000 turns | 12 of 12: no paint, no `done()` |
+
+Reserved values take 20 entries again, so the limit is 959 bytes.
+
+**Known weakness.** If the team leaves without a missing ant, that ant may see the crate in two places and give up on the board without knowing that a crew exists.
+Then no reset works. That is the 11 of 60 above. It needs an ant to be missing for over 1,000 turns, which never happened without forcing it.

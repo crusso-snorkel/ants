@@ -1,0 +1,1 @@
+{"run": "maze", "case": "maze 1", "ok": true, "end": "Solved", "turns": 493, "positions_wrong": 0, "positions_checked": 2958, "map_tiles_wrong": 0, "peak_bytes": 901, "paint_turns": 294, "phases": {"EXPLORE": [1, 253], "CREW": [254, 493], "SPARE": [254, 493]}, "why": {}, "first_wrong": null, "resets": 0}

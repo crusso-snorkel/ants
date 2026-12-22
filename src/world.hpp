@@ -18,7 +18,8 @@ inline bool crateAt(int x, int y) { return inView(x, y) && seenAt(x, y) == Objec
 inline int count(int set) { return __builtin_popcount((unsigned)set); }
 inline int ownColour() { return 3 + me.id % 7; }
 // Mazes are the only boards with single-crate pushing that have more than four ants.
-inline bool isMaze() { return me.family == SOLIDS && me.crate.w && (me.roster >> 4); }
+inline bool isMaze() { return me.family == SOLIDS && (me.roster >> 4); }
+constexpr int PATIENCE = 1000;  // then the host leaves with the ants it has
 inline bool atStart() { return me.x == me.sx && me.y == me.sy; }
 
 inline void look() {
@@ -27,6 +28,7 @@ inline void look() {
     for (int u = 0; u < 5; u++) {
       Tile t = sense(u - 2, v - 2);
       view[v][u] = t.object; ground[v][u] = t.role;
+      if (t.paint == 1 || t.paint == 2) me.trail = 1;  // only crews use these colours
       if (u == 2 && v == 2) { foot = t.paint; continue; }
       char first[2] = {META[0], 0};
       if (t.object == Object::Player && t.memory.has(first)) {
@@ -48,13 +50,23 @@ inline void settle() {
           ((me.rivals >> (6 * ((n.s.dir + 2) & 3))) & 63) == n.s.id + 1) return;
     }
     me.x += DX[k]; me.y += DY[k];
+    if (me.phase == EXPLORE) me.last = me.T;
   } else if (act == PUSH && foot + 1 != me.foot) {
     me.x += DX[k]; me.y += DY[k]; me.cx += DX[k]; me.cy += DY[k];
     me.pushed++; me.last = me.T;
   } else if (act == RESET && foot != ownColour()) {
+    // After a conflict nothing learnt can be trusted. Start over: an ant's own start is always MID in
+    // the frame that carries its ID, so its new map agrees with anyone still using that frame.
+    if (me.errors) {
+      me.sx = me.sy = MID; me.frame = me.id; me.errors = me.solid = 0;
+      me.box = me.crate = me.goal = Rect{};
+    }
+    // A late ant may have seen the crate only where the crew had pushed it. Forget it, and the map too:
+    // with a finished map it would never go and look for the crate again.
+    if (me.phase == LATE) { me.crate = me.box = Rect{}; me.solid = 0; }
     me.x = me.sx; me.y = me.sy; me.epoch = (me.epoch + 1) & 15;
     me.phase = EXPLORE; me.why = NONE; me.last = me.T;
-    me.present = me.acks = me.plan = me.go = me.leg = me.pushed = me.abort = me.legs = 0;
+    me.trail = me.present = me.acks = me.plan = me.go = me.leg = me.pushed = me.abort = me.legs = 0;
   }
 }
 
@@ -70,8 +82,35 @@ inline void identify() {
     const State &o = near[i].s;
     me.roster |= o.roster;
     if (o.family > me.family) me.family = o.family;
-    if (o.why == CRATE_SHAPE && me.phase == EXPLORE && o.phase == EXPLORE && o.epoch == me.epoch) me.why = CRATE_SHAPE;
+    if ((o.why == CRATE_SHAPE || o.why == NO_ROUTE) && me.phase == EXPLORE && o.phase == EXPLORE && o.epoch == me.epoch) me.why = o.why;
   }
+}
+
+// Has anyone in sight left the gathering place in this attempt? Then a crew exists.
+inline bool crewLeft() {
+  for (int i = 0; i < nears; i++) {
+    const State &o = near[i].s;
+    if (o.epoch == me.epoch && (o.phase == CREW || o.phase == SPARE || o.phase == LATE)) return true;
+  }
+  return false;
+}
+
+// Adds sightings of the crate in its starting place. mask: which tiles of r were seen as crate.
+constexpr int RIM = 0xF99F;  // the 12 outer tiles of a 4x4 crate
+inline void addCrate(const Rect &r, int mask) {
+  if (!r.w) return;
+  Rect both = me.crate;
+  both.add(r);
+  if (both.w > SIDE || both.h > SIDE) { me.why = CRATE_SHAPE; return; }
+  int all = 0;
+  for (int i = 0; i < 16; i++) {
+    int x = both.x + i % SIDE, y = both.y + i / SIDE;
+    int a = x - me.crate.x, b = y - me.crate.y, c = x - r.x, d = y - r.y;
+    bool old = me.crate.w && a >= 0 && b >= 0 && a < SIDE && b < SIDE && (me.solid >> (b * SIDE + a) & 1);
+    bool now = c >= 0 && d >= 0 && c < SIDE && d < SIDE && (mask >> (d * SIDE + c) & 1);
+    all |= (old || now) << i;
+  }
+  me.crate = both; me.solid = all;
 }
 
 inline void mark(int x, int y, int v) {
@@ -89,7 +128,8 @@ inline bool merge() {
   shiftX = shiftY = 0; adopt = me.frame;
   for (int i = 0; i < nears; i++) {
     const State &o = near[i].s;
-    if (o.phase == HALT) continue;
+    if (o.phase == HALT || o.phase == LOST) continue;
+    if (o.epoch != me.epoch) continue;  // a memory from before a reset may show a crate that was moved
     int ax = 0, ay = 0;  // ours = theirs + a
     if (o.frame != me.frame) {
       stranger = true;
@@ -99,6 +139,7 @@ inline bool merge() {
       me.errors += me.errors < 15;
       continue;
     }
+    if (o.box.w && !validBox(o.box)) continue;
     if (o.box.w) {
       unpack(sense(near[i].u, near[i].v).memory, o.box, other);
       for (int y = o.box.y; y < o.box.y + o.box.h; y++)
@@ -107,9 +148,8 @@ inline bool merge() {
     if (me.phase == EXPLORE) {
       Rect c = o.crate, g = o.goal;
       c.x += ax; c.y += ay; g.x += ax; g.y += ay;
-      Rect both = me.crate; both.add(c);
-      if (both.w > SIDE || both.h > SIDE) me.why = CRATE_SHAPE; else me.crate = both;
-      both = me.goal; both.add(g);
+      addCrate(c, o.solid);
+      Rect both = me.goal; both.add(g);
       if (both.w > SIDE || both.h > SIDE) me.why = CRATE_SHAPE; else me.goal = both;
     }
     // Ants that hold a plan keep their frame; everyone else takes theirs. Otherwise the lowest wins.
@@ -127,16 +167,18 @@ inline void observe() {
     mark(x, y, o == Object::Wall ? 2 : 1);
     if (me.phase != EXPLORE) continue;
     if (me.crate.w == SIDE && me.crate.h == SIDE && me.crate.has(x, y)) (o == Object::BlockA ? there : gone)++;
-    if (o == Object::BlockA) {
-      Rect c = me.crate; c.add(x, y);
-      if (c.w > SIDE || c.h > SIDE) me.why = CRATE_SHAPE; else me.crate = c;
-    }
+    if (o == Object::BlockA) addCrate({x, y, 1, 1}, 1);
     if (ground[v + 2][u + 2] == Tile::Target) {
       Rect g = me.goal; g.add(x, y);
       if (g.w > SIDE || g.h > SIDE) me.why = CRATE_SHAPE; else me.goal = g;
     }
   }
-  // An empty crate place means that a crew has left. Part of a crate there means an odd shape.
-  if (gone && there) me.why = CRATE_SHAPE;
-  if (gone >= 4 && !there && isMaze() && !me.plan) { me.phase = LATE; me.why = NONE; }
+  // Only a crew moves crates. So a crew has left if it is in sight, or if tiles are now free in a place
+  // that was seen filled by a solid crate. Without that proof, free tiles mean an unsupported shape,
+  // unless a crew has left its paint: no crew ever forms on an unsupported board. An ant that finds
+  // nothing wrong but waits longer than any team would is waiting at a crate that was moved.
+  bool moved = gone && (me.solid & RIM) == RIM;
+  if (gone && there && !moved) me.why = CRATE_SHAPE;
+  bool behind = me.trail && (me.why == CRATE_SHAPE || me.T - me.last > PATIENCE + 200);
+  if ((moved || behind || crewLeft()) && isMaze() && !me.plan) { me.phase = LATE; me.why = NONE; }
 }

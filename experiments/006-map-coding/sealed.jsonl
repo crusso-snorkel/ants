@@ -1,0 +1,14 @@
+{"task": 1, "regions": [{"tiles": 650, "ants": [0, 1, 2, 3, 4, 5], "crates_beside": [0]}]}
+{"task": 3, "regions": [{"tiles": 1490, "ants": [0, 1, 2, 3, 4, 5], "crates_beside": [0]}]}
+{"task": 4, "regions": [{"tiles": 2020, "ants": [0, 1, 2, 3, 4, 5, 6, 7], "crates_beside": [0, 1]}]}
+{"task": 8, "regions": [{"tiles": 5084, "ants": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], "crates_beside": [0, 1, 2, 3]}]}
+{"task": 9, "regions": [{"tiles": 6086, "ants": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], "crates_beside": [0, 1, 2, 3]}]}
+{"task": 10, "regions": [{"tiles": 7156, "ants": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], "crates_beside": [0, 1, 2, 3, 4]}]}
+{"task": 12, "regions": [{"tiles": 1943, "ants": [0, 1, 2, 3, 4, 5], "crates_beside": [0]}, {"tiles": 42, "ants": [], "crates_beside": []}, {"tiles": 32, "ants": [], "crates_beside": []}, {"tiles": 15, "ants": [], "crates_beside": []}]}
+{"task": 13, "regions": [{"tiles": 2926, "ants": [0, 1, 2, 3, 4, 5, 6, 7], "crates_beside": [0, 1]}, {"tiles": 26, "ants": [], "crates_beside": []}, {"tiles": 26, "ants": [], "crates_beside": []}, {"tiles": 15, "ants": [], "crates_beside": []}]}
+{"task": 15, "regions": [{"tiles": 5009, "ants": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], "crates_beside": [0, 1, 2]}, {"tiles": 14, "ants": [], "crates_beside": []}, {"tiles": 14, "ants": [], "crates_beside": []}, {"tiles": 12, "ants": [], "crates_beside": []}]}
+{"task": 16, "regions": [{"tiles": 5171, "ants": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], "crates_beside": [0, 1, 2, 3, 4]}, {"tiles": 214, "ants": [], "crates_beside": []}, {"tiles": 126, "ants": [], "crates_beside": []}, {"tiles": 49, "ants": [], "crates_beside": []}]}
+{"task": 17, "regions": [{"tiles": 6746, "ants": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], "crates_beside": [0, 1, 2, 3, 4, 5]}, {"tiles": 84, "ants": [], "crates_beside": []}, {"tiles": 61, "ants": [], "crates_beside": []}, {"tiles": 16, "ants": [], "crates_beside": []}]}
+{"task": 18, "regions": [{"tiles": 6831, "ants": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], "crates_beside": [0, 1, 2, 3, 4, 5]}, {"tiles": 152, "ants": [], "crates_beside": []}, {"tiles": 85, "ants": [], "crates_beside": []}, {"tiles": 44, "ants": [], "crates_beside": []}]}
+{"task": 19, "regions": [{"tiles": 8206, "ants": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], "crates_beside": [0, 1, 2, 3, 4, 5, 6]}, {"tiles": 103, "ants": [], "crates_beside": []}, {"tiles": 64, "ants": [], "crates_beside": []}, {"tiles": 44, "ants": [], "crates_beside": []}]}
+{"task": 20, "regions": [{"tiles": 8551, "ants": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19], "crates_beside": [0, 1, 2, 3, 4, 5, 6, 7]}, {"tiles": 376, "ants": [], "crates_beside": []}, {"tiles": 257, "ants": [], "crates_beside": []}, {"tiles": 171, "ants": [], "crates_beside": []}]}

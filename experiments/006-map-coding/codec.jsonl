@@ -1,0 +1,14 @@
+{"task": 1, "maps": 9, "rows_wrong": 0, "full_bits": 232, "peak_bits": 264, "decode_ns_per_tile": 27.9}
+{"task": 3, "maps": 20, "rows_wrong": 0, "full_bits": 320, "peak_bits": 432, "decode_ns_per_tile": 26.8}
+{"task": 4, "maps": 24, "rows_wrong": 0, "full_bits": 432, "peak_bits": 544, "decode_ns_per_tile": 29.0}
+{"task": 8, "maps": 56, "rows_wrong": 0, "full_bits": 728, "peak_bits": 1152, "decode_ns_per_tile": 26.3}
+{"task": 9, "maps": 62, "rows_wrong": 0, "full_bits": 888, "peak_bits": 1240, "decode_ns_per_tile": 26.1}
+{"task": 10, "maps": 73, "rows_wrong": 0, "full_bits": 960, "peak_bits": 1392, "decode_ns_per_tile": 27.6}
+{"task": 12, "maps": 32, "rows_wrong": 0, "full_bits": 2424, "peak_bits": 2472, "decode_ns_per_tile": 29.4}
+{"task": 13, "maps": 44, "rows_wrong": 0, "full_bits": 3400, "peak_bits": 3400, "decode_ns_per_tile": 26.8}
+{"task": 15, "maps": 79, "rows_wrong": 0, "full_bits": 5648, "peak_bits": 5648, "decode_ns_per_tile": 25.1}
+{"task": 16, "maps": 76, "rows_wrong": 0, "full_bits": 5968, "peak_bits": 5984, "decode_ns_per_tile": 27.1}
+{"task": 17, "maps": 51, "rows_wrong": 0, "full_bits": 7584, "peak_bits": 7584, "decode_ns_per_tile": 24.6}
+{"task": 18, "maps": 54, "rows_wrong": 0, "full_bits": 8328, "peak_bits": 8344, "decode_ns_per_tile": 26.7}
+{"task": 19, "maps": 59, "rows_wrong": 0, "full_bits": 8768, "peak_bits": 8768, "decode_ns_per_tile": 26.5}
+{"task": 20, "maps": 61, "rows_wrong": 0, "full_bits": 8968, "peak_bits": 9000, "decode_ns_per_tile": 24.1}

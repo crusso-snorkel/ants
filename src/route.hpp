@@ -23,7 +23,8 @@ inline bool ringFree(int from, int to, int cx, int cy) {
 }
 inline int pushDir(int side) { return (side + 2) & 3; }
 
-constexpr int STATES = SLOTS * PER_SLOT * 4;
+constexpr int PLAN_TILES = 2048;  // independent of how much map one ant can store
+constexpr int STATES = PLAN_TILES * 4;
 static int cost[STATES], back[STATES];
 static bool closed[STATES];
 static int trail[STATES];
@@ -37,6 +38,7 @@ inline bool planRoute(State &s, int hx, int hy) {
     return true;
   };
   int n = b.w * b.h * 4;
+  if (n > STATES) return false;
   for (int i = 0; i < n; i++) { cost[i] = 1 << 28; back[i] = -1; closed[i] = false; }
   s.legs = 0;
   if (s.crate.x == s.goal.x && s.crate.y == s.goal.y) return true;

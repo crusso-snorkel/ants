@@ -22,12 +22,12 @@ def inline(path, done):
     return out
 
 def clean(lines, defines):
-    out, keep = [], True
+    out, keep, inside_test = [], True, False
     for line in lines:
         text = line.strip()
         test = re.match(r"#ifdef (TEST_\w+)", text)
-        if test: keep = test[1] in defines; continue        # TEST_ blocks are never nested
-        if text == "#endif": keep = True; continue
+        if test: keep, inside_test = test[1] in defines, True; continue        # TEST_ blocks are never nested
+        if inside_test and re.match(r"#endif\b", text): keep, inside_test = True, False; continue
         if not keep or text.startswith("#pragma once"): continue
         # The sources have no "//" inside string literals.
         text = re.sub(r"\s*//.*$", "", text)

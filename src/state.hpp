@@ -1,15 +1,15 @@
 // What one ant remembers. Every field is packed into META_KEYS values of 31 bits each, so
-// this part of memory can never exceed 17 x 15 bytes. tests/check_solver.py reads the field
+// this part of memory can never exceed 20 x 15 bytes. tests/check_solver.py reads the field
 // list below to decode replays, so keep one io(...) call per line.
 #pragma once
 
-enum Phase { EXPLORE, CREW, SPARE, LATE, HALT };
+enum Phase { EXPLORE, CREW, SPARE, LATE, HALT, LOST };
 enum Act { STAY, WALK, PUSH, RESET };
 enum Family { UNKNOWN, SOLIDS, PIANO, ARC };
 enum Why { NONE, NOT_MAZE, MAP_FULL, CRATE_SHAPE, NO_ROUTE, CONFLICT };
 
-constexpr int MAX_LEGS = 15, IDS = 24;
-static const char META[] = "0123456789!#$%&()";
+constexpr int MAX_LEGS = 24, IDS = 24;
+static const char META[] = "0123456789!#$%&()*+,";
 constexpr int META_KEYS = sizeof META - 1;
 
 struct Rect {
@@ -33,10 +33,11 @@ struct State {
   int family, phase, why, epoch;  // epoch counts joint resets
   int sx, sy, foot, errors;       // start position, paint + 1 underfoot before the last push
   Rect box, crate, goal;          // map box, crate's starting place, goal area
+  int solid;                      // which of the 4x4 tiles in the starting place were seen as crate
   int roster, present, acks;      // ID sets: heard of, at their spots, holding the same plan
   int plan, go, crew[4];          // plan hash, departure turn
   int cx, cy, leg, pushed;        // crate now, progress along the route
-  int last, abort;                // turn of the last progress; trouble
+  int last, abort, trail;         // turn of the last progress; trouble; crew paint was seen
   int legs, side[MAX_LEGS], len[MAX_LEGS], ccw[MAX_LEGS];
 };
 
@@ -66,6 +67,7 @@ template <class IO> constexpr void fields(IO &io, State &s) {
   io(s.crate.y, 8);
   io(s.crate.w, 3);
   io(s.crate.h, 3);
+  io(s.solid, 16);
   io(s.goal.x, 8);
   io(s.goal.y, 8);
   io(s.goal.w, 3);
@@ -77,11 +79,12 @@ template <class IO> constexpr void fields(IO &io, State &s) {
   io(s.go, 15);
   io(s.cx, 8);
   io(s.cy, 8);
-  io(s.leg, 4);
+  io(s.leg, 5);
   io(s.pushed, 6);
   io(s.last, 15);
+  io(s.trail, 1);
   io(s.abort, 1);
-  io(s.legs, 4);
+  io(s.legs, 5);
   for (int i = 0; i < 4; i++) io(s.crew[i], 5);
   for (int i = 0; i < MAX_LEGS; i++) {
     io(s.side[i], 2);

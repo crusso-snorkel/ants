@@ -19,10 +19,13 @@ inline Action walk(int k) {
   return move("NESW"[k]);
 }
 
-// Two ants that both step aside can dance forever. So in turn, one ant in eight keeps to the direct
+// Two ants that both step aside can dance forever. So in turn, one ant of the team keeps to the direct
 // way for six turns and stands still if it is blocked, while the others walk around it. Ants that
 // share a turn could still dance together, so the cycle must be longer than the team.
-inline bool standsFirm() { return me.T / 6 % 8 == me.id % 8; }
+inline bool standsFirm() {
+  int team = 32 - __builtin_clz((unsigned)me.roster | 128);  // highest known ID + 1, at least 8
+  return me.T / 6 % team == me.id % team;
+}
 
 // Walks to (gx, gy) over floor for which blocked() is false. taken() marks places assigned to others:
 // an ant that planned only around the ants in sight would keep walking back into them. It goes around
@@ -40,14 +43,20 @@ template <class B, class R> Action walkTo(int gx, int gy, B blocked, R taken) {
 
 // Reset windows: paint your own colour on turn 255 of every 256, reset on turn 256. Afterwards an ant
 // that still stands on its colour knows the reset was refused. A healthy crew always refuses.
+// Nobody takes part on a board the solver does not support, or in a team whose colours would repeat.
 constexpr int WINDOW = 256, FALLBACK1 = 8192, FALLBACK2 = 14336;
+inline bool windowTurn() { int t = me.T % WINDOW; return !t || t >= WINDOW - 6; }
 inline bool windowAction(Action &out) {
+  if (!windowTurn()) return false;
   int t = me.T % WINDOW, end = me.T + (WINDOW - t) % WINDOW;
-  if (t && t < WINDOW - 6) return false;
   bool healthy = me.phase == CREW && !me.abort;
-  bool joins = me.phase == SPARE || me.phase == LATE || (me.phase == CREW && me.abort) ||
+  // A plan that someone never confirms, because they got lost, would hold the whole team for good.
+  bool stalled = me.phase == EXPLORE && me.plan && !me.go && me.T - me.last > 64;
+  bool joins = stalled || me.phase == SPARE || me.phase == LATE || me.phase == LOST || (me.phase == CREW && me.abort) ||
                end == FALLBACK1 || end == FALLBACK2;
-  if (!isMaze() || healthy || !joins) return false;
+  // A lost ant may not know the kind of board yet. It cannot learn it, so it goes along with the others.
+  bool supported = (isMaze() || (me.phase == LOST && me.family == UNKNOWN)) && !(me.roster >> 7) && (me.why == NONE || me.why == CONFLICT);
+  if (!supported || healthy || !joins) return false;
   out = wait();
   if (!t) {
     if (!atStart() && foot == ownColour()) { me.act = RESET; out = reset(); }

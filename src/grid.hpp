@@ -16,7 +16,11 @@ static_assert(2 + SLOTS * 14 + META_KEYS * 15 - 1 <= 1024, "memory limit");
 static unsigned char grid[S][S], other[S][S];
 
 inline bool inside(int x, int y) { return x >= EDGE && y >= EDGE && x < S - EDGE && y < S - EDGE; }
-inline bool floorAt(int x, int y) { return grid[y][x] == 1; }
+inline bool floorAt(int x, int y) { return x >= 0 && y >= 0 && x < S && y < S && grid[y][x] == 1; }
+// Is the whole rectangle, with this many tiles around it, where floor may be stored?
+inline bool holds(const Rect &r, int margin) {
+  return r.x - margin >= EDGE && r.y - margin >= EDGE && r.x + r.w + margin <= S - EDGE && r.y + r.h + margin <= S - EDGE;
+}
 
 template <class M> void unpack(const M &m, const Rect &b, unsigned char (*g)[S]) {
   int n = 0, v = 0;
@@ -35,6 +39,8 @@ inline Rect floorBox() {
   return r.w ? Rect{r.x - 1, r.y - 1, r.w + 2, r.h + 2} : r;
 }
 inline bool fits(const Rect &b) { return b.w < 128 && b.h < 128 && b.w * b.h <= SLOTS * PER_SLOT; }
+// A map box reaches one tile past the floor on every side, so both of its corners are checked.
+inline bool validBox(const Rect &b) { return b.w >= 3 && b.h >= 3 && fits(b) && holds(b, -1); }
 inline void pack(const Rect &b) {
   int size = b.w * b.h;
   for (int n = 0; n < size; n += PER_SLOT) {

@@ -1,0 +1,7 @@
+bounds: 258 cases, 6 refused frame changes
+shapes: 4 odd crates never late, 1 solid crate late after it moved
+conflict: lost, resets, explores again
+windows: only supported boards use the fallback
+maze1.txt: 10 legs, 74 pushes
+maze3.txt: 18 legs, 167 pushes
+ok

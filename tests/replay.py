@@ -56,7 +56,7 @@ def check(run, board=None):
             r["positions_checked"] += single
             if single and [s["x"] - 80 + ox, s["y"] - 80 + oy] != before["players"][i]:
                 r["positions_wrong"] += 1; r["first_wrong"] = r["first_wrong"] or [t, i]
-            if floor and t % 50 == 0:
+            if floor and t % 10 == 0:
                 w, h = s["box.w"], s["box.h"]
                 for n in range(w * h):
                     v = m[keys[n // 18]] // 3 ** (n % 18) % 3
