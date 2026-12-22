@@ -27,3 +27,7 @@ pnpm-debug.log*
 __pycache__/
 *.pyc
 .venv/
+
+# Generated and throwaway files
+/build/
+/scratch/
