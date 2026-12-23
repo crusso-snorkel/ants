@@ -1,0 +1,59 @@
+// The working map and searches on it. The grid is a window on the shared frame: every turn it is laid
+// so that the map box is in the middle. Positions in memory count in the frame, positions in the code
+// count in the grid.
+#pragma once
+#include "codec.hpp"
+
+constexpr int DX[4] = {0, 1, 0, -1}, DY[4] = {-1, 0, 1, 0};  // N E S W
+constexpr int EDGE = 3, SPAN = S - 2 * EDGE;                  // an ant starts at (MID, MID) in its own frame
+
+// Large arrays are static: they live in linear memory, not on the 64 KiB stack.
+static unsigned char grid[S][S], spare_[S][S];
+static bool crateNow[S][S];  // where crates are believed to stand this turn
+
+inline bool inside(int x, int y) { return x >= EDGE && y >= EDGE && x < S - EDGE && y < S - EDGE; }
+inline bool floorAt(int x, int y) { return x >= 0 && y >= 0 && x < S && y < S && (grid[y][x] & 3) == FLOOR; }
+inline bool holds(const Rect &r) { return r.x >= EDGE && r.y >= EDGE && r.x + r.w <= S - EDGE && r.y + r.h <= S - EDGE; }
+
+inline Rect knownBox() {
+  Rect r{};
+  for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) if (grid[y][x]) r.add(x, y);
+  return r;
+}
+// Codes the part of the grid inside b. codeSize is -1 if it does not fit in an exploring ant's memory.
+inline void encodeGrid(const Rect &b) {
+  for (int y = 0; y < b.h; y++) for (int x = 0; x < b.w; x++) cells[y][x] = grid[b.y + y][b.x + x];
+  encode(b.w, b.h);
+}
+// Hash of the tiles themselves and where they lie in the frame, never of the coded bits.
+inline int hashGrid(const Rect &b, int baseX, int baseY) {
+  unsigned h = 2166136261u;
+  for (int v : {b.x + baseX, b.y + baseY, b.w, b.h}) h = (h ^ (unsigned)v) * 16777619u;
+  for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) h = (h ^ grid[y][x]) * 16777619u;
+  h ^= h >> 15;
+  return (h & 0xFFFFF) | 1;
+}
+
+// Breadth-first search from one tile. After it, seen[y][x] is true for reached tiles, order[] holds
+// them nearest first, dist[][] the distance and way[][] the first step towards them.
+static bool seen[S][S];
+static short dist[S][S];
+static unsigned char way[S][S];
+static unsigned short order[S * S];
+template <class Open, class Goal> int search(int x, int y, Open open, Goal goal) {
+  __builtin_memset(seen, 0, sizeof seen);
+  int head = 0, tail = 0;
+  order[tail++] = y * S + x; seen[y][x] = true; dist[y][x] = 0; way[y][x] = 4;
+  while (head < tail) {
+    int at = order[head++], a = at % S, b = at / S;
+    if (goal(a, b)) return at;
+    for (int k = 0; k < 4; k++) {
+      int c = a + DX[k], d = b + DY[k];
+      if (!inside(c, d) || seen[d][c] || !open(c, d)) continue;
+      seen[d][c] = true; dist[d][c] = dist[b][a] + 1; way[d][c] = way[b][a] == 4 ? k : way[b][a];
+      order[tail++] = d * S + c;
+    }
+  }
+  return -1 - tail;  // not found; -1 - result tiles were reached
+}
+inline bool nowhere(int, int) { return false; }

@@ -25,6 +25,9 @@ inline bool keepsFloor(int x, int y) {
   return runs == 1;
 }
 
+// A place to wait: free, off the ways, and cutting nothing off.
+inline bool standsWell(int x, int y) { return !avoid[y][x] && open_[y][x] && keepsFloor(x, y); }
+
 // Fills out[] with up to n places near crate c, outside avoid[][]. chain: each in sight of another.
 // Returns how many it filled. The list for a smaller n is a prefix of the list for a larger one.
 // from: a tile from which to go there without crossing avoid[][], nearest first; or else null.
@@ -37,7 +40,7 @@ inline int pick(int c, int n, bool chain, int (*out)[2], const int *from = nullp
     }
   if (start < 0) return 0;
   int reached = -1 - search(start % S, start / S, [&](int x, int y) { return floorAt(x, y) && !(grid[y][x] & CRATE); }, nowhere);
-  __builtin_memset(open_, 0, sizeof open_);
+  wipe(open_);
   for (int i = 0; i < reached; i++) open_[order[i] / S][order[i] % S] = true;
   if (from) reached = -1 - search(from[0], from[1], [&](int x, int y) { return open_[y][x] && !avoid[y][x]; }, nowhere);
   auto free = [&](int x, int y) {
@@ -48,7 +51,7 @@ inline int pick(int c, int n, bool chain, int (*out)[2], const int *from = nullp
     int i = 0;
     for (; i < reached; i++) {
       int x = order[i] % S, y = order[i] / S;
-      if (avoid[y][x] || !open_[y][x] || !keepsFloor(x, y)) continue;
+      if (!standsWell(x, y)) continue;
       if (chain && found) {
         bool near = false;
         for (int j = 0; j < found; j++) near |= x - out[j][0] < 3 && out[j][0] - x < 3 && y - out[j][1] < 3 && out[j][1] - y < 3;
@@ -68,4 +71,4 @@ inline void avoidTile(int x, int y, int margin) {
   for (int v = y - margin; v <= y + margin; v++) for (int u = x - margin; u <= x + margin; u++)
     if (v >= 0 && u >= 0 && v < S && u < S) avoid[v][u] = true;
 }
-inline void avoidNothing() { __builtin_memset(avoid, 0, sizeof avoid); }
+inline void avoidNothing() { wipe(avoid); }

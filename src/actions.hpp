@@ -3,6 +3,7 @@
 #include "world.hpp"
 
 // One step in direction k, if the tile is free. Records rivals so that settle() can tell who got it.
+inline Action acted() { return me.act == WALK ? move("NESW"[me.dir]) : wait(); }  // after walk() or backOff()
 inline Action walk(int k) {
   int x = me.x + DX[k], y = me.y + DY[k];
   if (seenAt(x, y) != Object::Empty) return wait();
@@ -43,64 +44,29 @@ template <class B, class R> Action walkTo(int gx, int gy, B blocked, R taken, bo
   return way[gy][gx] < 4 ? walk(way[gy][gx]) : wait();
 }
 
-// Reset windows: every 256 turns, whoever wants a reset calls it. To notice whether it happened, an ant
-// first goes where the walls around it look different from its start. Then the view tells: it looks like
-// the start if and only if the reset happened. This needs no paint and nothing from other ants, so it
-// holds for any number of ants. An ant that stands at a look-alike place does not call reset(), and that
-// blocks the reset for everyone. A healthy crew always blocks it.
+// Reset windows: every 256 turns, whoever wants a reset calls it, wherever it stands. To notice whether it happened, an ant
+// paints the tile under it in a colour that nobody else uses, one turn before. If that colour is gone, the reset happened. If it
+// is still there, either no reset happened or the start tile has the same colour, and the ant calls reset() once more: a second
+// joint reset in a row clears all paint, so then the colour tells for sure. See settle().
 // Nobody takes part on a board the solver does not support.
-constexpr int WINDOW = 256, PRELUDE = 10, FALLBACK1 = 8192, FALLBACK2 = 14336;
-// Ten turns are enough almost everywhere. In a large open room they are not, so more is allowed where
-// that cannot disturb a crew at work: an ant without a plan before a fallback reset, and a parked ant whose
-// crew is long overdue.
-constexpr int LONG_PRELUDE = 100, OVERDUE = 4000;
+constexpr int FALLBACK1 = 8192, FALLBACK2 = 14336;
 inline int windowEnd() { return (me.T + WINDOW - 1) / WINDOW * WINDOW; }
-inline bool windowTurn() {
-  int end = windowEnd();
-  bool longer = me.phase == SPARE ? me.T - me.last > OVERDUE : me.phase == EXPLORE && !me.plan.hash && (end == FALLBACK1 || end == FALLBACK2);
-  return end - me.T <= (longer ? LONG_PRELUDE : PRELUDE);
-}
 inline bool joinsWindow() {
-  if (!windowTurn()) return false;
   int end = windowEnd();
+  if (end - me.T > 1) return false;
   // A plan that someone never confirms, because they got lost, would hold the whole team for good.
   bool stalled = me.phase == EXPLORE && me.plan.hash && !me.plan.go && me.T - me.last > 64;
-  bool joins = stalled || me.phase == SPARE || me.phase == LATE || me.phase == LOST || (me.phase == CREW && me.abort) ||
+  // Only a crew that has moved a crate lately holds a reset up. Whatever else goes wrong with one, it ends here.
+  bool atWork = me.phase == CREW && !me.abort && me.T - me.last < 1200;
+  bool joins = stalled || me.phase == SPARE || me.phase == LATE || me.phase == LOST || (me.phase == CREW && !atWork) || me.why == NO_ROUTE ||
                end == FALLBACK1 || end == FALLBACK2;
-  // A lost ant may not know yet that this is a maze: it may not have heard of more than four ants. It
-  // cannot learn it, so it goes along with the others. On other boards nobody else asks for a reset.
-  bool supported = (isMaze() || (me.phase == LOST && me.family <= SOLIDS)) && (me.why == NONE || me.why == CONFLICT);
-  return joins && supported && !(me.phase == CREW && !me.abort);
-}
-inline bool crowded(int x, int y) {
-  for (int k = 0; k < 4; k++) if (inView(x + DX[k], y + DY[k]) && antAt(x + DX[k], y + DY[k]) && (x + DX[k] != me.x || y + DY[k] != me.y)) return true;
-  return false;
-}
-// Towards a place that does not look like the start. spread: and with no ant beside it, so that nobody
-// stays boxed in.
-inline Action stepClear(bool spread = false) {
-  if (wallsInView() != me.home && !(spread && crowded(me.x, me.y))) return wait();
-  auto open = [](int x, int y) { return floorAt(x, y) && !crateAt(x, y) && !antAt(x, y); };
-  if (me.phase != LOST && openMap()) {
-    int at = search(me.x, me.y, open, [&](int x, int y) {
-      if (spread && crowded(x, y)) return false;
-      int bits = 0;
-      for (int i = 0; i < 25; i++) {
-        int g = grid[y + i / 5 - 2][x + i % 5 - 2] & 3;
-        if (!g && !me.whole) return false;
-        bits |= (g != FLOOR) << i;
-      }
-      return bits != me.home;
-    });
-    if (at >= 0 && way[at / S][at % S] < 4) return walk(way[at / S][at % S]);
-  }
-  if (spread) return wait();
-  for (int i = 0; i < 4 && me.act == STAY; i++) walk((me.id + me.T / 16 + i) & 3);
-  return me.act == WALK ? move("NESW"[me.dir]) : wait();
+  // Voting paints, and paint can be an answer. So nobody votes who does not know for sure that this is a maze; see lost().
+  bool supported = isMaze() && (me.why == NONE || me.why == CONFLICT || me.why == NO_ROUTE);
+  return joins && supported && !atWork;
 }
 inline Action takeWindow() {
-  if (me.T % WINDOW) return stepClear();
-  if (wallsInView() == me.home) return wait();
+  if (me.T % WINDOW) return paint(VOTE);
+  if (foot != VOTE) return wait();                 // made up its mind too late: it could not tell what happened
   me.act = RESET;
   return reset();
 }

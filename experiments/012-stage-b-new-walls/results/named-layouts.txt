@@ -1,0 +1,8 @@
+maze 18:105 solved 5939 turns 5939 resets 0 home 6/6 
+    {from: 1, host: 520, ready: 4116, handed: 4359, pushing: 4367, last_pack: 3, packs: 3, best_vote: 12, windows: 8, trips: 38, gap: 547, to: 5939}
+maze 20:7002 solved 8443 turns 8443 resets 0 home 8/8 
+    {from: 1, host: 449, ready: 5433, handed: 5483, pushing: 5990, last_pack: 6, packs: 6, best_vote: 16, windows: 17, trips: 72, gap: 497, to: 8443}
+maze 18:5010 solved 6189 turns 6189 resets 0 home 6/6 
+    {from: 1, host: 508, ready: 4253, handed: 4296, pushing: 4619, last_pack: 3, packs: 3, best_vote: 12, windows: 9, trips: 38, gap: 585, to: 6189}
+maze 17:3004 solved 4263 turns 4263 resets 0 home 6/6 
+    {from: 1, host: 639, ready: 2800, handed: 2847, pushing: 2869, last_pack: 2, packs: 2, best_vote: 12, windows: 5, trips: 27, gap: 296, to: 4263}

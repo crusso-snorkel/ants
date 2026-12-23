@@ -1,0 +1,40 @@
+{"task": 10047, "seed": 0, "passed": true, "end": "Solved", "turns": 4877, "native": 4877, "same": true}
+{"task": 10041, "seed": 0, "passed": true, "end": "Solved", "turns": 5893, "native": 5893, "same": true}
+{"task": 11040, "seed": 0, "passed": true, "end": "Solved", "turns": 5105, "native": 5105, "same": true}
+{"task": 10044, "seed": 0, "passed": true, "end": "Solved", "turns": 7591, "native": 7591, "same": true}
+{"task": 10046, "seed": 0, "passed": true, "end": "Solved", "turns": 7888, "native": 7872, "same": false}
+{"task": 10045, "seed": 0, "passed": true, "end": "Solved", "turns": 8107, "native": 8107, "same": true}
+{"task": 10043, "seed": 0, "passed": true, "end": "Solved", "turns": 9093, "native": 9093, "same": true}
+{"task": 10042, "seed": 0, "passed": true, "end": "Solved", "turns": 8865, "native": 8865, "same": true}
+{"task": 10040, "seed": 0, "passed": true, "end": "Solved", "turns": 11301, "native": 11301, "same": true}
+{"task": 11041, "seed": 0, "passed": true, "end": "Solved", "turns": 9775, "native": 9775, "same": true}
+{"task": 11042, "seed": 0, "passed": true, "end": "Solved", "turns": 9887, "native": 9887, "same": true}
+{"task": 12041, "seed": 0, "passed": true, "end": "Solved", "turns": 8223, "native": 8223, "same": true}
+{"task": 11047, "seed": 0, "passed": true, "end": "Solved", "turns": 9443, "native": 9443, "same": true}
+{"task": 12043, "seed": 0, "passed": true, "end": "Solved", "turns": 5485, "native": 5485, "same": true}
+{"task": 12042, "seed": 0, "passed": true, "end": "Solved", "turns": 9363, "native": 9363, "same": true}
+{"task": 11046, "seed": 0, "passed": true, "end": "Solved", "turns": 10928, "native": 10928, "same": true}
+{"task": 11043, "seed": 0, "passed": false, "end": "C++: memory access out of bounds", "turns": 14235, "native": 15469, "same": false}
+{"task": 12046, "seed": 0, "passed": true, "end": "Solved", "turns": 5939, "native": 5939, "same": true}
+{"task": 12040, "seed": 0, "passed": false, "end": "Turn limit", "turns": 20000, "native": 20001, "same": false}
+{"task": 12044, "seed": 0, "passed": true, "end": "Solved", "turns": 9599, "native": 9599, "same": true}
+{"task": 12047, "seed": 0, "passed": true, "end": "Solved", "turns": 7751, "native": 7751, "same": true}
+{"task": 11045, "seed": 0, "passed": false, "end": "Turn limit", "turns": 20000, "native": 20001, "same": false}
+{"task": 12045, "seed": 0, "passed": false, "end": "Turn limit", "turns": 20000, "native": 12093, "same": false}
+{"task": 11044, "seed": 0, "passed": false, "end": "Turn limit", "turns": 20000, "native": 20001, "same": false}
+{"task": 14040, "seed": 0, "passed": true, "end": "Solved", "turns": 5359, "native": 5359, "same": true}
+{"task": 13042, "seed": 0, "passed": true, "end": "Solved", "turns": 9895, "native": 9895, "same": true}
+{"task": 13043, "seed": 0, "passed": true, "end": "Solved", "turns": 10461, "native": 10461, "same": true}
+{"task": 14041, "seed": 0, "passed": true, "end": "Solved", "turns": 7303, "native": 7303, "same": true}
+{"task": 13047, "seed": 0, "passed": true, "end": "Solved", "turns": 8169, "native": 8169, "same": true}
+{"task": 13041, "seed": 0, "passed": true, "end": "Solved", "turns": 15637, "native": 15637, "same": true}
+{"task": 14043, "seed": 0, "passed": true, "end": "Solved", "turns": 6799, "native": 6799, "same": true}
+{"task": 14042, "seed": 0, "passed": true, "end": "Solved", "turns": 7111, "native": 7111, "same": true}
+{"task": 14044, "seed": 0, "passed": true, "end": "Solved", "turns": 7595, "native": 7595, "same": true}
+{"task": 13040, "seed": 0, "passed": false, "end": "Turn limit", "turns": 20000, "native": 20001, "same": false}
+{"task": 14047, "seed": 0, "passed": true, "end": "Solved", "turns": 5715, "native": 5715, "same": true}
+{"task": 14045, "seed": 0, "passed": true, "end": "Solved", "turns": 9339, "native": 9339, "same": true}
+{"task": 13044, "seed": 0, "passed": false, "end": "Turn limit", "turns": 20000, "native": 20001, "same": false}
+{"task": 14046, "seed": 0, "passed": true, "end": "Solved", "turns": 8587, "native": 8587, "same": true}
+{"task": 13046, "seed": 0, "passed": false, "end": "Turn limit", "turns": 20000, "native": 20001, "same": false}
+{"task": 13045, "seed": 0, "passed": false, "end": "Turn limit", "turns": 20000, "native": 20001, "same": false}

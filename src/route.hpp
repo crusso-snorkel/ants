@@ -133,15 +133,11 @@ inline int fillOrder(const Shape &s, int cx, int cy, const int (*slot)[2], int h
 
 // Moves the crate from (cx, cy) to one of the goals (corners), for a crew that comes from (hx, hy).
 // Each leg is a group of places and a number of pushes.
-inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int count, int hx, int hy, const Rect &b, Route &out) {
-  int wide = b.w * b.h, groups = PLAN_STATES / (wide * 4);
-  if (!groups) return false;
-  if (groups > STANDS) groups = STANDS;
-  int per = groups * 4, n = wide * per;
+inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int count, int hx, int hy, Route &out) {
   Search &m = scratch.plan;
   constexpr int NEVER = 65535, MOST_BANS = 24;
   static unsigned char fits[S][S];                // 0: not checked, 1: yes, 2: no
-  __builtin_memset(fits, 0, sizeof fits);
+  wipe(fits);
   auto fit = [&](int x, int y) {
     if (!inside(x, y) || !inside(x + s.w - 1, y + s.h - 1)) return false;
     if (!fits[y][x]) {
@@ -150,6 +146,14 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
     }
     return fits[y][x] == 1;
   };
+  // The planner numbers only the places that the crate can reach, in reading order: place[number], and dist[][] the other way.
+  // The rehearsals further down overwrite dist[][], but not place[].
+  const int spots = -1 - search(cx, cy, fit, nowhere);
+  if (spots * 4 > PLAN_STATES) return false;
+  int groups = PLAN_STATES / (spots * 4);
+  if (groups > STANDS) groups = STANDS;
+  const int per = groups * 4, n = spots * per;
+  static unsigned short place[PLAN_STATES / 4];
   // Can four ants stand there and push the crate one tile?
   auto pushes = [&](int x, int y, int stand) {
     int side = stand / groups, g = stand % groups, d = pushDir(side);
@@ -160,7 +164,7 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
     }
     return true;
   };
-  auto id = [&](int x, int y, int stand) { return ((y - b.y) * b.w + x - b.x) * per + stand; };
+  auto id = [&](int x, int y, int stand) { return dist[y][x] * per + stand; };
 
   static int first[4 * STANDS];
   for (int stand = 0; stand < per; stand++) {
@@ -170,7 +174,9 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
 
   static struct { int state, stand; } bans[MOST_BANS];  // side changes that failed the rehearsal
   for (int banned = 0; banned < MOST_BANS;) {
-    int size = 0;
+    int size = 0, tiles = 0;
+    search(cx, cy, fit, nowhere);
+    each([&](int x, int y) { if (seen[y][x]) { dist[y][x] = tiles; place[tiles++] = y * S + x; } });
     for (int i = 0; i < n; i++) { m.cost[i] = NEVER; m.back[i] = NEVER; m.where[i] = NEVER; }
     auto put = [&](int i, int v) { m.heap[i] = v; m.where[v] = i; };
     auto less = [&](int a, int c) { return m.cost[a] < m.cost[c] || (m.cost[a] == m.cost[c] && a < c); };
@@ -196,7 +202,7 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
         }
         put(i, last);
       }
-      int stand = at % per, x = b.x + at / per % b.w, y = b.y + at / per / b.w;
+      int stand = at % per, x = place[at / per] % S, y = place[at / per] / S;
       for (int i = 0; i < count; i++) if (x == goals[i][0] && y == goals[i][1]) goal = at;
       if (goal >= 0) break;
       int side = stand / groups, d = pushDir(side), c = m.cost[at];
@@ -246,7 +252,7 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
     int steps = 0;
     out.turns = m.cost[goal];
     for (int at = goal; at != NEVER; at = m.back[at]) { if (steps == 4096) return false; chain[steps++] = at; }
-    out.legs = 0; out.endX = b.x + goal / per % b.w; out.endY = b.y + goal / per / b.w;
+    out.legs = 0; out.endX = place[goal / per] % S; out.endY = place[goal / per] / S;
     bool good = true;
     for (int i = steps - 1; i >= 0; i--) {
       int stand = chain[i] % per, before = i + 1 < steps ? chain[i + 1] % per : -1;
@@ -257,7 +263,7 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
       }
       if (before >= 0 && !turned) out.len[out.legs - 1]++;
       if (before >= 0 && turned) {
-        int x = b.x + chain[i] / per % b.w, y = b.y + chain[i] / per / b.w;
+        int x = place[chain[i] / per] % S, y = place[chain[i] / per] / S;
         // The rehearsal overwrites the search tables, which are no longer needed.
         if (!rehearse(s, x, y, s.slot[before / groups][before % groups], s.slot[stand / groups][stand % groups])) {
           bans[banned].state = chain[i + 1]; bans[banned++].stand = stand;

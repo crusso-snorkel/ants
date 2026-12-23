@@ -1,0 +1,1 @@
+{"readable": 110423, "minified": 63762, "left": 36238, "compiles": true, "stage_b": 28363, "modules": {"include": 28, "state": 3285, "codec": 2528, "grid": 1713, "shapes": 1376, "route": 5864, "spots": 1357, "order": 3999, "extra": 1118, "world": 5436, "actions": 1732, "gather": 3723, "crew": 5179, "depot": 13842, "packs": 10087, "main": 2494}}

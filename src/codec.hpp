@@ -16,7 +16,10 @@ struct Counts {
   unsigned char tile[NEAR + 2 * WIDE][2][2];      // context, known? or wall?, no or yes
   unsigned short thing[2][256][2];                // crate? or goal?
 };
-constexpr int PLAN_STATES = 62400;                // the planner and the coder never run at the same time
+#ifndef PLAN_STATES
+#define PLAN_STATES 24576                         // tiles that a crate's corner can reach, times 4 to 16 ways to stand
+#endif
+// The planner and the coder never run at the same time.
 struct Search {
   unsigned short cost[PLAN_STATES], back[PLAN_STATES], heap[PLAN_STATES], where[PLAN_STATES];
 };
@@ -51,7 +54,7 @@ struct Coder {
 
 inline void runCoder(Coder &c, int w, int h) {
   Counts &n = scratch.counts;
-  __builtin_memset(&n, 0, sizeof n);
+  wipe(n);
   unsigned weight[2][3] = {{1000, 1000, 1000}, {1000, 1000, 1000}};
   unsigned char down[S] = {};
   auto get = [&](int x, int y) { return x < 0 || y < 0 || x >= w ? 3 : cells[y][x] & 3; };

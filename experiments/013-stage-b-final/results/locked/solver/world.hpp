@@ -1,0 +1,298 @@
+// One turn's view: what the ant sees, whom it sees, and the map it keeps.
+#pragma once
+#include "order.hpp"
+
+static State me;
+#include "extra.hpp"
+static unsigned char raw[MAP_BYTES + 1];          // my coded map
+static int baseX, baseY;                          // frame position of grid tile (0, 0)
+static bool opened;                               // the grid holds my map
+struct Neighbour { State s; int u, v, key, left; unsigned value; };
+static Neighbour near[24];
+static int nears;
+static int foot;                                  // paint underfoot, -1 if none
+static Object view[5][5];
+static Tile::Role ground[5][5];
+
+inline Object seenAt(int x, int y) { return view[y - me.y + 2][x - me.x + 2]; }
+inline bool inView(int x, int y) { return x >= me.x - 2 && x <= me.x + 2 && y >= me.y - 2 && y <= me.y + 2; }
+inline bool antAt(int x, int y) { return inView(x, y) && seenAt(x, y) == Object::Player; }
+inline bool crateAt(int x, int y) { return inView(x, y) && seenAt(x, y) == Object::BlockA; }
+inline int waited() { return me.T - ex.since; }
+inline bool nearby(int x, int y, int r) { return by(me.x, me.y, x, y, r); }
+inline int count(int set) { return __builtin_popcount((unsigned)set); }
+inline int highest(int set) { return 32 - __builtin_clz((unsigned)set | 1); }  // highest ID in the set, + 1
+constexpr int PATIENCE = 1000;                    // then the host leaves with the ants it has
+// Mazes are the only boards with single-crate pushing that have more than four ants.
+inline bool isMaze() { return me.family == SOLIDS && (me.roster >> 4); }
+
+
+inline void look() {
+  nears = 0;
+  for (int v : upTo{5}) 
+    for (int u : upTo{5}) {
+      Tile t = sense(u - 2, v - 2);
+      view[v][u] = t.object; ground[v][u] = t.role;
+      if ((t.paint == 1 || t.paint == 2) && me.family < PIANO) me.trail = 1;  // on mazes only crews use these colours
+      if (u == 2 && v == 2) { foot = t.paint; continue; }
+      char first[2] = {KEYS[0], 0};
+      if (t.object == Object::Player && t.memory.has(first)) {
+        Neighbour &n = near[nears++];
+        n.s = State{};
+        Reader<ants::Snapshot> r{t.memory};
+        fields(r, n.s);
+        nx[nears - 1] = Extra{};
+        if (n.s.phase == DEPOT) extra(r, nx[nears - 1]);
+        n.u = u - 2; n.v = v - 2; n.key = r.key; n.left = r.left; n.value = r.value;
+      }
+    }
+}
+
+// Position rules: did last turn's action move us?
+static bool wasReset, unsure;                     // a joint reset happened last turn; perhaps
+constexpr int WINDOW = 256, VOTE = 9;             // turns from one vote to the next; the colour that marks a voter's place
+inline void settle() {
+  int act = me.act, k = me.dir;
+  wasReset = unsure = false;
+  me.act = STAY;
+  if (act == WALK) {
+    // Lost only to a lower ID that stood beside our tile, claimed it too and is now one tile ahead.
+    for (int i : upTo{nears}) {
+      const Neighbour &n = near[i];
+      if (n.u == DX[k] && n.v == DY[k] && n.s.act == WALK && n.s.id < me.id &&
+          ((me.rivals >> (6 * ((n.s.dir + 2) & 3))) & 63) == n.s.id + 1) return;
+    }
+    me.x += DX[k]; me.y += DY[k];
+    // Here last means: not stuck. For a host and for whoever holds a pack it is a clock that walking must not turn back.
+    if ((me.phase == EXPLORE && !me.plan.pack) || (me.phase == DEPOT && ex.role != HOST)) me.last = me.T;
+    if (me.phase == CREW) me.sync = 0;
+  } else if (act == PUSH && foot + 1 != me.foot) {
+    me.x += DX[k]; me.y += DY[k]; me.cx += DX[k]; me.cy += DY[k];
+    me.pushed++; me.last = me.T;
+  } else if (act == RESET && foot == VOTE) {
+    unsure = me.T % WINDOW == 1;
+  } else if (act == RESET) {
+    wasReset = me.T % WINDOW == 1;                // whoever was unsure has called it twice already
+    // After a conflict nothing learnt can be trusted. Start over: an ant's own start is always MID in
+    // the frame that carries its ID, so its new map agrees with anyone still using that frame.
+    // An ant without a plan may have seen a crate only where a crew had pushed it. Neither keeps its map.
+    bool drop = me.errors || me.phase == LATE || me.phase == LOST || (me.phase == EXPLORE && !me.plan.hash && !(me.whole && me.why == NO_ROUTE));  // no crew, no crate moved
+    // What stage B split up is gone for good. Its ants begin again at once, those who know their start in the shared frame there.
+    bool shared = me.phase == DEPOT || me.plan.pack || (me.phase == SPARE && !me.plan.crates);
+    drop |= shared;
+    if (shared && !me.id) me.moves = (me.moves + (me.phase == DEPOT ? 2 : 1)) & 7;  // elsewhere next time, at once if the depot failed
+    if (me.errors || me.frame >= 32 || me.sx < 8) { me.sx = me.sy = MID; me.frame = me.id; me.errors = 0; }
+    if (drop) { me.box = Rect{}; me.hash = me.whole = me.size = 0; }
+    me.x = me.sx; me.y = me.sy; me.epoch = (me.epoch + 1) & 15;
+    me.phase = EXPLORE; me.why = NONE; me.last = me.T; me.born = me.T / WINDOW;
+    me.trail = me.present = me.acks = me.abort = 0;
+    me.plan = Plan{};
+    if (shared) { me.phase = DEPOT; ex = Extra{}; ex.role = me.frame ? WANDER : HOME; ex.since = me.T; }
+  }
+}
+
+// Reads family clues from the view and from neighbours. ARC and piano boards need positive evidence.
+inline void identify() {
+  for (int v : upTo{5}) for (int u : upTo{5}) {
+    if (ground[v][u] >= Tile::Input) me.family = ARC;
+    if (view[v][u] == Object::BlockB || view[v][u] == Object::BlockC) me.family = PIANO;
+    if (view[v][u] == Object::BlockA && me.family == UNKNOWN) me.family = SOLIDS;
+  }
+  if (me.id < IDS) me.roster |= 1 << me.id; else if (me.id < LIMITS[me.family].ids) me.high |= 1 << (me.id - IDS);
+  for (int i : upTo{nears}) {
+    const State &o = near[i].s;
+    me.roster |= o.roster; me.high |= o.high;
+    if (o.family > me.family) me.family = o.family;
+    if ((o.why == CRATE_SHAPE || o.why == NO_ROUTE) && me.phase == EXPLORE && o.phase == EXPLORE && o.epoch == me.epoch) me.why = o.why;
+  }
+}
+
+// Has anyone in sight left the gathering place in this attempt? Then a crew exists.
+inline bool crewLeft() {
+  for (int i : upTo{nears}) {
+    const State &o = near[i].s;
+    if (o.epoch != me.epoch || (o.phase != CREW && o.phase != SPARE && o.phase != LATE)) continue;
+    if (o.phase != LATE || o.trail) me.trail = 1;
+    return true;
+  }
+  return false;
+}
+
+// ---- The map ----
+inline void shift(State &s, int dx, int dy) {
+  for (int *x : {&s.x, &s.sx, &s.cx}) *x += dx;
+  for (int *y : {&s.y, &s.sy, &s.cy}) *y += dy;
+  if (s.box.w) { s.box.x += dx; s.box.y += dy; }
+}
+inline void unlay() { shift(me, baseX, baseY); baseX = baseY = 0; opened = false; }  // positions count in the frame again
+inline bool wide(const Rect &r) { return r.w > SPAN || r.h > SPAN; }
+// Lays the grid around the given area of the frame. My positions count in the grid from here on.
+inline void layGrid(const Rect &r) {
+  int x = r.x + r.w / 2 - S / 2, y = r.y + r.h / 2 - S / 2;
+  shift(me, baseX - x, baseY - y);
+  baseX = x; baseY = y;
+}
+inline void readMap() {
+  wipe(grid);
+  if (!me.box.w) return;
+  __builtin_memcpy(code, raw, me.size); codeSize = me.size;
+  decode(me.box.w, me.box.h);
+  for (int y : upTo{me.box.h}) for (int x : upTo{me.box.w}) 
+    if (inside(me.box.x + x, me.box.y + y)) grid[me.box.y + y][me.box.x + x] = cells[y][x];
+}
+inline Rect surroundings() {
+  Rect r = me.box;
+  r.add(Rect{me.x - 2, me.y - 2, 5, 5});
+  return r;
+}
+inline bool openMap() {
+  if (opened) return true;
+  Rect r = surroundings();
+  if (wide(r)) return false;
+  layGrid(r);
+  readMap();
+  return opened = true;
+}
+inline void adoptCode(const Rect &b) {              // the map coded last is mine from here on
+  __builtin_memcpy(raw, code, codeSize);
+  me.size = codeSize; me.box = b; me.hash = hashGrid(b, baseX, baseY);
+}
+// Codes the grid as my map. Returns false, and keeps the old map, if it does not fit.
+inline bool keepMap(int limit = CAPACITY) {
+  Rect b = knownBox();
+  if (!holds(b)) return false;
+  encodeGrid(b);
+  if (codeSize < 0 || codeSize * 8 > limit) return false;
+  adoptCode(b);
+  return true;
+}
+
+static bool changed, moved;                       // map changed; a crate is not where it was
+// Adds knowledge about one tile. A crate that comes or goes proves that a crew exists.
+inline void mark(int x, int y, int v) {
+  unsigned char &g = grid[y][x];
+  if (!v || g == v) return;
+  if (!g) { g = v; changed = true; return; }
+  if ((g ^ v) & CRATE && (g & 3) == FLOOR && (v & 3) == FLOOR && isMaze()) { moved = true; return; }
+  me.errors = 1;
+}
+inline void observe() {
+  for (int v = -2; v <= 2; v++) for (int u = -2; u <= 2; u++) {
+    int x = me.x + u, y = me.y + v;
+    Object o = view[v + 2][u + 2];
+    int now = o == Object::Wall ? WALL : FLOOR | (o == Object::BlockA ? CRATE : 0) | (ground[v + 2][u + 2] == Tile::Target ? GOAL : 0);
+    // A finished map shows walls wherever nobody can walk.
+    if (me.whole && (grid[y][x] & 3) != FLOOR) continue;
+    mark(x, y, now);
+  }
+}
+
+// How to turn a neighbour's frame into mine. A walking neighbour's position is one move old, so only
+// neighbours that stood still last turn can relate two frames.
+inline bool related(const Neighbour &n, int &ax, int &ay) {
+  ax = -baseX; ay = -baseY;
+  if (n.s.frame == me.frame) return true;
+  ax = me.x + n.u - n.s.x; ay = me.y + n.v - n.s.y;
+  return n.s.act == STAY;
+}
+inline bool useful(const Neighbour &n) {          // does it have a map that I should look at?
+  const State &o = n.s;
+  return o.phase == EXPLORE && !o.plan.pack && o.epoch == me.epoch && o.box.w >= 3 && o.box.h >= 3 && o.box.h < S && o.box.w < S && o.size <= MAP_BYTES &&
+         (o.frame != me.frame || o.hash != me.hash);
+}
+inline void readCode(const Neighbour &n, unsigned char *to) {  // its coded map
+  Reader<ants::Snapshot> r{sense(n.u, n.v).memory};
+  r.key = n.key; r.left = n.left; r.value = n.value;
+  for (int i = 0; i < n.s.size && i < MAP_BYTES; i++) { int b; r(b, 8); to[i] = b; }
+}
+inline void takeMap(const Neighbour &n, int ax, int ay) {
+  readCode(n, code);
+  codeSize = n.s.size;
+  decode(n.s.box.w, n.s.box.h);
+  if (n.s.whole) {                                // take it as it is, after comparing
+    each([&](int x, int y) {
+      int a = x - n.s.box.x - ax, b = y - n.s.box.y - ay, mine = grid[y][x];
+      int now = a >= 0 && b >= 0 && a < n.s.box.w && b < n.s.box.h ? cells[b][a] : 0;
+      if (mine && now && (now & 3) == FLOOR) mark(x, y, now);
+      grid[y][x] = now;
+    });
+    me.whole = changed = true;
+    return;
+  }
+  for (int y : upTo{n.s.box.h}) for (int x : upTo{n.s.box.w}) mark(n.s.box.x + ax + x, n.s.box.y + ay + y, cells[y][x]);
+}
+
+// Updates the map from the view and the neighbours. Returns false if what I see does not fit in memory;
+// then the old map stays. A neighbour's map that does not fit is left out.
+static int adopt, shiftX, shiftY;                 // the frame to change to, and how
+static bool stranger;                             // an ant from another frame is in sight
+inline bool updateMap() {
+  changed = moved = false;
+  opened = false;
+  Rect area = surroundings();
+  int offer = 0;                                  // hash of all maps on offer
+  bool take[24] = {};
+  for (int i : upTo{nears}) {
+    int ax, ay;
+    if (me.whole || !useful(near[i]) || !related(near[i], ax, ay)) continue;
+    Rect r = near[i].s.box, both = area;
+    r.x += ax; r.y += ay;                         // the base is still zero: positions in the frame
+    both.add(r);
+    if (wide(both)) continue;
+    area = both; take[i] = true; offer ^= near[i].s.hash * (2 * i + 1) & 0xFFFFF;
+  }
+  if (wide(area)) return false;
+  if (me.why == MAP_FULL) {
+    if (!offer || offer == me.tried) return false;
+    me.tried = offer;
+  }
+  layGrid(area);
+  readMap();
+  opened = true;
+  observe();
+  if (me.whole) return true;
+  bool mine = changed, any = false;
+  int whole = me.whole, errors = me.errors;
+  bool was = moved;
+  for (int i : upTo{nears}) any |= take[i];
+  if (any) {
+    copy(spare_, grid);
+    changed = false;
+    for (int i : upTo{nears}) {
+      int ax, ay;
+      if (!take[i] || me.whole) continue;
+      related(near[i], ax, ay);
+      takeMap(near[i], ax, ay);
+    }
+    if (!changed || keepMap()) {
+      if (changed) { if (me.why == MAP_FULL) me.why = NONE; return true; }
+    } else {
+      copy(grid, spare_);
+      me.whole = whole; me.errors = errors; moved = was;
+    }
+  }
+  if (!mine) return true;
+  if (keepMap()) { if (me.why == MAP_FULL) me.why = NONE; return true; }
+  readMap();
+  return false;
+}
+
+// Looks for ants from other frames. Ants that hold a plan keep their frame; everyone else takes theirs.
+// Otherwise the lowest wins.
+inline void compareFrames() {
+  stranger = false; adopt = me.frame; shiftX = shiftY = 0;
+  bool committed = me.plan.hash;
+  for (int i : upTo{nears}) {
+    const State &o = near[i].s;
+    if (o.phase == HALT || o.phase == LOST || o.epoch != me.epoch) continue;
+    if (o.frame == me.frame) {
+      if (o.act == STAY && (me.x + near[i].u != o.x || me.y + near[i].v != o.y)) me.errors = 1;
+      continue;
+    }
+    stranger = true;
+    if (o.act != STAY || me.plan.hash) continue;
+    if (int x = me.sx + o.x - me.x - near[i].u, y = me.sy + o.y - me.y - near[i].v; x < 8 || y < 8 || x > 1015 || y > 1015) continue;  // my start would not fit: a wide board, no maze
+    bool theirs = o.plan.hash != 0, better = theirs ? !committed || o.frame < adopt : !committed && o.frame < adopt;
+    if (better) { adopt = o.frame; shiftX = o.x - me.x - near[i].u; shiftY = o.y - me.y - near[i].v; committed |= theirs; }
+  }
+}

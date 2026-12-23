@@ -25,26 +25,57 @@ Action halt(int why) {
   return finish(wait());
 }
 
+// ---- The other families: each gets the ant as soon as it is known, with a memory and limits of its own ----
+Action otherFamily() {
+#ifdef TEST_ROAM                                   // walks far, to prove that places and IDs beyond a maze's limits work
+  int k = me.T / 40 % 8 < 7 ? me.id & 3 : me.id + 1 & 3;
+  for (int i = 0; i < 4 && me.act == STAY; i++) walk((k + i) & 3);
+  if (me.act == WALK) return finish(move("NESW"[me.dir]));
+  return finish(wait());
+#endif
+  return halt(NOT_MAZE);
+}
+
+inline void tooLate() { me.phase = LATE; me.why = NONE; me.plan = Plan{}; me.present = 0; }
+// Walks about without a map, to meet others or to see what kind of board this is.
+Action roam() {
+  unsigned dice = roll(me.id * 31 + me.T / 24) >> 20;
+  for (int i = 0; i < 4 && me.act == STAY; i++) walk((dice + i) & 3);
+  return finish(acted());
+}
+// Without a map or a plan of use: agrees if there is a crew, and stays out of the way of crates.
+Action stand(bool agrees) {
+  if (openMap()) backOff();
+  return finish(agrees && me.act != WALK ? done() : acted());
+}
+
 Action step() {
   Reader<ants::Memory> r{memory};
   fields(r, me);
   if (me.phase == HALT) return wait();
   for (int i = 0; i < me.size; i++) { int b; r(b, 8); raw[i] = b; }
-  bool first = !me.T;
+  const bool first = !me.T;
+  const int was = me.family;
   if (first) {
     me.x = me.y = me.sx = me.sy = MID;
     me.frame = me.id = player_id;
   }
   me.T++;
   look();
-  if (first) me.home = wallsInView();
   settle();
   // One reset leaves the paint of the last attempt, which would look like a crew at work. A second one
   // in a row clears it. The first was joint, so everyone knows about it now and calls this one too.
-  if (wasReset) return finish(reset());
+  if (unsure) me.act = RESET;
+  if (wasReset || unsure) return finish(reset());
   identify();
-  if (me.family == PIANO || me.family == ARC || me.id >= IDS) return halt(NOT_MAZE);
+  if (me.family >= PIANO) {
+    const int mid = LIMITS[me.family].mid;         // places count from my own start again, whatever frame I had joined
+    if (me.family != was) shift(me, mid - me.sx, mid - me.sy);
+    return otherFamily();
+  }
+  // From here on: mazes, and Sokoban until it has its own part.
   if (me.x < 8 || me.y < 8 || me.x > 1015 || me.y > 1015) return halt(MAP_FULL);
+  if (me.id >= IDS) return me.family == UNKNOWN ? roam() : halt(NOT_MAZE);  // goes and finds out
 #ifdef TEST_CONFLICT
   if (me.T == TEST_CONFLICT && me.id == 2) me.errors = 1;
 #endif
@@ -52,7 +83,8 @@ Action step() {
   auto lost = [] {
     me.phase = LOST; me.why = CONFLICT;
     if (joinsWindow()) return finish(takeWindow());
-    return finish(crewLeft() ? done() : stepClear());
+    if (!isMaze() && !crewLeft()) return roam();  // it may still hear that this is a maze, and then it may vote
+    return stand(crewLeft());
   };
   if (me.phase == LOST || (me.phase == EXPLORE && me.errors)) return lost();
   bool window = joinsWindow(), late = false;
@@ -60,21 +92,20 @@ Action step() {
   // Paint of a crew is as good a sign as the crew itself: from now on crates may have moved, so what this
   // ant sees must not go into a map that others plan with. An ant that has the word to leave leaves below.
   if (me.phase == EXPLORE && isMaze() && !me.plan.go) late = crewLeft() || (me.trail && (!me.why || me.why == MAP_FULL));
-  if (late) { me.phase = LATE; me.why = NONE; me.plan = Plan{}; me.present = 0; }
+  if (late) tooLate();
   if (window) return finish(me.T == 1 ? wait() : takeWindow());
 #ifdef TEST_LATE
   if (me.id == 5 && me.T < TEST_LATE) { compareFrames(); return finish(wait()); }
 #endif
   // done() only once there is a sign of a crew: then the crew decides when the puzzle is solved.
-  if (me.phase == LATE) return finish(me.trail ? done() : wait());
-  // Once a pusher has given up, the whole team spreads out until the next reset.
+  if (me.phase == LATE) return stand(me.trail);
+  // Once a pusher has given up, the whole team waits for the next reset.
   if (me.phase == SPARE) for (int i = 0; i < nears; i++) me.abort |= near[i].s.epoch == me.epoch && near[i].s.abort;
-  if (me.phase == SPARE && me.abort) return finish(openMap() ? stepClear(true) : wait());
+  if (me.phase == SPARE && me.abort) return finish(wait());
   if (me.phase == SPARE) return finish(parked() ? done() : openMap() ? spare() : done());
-  if (me.phase == CREW) return finish(!openMap() ? wait() : me.abort ? stepClear(true) : crew());
+  if (me.phase == CREW) return finish(me.abort || !openMap() ? wait() : crew());
 
   compareFrames();
-  if (windowTurn()) adopt = me.frame;             // changing frame now would miss a reset
   // A seated ant has a finished map, so it only has to watch the others. The same for an ant that waits.
   bool calm = adopt == me.frame && me.whole && (me.present || me.why);
   if (!calm) {
@@ -82,7 +113,7 @@ Action step() {
     if (me.errors) return lost();
     if (!fits) me.why = me.why ? me.why : MAP_FULL;
     if (moved) {                                  // only on mazes: a crew has pushed a crate
-      me.phase = LATE; me.why = NONE; me.plan = Plan{}; me.present = 0;
+      tooLate();
       return finish(wait());
     }
     if (adopt != me.frame && openMap()) {         // move everything to the other frame at once

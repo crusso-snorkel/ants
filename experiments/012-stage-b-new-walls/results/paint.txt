@@ -1,0 +1,8 @@
+011-stage-b-lean piano 11 boards, painted on 11 paints 77
+011-stage-b-lean arc1 24 boards, painted on 24 paints 168
+011-stage-b-lean arc2 14 boards, painted on 14 paints 98
+011-stage-b-lean maze 8 paints 1991 solved 4687
+012-stage-b-new-walls piano 11 boards, painted on 0 paints 0
+012-stage-b-new-walls arc1 24 boards, painted on 0 paints 0
+012-stage-b-new-walls arc2 14 boards, painted on 0 paints 0
+012-stage-b-new-walls maze 8 paints 1987 solved 4687

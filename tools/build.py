@@ -1,15 +1,27 @@
 #!/usr/bin/env python3
-"""Assemble src/main.cpp and its headers into build/program.cpp, the single upload file.
+"""Turns src/main.cpp and its headers into build/program.cpp, the single upload file, made as short as it goes.
 
-  tools/build.py [--out FILE] [--define NAME[=VALUE]]...
+  tools/build.py [--out FILE] [--source DIR] [--define NAME[=VALUE]]... [--readable] [--no-pages]
 
-Headers are inlined once, in the order they are first included. Comments, blank lines and
-indentation are dropped. --define is for the failure tests in tests/check_solver.py; the default
-build has none, and TEST_ blocks are left out of it.
+Prints the bytes of every module (measured, they add up to the total) and checks two limits: the size of the source, and
+the memory pages that the program starts with, compiled by the kit's own compiler in a container that is removed again.
+More than MOST_PAGES pages, or a program that does not compile, is an error and writes nothing.
+
+The short form drops comments and spaces and renames everything that is not part of C++ or of ants.hpp. Two names may get
+the same short name if they never occur in the same top-level declaration and are not both global. --readable keeps the names.
+--define is for the failure tests in tests/check_solver.py; the default build has none, and TEST_ blocks are left out of it.
 """
-import argparse, pathlib, re, sys
+import argparse, collections, json, pathlib, re, string, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-LIMIT = 100_000
+LIMIT, MOST_PAGES = 100_000, 13                    # beyond 16 pages the kit's engine leaves its fast path; 13 leaves room for the families to come
+CPP, IMAGE = ROOT / "kit_ants_v0.15.0/services/engine/engine/cpp", "kit_ants_v0150-engine"
+TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_]\w*|\.?\d(?:[\w.\']|(?<=[eEpP])[+-])*|\s+|<<=|>>=|\+\+|--|&&|\|\||->|::|[-+*/%&|^<>=!]=|<<|>>|.', re.S)
+FIXED = set("""alignas alignof auto bool break case char class const constexpr continue default delete do double else enum explicit extern false float for friend goto if inline int long mutable namespace new nullptr
+    operator private protected public return short signed sizeof static static_assert struct switch template this throw true typedef typename union unsigned using virtual void volatile while and or not xor bitor bitand
+    compl asm register noexcept decltype std initializer_list main begin end size offsetof step player_id""".split())
+API = set(re.findall(r"[A-Za-z_]\w*", re.sub(r"//.*", "", (CPP / "ants.hpp").read_text())))
+WORD = re.compile(r"[A-Za-z_]\w*$")
+
 
 def inline(path, done):
     path = path.resolve()
@@ -34,19 +46,125 @@ def clean(lines, defines):
         if text: out.append(text)
     return out
 
-def build(defines=()):
+def build(defines=(), source=ROOT / "src"):        # readable, one file
     names = [d.partition("=")[0] for d in defines]
     head = [f"#define {n} {v or 1}" for n, _, v in (d.partition("=") for d in defines)]
-    return "\n".join(head + clean(inline(ROOT / "src/main.cpp", set()), names)) + "\n"
+    return "\n".join(head + clean(inline(pathlib.Path(source) / "main.cpp", set()), names)) + "\n"
+
+# ---- The short form ----
+def modules(source):                                 # (module, text) in the order of inclusion
+    done, out = set(), []
+    def walk(path):
+        path = path.resolve()
+        if path in done: return
+        done.add(path); own = []
+        for line in path.read_text().splitlines():
+            m = re.match(r'\s*#include "(.+)"', line)
+            if m: walk(path.parent / m[1])
+            else: own.append(line)
+        out.append((path.stem, own))
+    walk(pathlib.Path(source) / "main.cpp"); return out
+
+def chunks(tokens):                                # top-level declarations
+    out, now, depth, paren = [], [], 0, 0
+    for i, t in enumerate(tokens):
+        now.append(t)
+        if t in "([": paren += 1
+        elif t in ")]": paren -= 1
+        elif t == "{": depth += 1
+        elif t == "}": depth -= 1
+        if depth or paren: continue
+        if t == ";": out.append(now); now = []
+        elif t == "}":
+            head, level, plainly = now[:now.index("{")], 0, True
+            for q in head:
+                level += (q in "([") - (q in ")]")
+                if q == "=" and not level: plainly = False
+            if "(" in head and plainly: out.append(now); now = []
+    assert not now, now[:20]
+    return out
+
+def globals_of(chunk):                             # names that the declaration puts at namespace scope (or more)
+    if "enum" in chunk[:1]: return {t for t in chunk if WORD.match(t)}
+    out, depth, paren, body = set(), 0, 0, chunk[-1] == "}"
+    for t in chunk:
+        if t in "([": paren += 1
+        elif t in ")]": paren -= 1
+        elif t == "{": depth += 1
+        elif t == "}": depth -= 1
+        elif not depth and not (paren and body) and WORD.match(t): out.add(t)
+    return out
+
+def joined(tokens):
+    s = last = ""
+    for t in tokens:
+        a = s[-1:]; b = t[0]
+        if a and ((re.match(r"\w", b) and re.match(r"\w", a)) or (a + b in ("++", "--", "+-", "-+", "&&", "||", "<<", ">>", "::", "//", "/*", "->", "<:", "%:", "<%")) or
+                  (a in "+-*/%&|^<>=!" and b == "=") or (b in "'\"" and last in ("u", "U", "L", "R", "u8")) or (re.match(r"[\d.]", last) and b == ".") or (a == "." and re.match(r"[\d.]", b)) or (a == "-" and b == ">")): s += " "
+        s += t; last = t
+    return s
+
+def shorten(source=ROOT / "src", defines=()):       # the short program, and {module: bytes}. shorten.names: what became of every name
+    text = "".join(f"#define {d.partition('=')[0]} {d.partition('=')[2] or 1}\n" for d in defines); names = [d.partition("=")[0] for d in defines]
+    for name, lines in modules(source): text += f"struct Module_{name};\n" + "\n".join(clean([l for l in lines if not l.startswith("#include")], names)) + "\n"
+    text = subprocess.run(["clang++", "-E", "-P", "-x", "c++", "-"], input=text, text=True, capture_output=True, check=True).stdout
+    module, parts = "", []
+    for c in chunks([t for t in TOKEN.findall(text) if not t.isspace()]):
+        if c[0] == "struct" and c[1].startswith("Module_"): module = c[1][7:]; continue
+        # One translation unit: the word does nothing, except before a static member of a struct.
+        parts.append((module, [t for i, t in enumerate(c) if t != "inline" or c[i + 1:i + 2] == ["static"] or c[i - 1:i] == ["static"]]))
+    kept = FIXED | API
+    count, where, world = collections.Counter(), collections.defaultdict(set), set()
+    for i, (_, c) in enumerate(parts):
+        for t in c:
+            if WORD.match(t) and t not in kept and not t.startswith("__"): count[t] += 1; where[t].add(i)
+        world |= globals_of(c)
+    single = {t for t in FIXED | {t for _, c in parts for t in c if t in API} if len(t) == 1}
+    fresh = [a for a in string.ascii_letters + "_" if a not in single]
+    fresh += [b for a in string.ascii_letters for b in (a + c for c in string.ascii_letters + string.digits + "_") if b not in kept and b not in ("do", "if", "or")]
+    users, owner, new = collections.defaultdict(set), {}, {}
+    for t, _ in count.most_common():
+        for f in fresh:
+            if users[f] & where[t] or (t in world and f in owner): continue
+            break
+        else: raise SystemExit("out of names")
+        users[f] |= where[t]; new[t] = f
+        if t in world: owner[f] = t
+    sizes, out = collections.OrderedDict(), []
+    s = "#include <initializer_list>\n"; sizes["include"] = len(s)
+    before = s[-1]
+    for name, c in parts:
+        q = joined([new.get(t, t) for t in c for t in ({"true": ("!", "0"), "false": ("!", "1")}.get(t, (t,)))]); out.append(q); sizes[name] = sizes.get(name, 0) + len(q.encode())
+    whole = s + "".join(out) + "\n"
+    bare = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', "''", whole.split("\n", 1)[1])
+    assert "/*" not in bare and "//" not in bare and "#" not in bare
+    assert sum(sizes.values()) + 1 == len(whole.encode())
+    shorten.names = new
+    return whole, dict(sizes)
+
+def compiled(text):
+    """(bytes of WebAssembly, start pages), by the kit's compiler. Needs Docker, but no running engine."""
+    script = ("node engine/cpp/compile.js > /tmp/a.wasm && node --input-type=module -e \"import fs from 'node:fs';"
+              "import {initialPages} from '/srv/engine/cpp/linear-memory.js';const b=fs.readFileSync('/tmp/a.wasm');console.log(b.length,initialPages(b))\"")
+    r = subprocess.run(["docker", "run", "--rm", "-i", "--network", "none", "--entrypoint", "sh", IMAGE, "-c", script], input=text.encode(), capture_output=True)
+    if r.returncode: sys.exit("Error: does not compile, or Docker is not running (--no-pages skips this check)\n" + r.stderr.decode()[-1500:])
+    return tuple(map(int, r.stdout.split()))
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out", type=pathlib.Path, default=ROOT / "build/program.cpp")
+    p.add_argument("--source", type=pathlib.Path, default=ROOT / "src")
     p.add_argument("--define", action="append", default=[])
+    p.add_argument("--readable", action="store_true")
+    p.add_argument("--no-pages", action="store_true")
     a = p.parse_args()
-    text = build(a.define)
+    text, sizes = shorten(a.source, a.define)
+    if a.readable: text = build(a.define, a.source)
     size = len(text.encode())
     if size > LIMIT: sys.exit(f"Error: {size} bytes, over the {LIMIT} limit")
+    wasm, pages = (None, None) if a.no_pages else compiled(text)
+    if pages and pages > MOST_PAGES: sys.exit(f"Error: starts with {pages} pages, over the limit of {MOST_PAGES}")
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(text)
-    print(f"{a.out}: {size} bytes")
+    if not a.readable: print("  ".join(f"{n} {b}" for n, b in sizes.items()))
+    print(f"{a.out}: {size} bytes, {LIMIT - size} left; " + (f"{wasm} bytes of WebAssembly, {pages} start pages" if pages else "start pages not checked"))

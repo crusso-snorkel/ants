@@ -1,0 +1,22 @@
+walls-a 24/25 in 216 s
+walls-b 33/40 in 273 s
+walls-c 36/40 in 271 s
+walls-d 39/40 in 248 s
+walls-many 9/12 in 160 s
+short 14/14 in 104 s
+short-walls 5/5 in 101 s
+dev 28/28 in 79 s
+reset 5/5 in 53 s
+painted 4/4 in 47 s
+pack 3/3 in 64 s
+giveup 3/3 in 60 s
+lost 6/6 in 48 s
+sick 2/2 in 40 s
+no-route 3/3 in 23 s
+plan-bits 3/3 in 22 s
+legs 4/4 in 42 s
+stranded 3/3 in 40 s
+bearer 2/2 in 59 s
+keeper 2/2 in 37 s
+244 games of 244 failures 0
+SANITIZED

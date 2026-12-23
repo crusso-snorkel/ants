@@ -1,0 +1,1 @@
+{"stage_a": {"bytes": 60371, "short": 38245, "compiles": true}, "depot_probe": {"bytes": 79314, "short": 50292, "compiles": true}, "both": {"bytes": 88911, "short": 56176, "compiles": true}, "games_equal": true, "games": ["m 1 495 376 296 468 0 2 012", "m 1 1079 455 668 934 0 4 012", "m 1 861 472 408 1169 0 4 012", "m 1 2181 685 946 6524 0 24 012"]}

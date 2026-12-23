@@ -5,7 +5,7 @@
   check_solver.py faults          maze 1 with failures forced on purpose; it must still be solved
   check_solver.py random [N] [SEED] [CELLS] [crates=2] [odd=1] [pitch=9] [rough=0.1] [TEST_X=V]
                                   N made-up mazes of CELLS x CELLS cells with random starts; failures go to scratch/
-  check_solver.py unsupported [SEED]          made-up mazes with two crates or an odd crate: no paint, no done()
+  check_solver.py unsupported [SEED]          two crates that touch: no paint, no done(). no room to push: votes for resets, but no done()
   check_solver.py safety TASK...  development tasks: no error, no done(), no paint
 
 maze, faults and safety use the kit engine on port 8080. random starts its own copy of the engine
@@ -15,19 +15,19 @@ import json, pathlib, random, subprocess, sys, tempfile, time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "tools")]
 import replay
-from build import build
+from build import shorten                         # what is tested is what would be uploaded
 from run_tasks import request, wait_healthy
 KIT = "http://localhost:8080"
 SPLITS = json.loads((HERE.parent / "experiments/splits.json").read_text())["families"]
 DEVELOPMENT = {t for f in SPLITS.values() for t in f["development"]}
 
 def play(engine, task, defines=(), turns=20000):
-    return request(engine, "simulate", {"language": "cpp", "source": build(defines), "task": task, "maxTurns": turns, "replay": True}, silence=300)
+    return request(engine, "simulate", {"language": "cpp", "source": shorten(defines=defines)[0], "task": task, "maxTurns": turns, "replay": True}, silence=300)
 
-def report(name, run, board, want_solved=True):
+def report(name, run, board, want_solved=True, votes=False):
     r = replay.check(run, board)
     good = r["positions_wrong"] == r["map_tiles_wrong"] == r["planned_marks_wrong"] == 0 and r["peak_bytes"] <= 1024
-    good = good and (run["passed"] if want_solved else run["reason"] == "Turn limit" and not r["paint_turns"]
+    good = good and (run["passed"] if want_solved else run["reason"] == "Turn limit" and (votes or not r["paint_turns"])
                      and set(r["phases"]) <= {"EXPLORE", "HALT"})      # only the other phases can call done()
     print(json.dumps({"case": name, "ok": good, "end": run["reason"], "turns": run["ticks"], **r}), flush=True)
     return good
@@ -43,7 +43,8 @@ def faults(part=0, parts=1):
     cases = {"a pusher aborts at turn 300": ["TEST_ABORT=300"], "a pusher aborts at turn 470": ["TEST_ABORT=470"],
              "spares stay on the route until a reset": ["TEST_STUBBORN"],
              "ant 5 sleeps until turn 700": ["TEST_LATE=700"],
-             "ant 2 finds a map conflict while exploring": ["TEST_CONFLICT=60"], "ant 2 finds a map conflict as a pusher": ["TEST_CONFLICT=330"], "ant 5 sleeps until turn 1600, after the crew has left": ["TEST_LATE=1600"]}
+             "ant 2 finds a map conflict while exploring": ["TEST_CONFLICT=60"], "ant 2 finds a map conflict as a pusher": ["TEST_CONFLICT=330"], "ant 5 sleeps until turn 1600, after the crew has left": ["TEST_LATE=1600"],
+             "the first plan fails": ["TEST_NO_ROUTE=1"], "the first three plans fail": ["TEST_NO_ROUTE=3"]}
     cases.update({f"ant 5 sleeps until turn {t}": [f"TEST_LATE={t}"] for t in range(1240, 1540, 25)})
     return all([report(name, play(KIT, 1, d), board(1)) for name, d in list(cases.items())[int(part)::int(parts)]])
 
@@ -175,7 +176,7 @@ def play_made_up(name, tasks, turns, defines=(), want_solved=True):
             assert wait_healthy(engine, 60), "engine did not start"
             for i, t in enumerate(tasks):
                 run = play(engine, i + 1, defines, turns=turns)
-                good.append(report(f"{name}: maze {i}", run, t, want_solved))
+                good.append(report(f"{name}: maze {i}", run, t, want_solved, votes=i > 0))
                 if not good[-1]: (HERE.parent / f"scratch/failed-{name.replace(' ', '-')}-{i}.json").write_text(json.dumps({"task": t, "run": run}))
                 took.append(run["ticks"])
         finally: subprocess.run(["docker", "stop", box], capture_output=True)

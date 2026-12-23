@@ -63,7 +63,7 @@ static void codec() {
 static void storage() {
   State s = fresh(29, 1000, 1000);
   s.phase = CREW; s.T = 20000; s.box = {300, 300, 154, 154}; s.present = s.roster = (1 << IDS) - 1; s.act = WALK; s.rivals = 0xffffff;
-  s.plan.hash = 0x3fffffff; s.plan.crates = 5; s.plan.parks = 10; s.legs = 20; s.size = 0; s.home = 0x1ffffff;
+  s.plan.hash = 0x3fffffff; s.plan.crates = 5; s.plan.parks = 10; s.legs = 20; s.size = 0;
   for (int i = 0; i < 10; i++) s.plan.park[i] = 32767 - i;
   for (int i = 0; i < 20; i++) { s.stand[i] = 15 - i % 3; s.len[i] = 63 - i; }
   s.size = (CAPACITY - stateBits(s)) / 8;
@@ -71,7 +71,7 @@ static void storage() {
   for (int i = 0; i < s.size; i++) raw[i] = 255;
   store(29, s);
   State t = load(29);
-  CHECK(t.T == s.T && t.id == 29 && t.present == s.present && t.plan.hash == s.plan.hash && t.legs == 20 && t.home == s.home);
+  CHECK(t.T == s.T && t.id == 29 && t.present == s.present && t.plan.hash == s.plan.hash && t.legs == 20);
   for (int i = 0; i < 10; i++) CHECK(t.plan.park[i] == s.plan.park[i]);
   for (int i = 0; i < 20; i++) CHECK(t.stand[i] == s.stand[i] && t.len[i] == s.len[i]);
   int most = 1; for (int i = 0; i < VALUES; i++) most += 5 + 10;
@@ -112,29 +112,39 @@ static void neighbours() {
   printf("neighbours: 20000 odd neighbours, %d turns in their frame\n", adopted);
 }
 
-// The view after a reset window tells every ant whether the reset happened, whatever its team size.
+// A vote: paint, call reset(), and see by the colour underfoot whether it happened. A start tile of the same colour takes one turn more.
 static void resets() {
-  for (int happens : {0, 1}) for (int ids : {4, 8, 14, 29}) {
-    clearView(); tiles[0].object = 1; tiles[4].object = 1;       // walls that the start does not have
-    State s = fresh(ids, MID + 9, MID);
-    s.T = 14335; s.home = 1 << 3; s.roster = (1 << (ids + 1)) - 1; s.errors = 0; s.phase = LATE; s.trail = 1; s.epoch = 2;
-    store(ids, s);
+  for (int happens : {0, 1}) for (int same : {0, 1}) for (int ids : {4, 8, 14, 29}) {
+    clearView(); State s = fresh(ids, MID + 9, MID);
+    s.T = 14334; s.roster = (1 << (ids + 1)) - 1; s.errors = 0; s.phase = LATE; s.trail = 1; s.epoch = 2; store(ids, s);
+    CHECK(turn(ids) == paint(VOTE)); tiles[12].paint = VOTE;
     CHECK(turn(ids) == reset());
-    if (happens) { clearView(); tiles[3].object = 1; }
+    if (happens && !same) tiles[12].paint = -1;                  // back at a start without the colour: known at once
+    CHECK(turn(ids) == reset());                                 // told: clears the paint. not told: the second try
+    s = load(ids); CHECK(s.epoch == 2 + (happens && !same));
+    if (happens) tiles[12].paint = -1;
     Action next = turn(ids); s = load(ids);
-    CHECK((next == reset()) == happens && s.act == STAY);        // a second reset clears the paint
-    CHECK(s.epoch == 2 + happens && (s.phase == EXPLORE) == happens && s.x == (happens ? MID : MID + 9));
+    CHECK(next != reset() && s.epoch == 2 + happens && (s.phase == EXPLORE) == happens && s.x == (happens ? MID : MID + 9));
   }
-  clearView();                                       // at a look-alike place it must not call reset()
-  State s = fresh(3, MID + 9, MID);
-  s.T = 14335; s.home = 0; s.phase = LATE; s.trail = 1; store(3, s);
+  clearView();                                       // whoever has not painted could not tell, and does not call
+  State s = fresh(3, MID + 9, MID); s.T = 14335; s.phase = LATE; s.trail = 1; store(3, s);
   CHECK(turn(3) == wait());
-  for (int why : {NONE, CRATE_SHAPE, NO_ROUTE, MAP_FULL}) {      // a board that is not supported is left alone
-    clearView(); tiles[0].object = 1;
-    s = fresh(3, MID + 9, MID); s.T = 14335; s.why = why; store(3, s);
-    CHECK((turn(3) == reset()) == (why == NONE));
+  for (int why : {NONE, NO_ROUTE, CRATE_SHAPE, MAP_FULL}) for (int ants : {4, 6}) {  // only on a board known to be a maze that can be solved
+    clearView(); s = fresh(3, MID + 9, MID); s.T = 14334; s.why = why; s.roster = (1 << ants) - 1; store(3, s);
+    CHECK((turn(3) == paint(VOTE)) == (ants == 6 && (why == NONE || why == NO_ROUTE)));
   }
-  printf("resets: told apart for teams of 5 to 30, never called at a look-alike place\n");
+  s = fresh(3, MID + 9, MID); s.T = 510; s.why = NO_ROUTE; store(3, s);  // no plan: at the next window, not at a late one
+  CHECK(turn(3) == paint(VOTE));
+  printf("resets: told apart for teams of 5 to 30, also on a start of the same colour; nobody votes on other boards\n");
+}
+// What an ant writes is read back by any other, whatever the family; a place beyond a maze's limits only fits an ARC ant.
+static void headers() {
+  for (int family : {UNKNOWN, SOLIDS, PIANO, ARC}) {
+    State s{}; s.T = 9; s.id = LIMITS[family].ids - 1; s.family = family; s.x = (1 << LIMITS[family].coord) - 1; s.y = 5; s.roster = 77;
+    store(1, s); State t = load(1);
+    CHECK(t.family == family && t.id == s.id && t.x == s.x && t.y == 5 && t.roster == 77);
+  }
+  printf("header: read the same in every family\n");
 }
 
 // A crate that comes or goes shows that a crew exists, but done() waits for a real sign of one.
@@ -155,7 +165,7 @@ static void stalePaint() {
   for (int why : {NONE, MAP_FULL, NO_ROUTE}) {
     clearView(); tiles[0].object = 1; tiles[7].paint = 2;          // crew paint beside the start, too
     State s = fresh(3, MID + 9, MID);
-    s.T = 512; s.act = RESET; s.home = 1 << 3; s.phase = why == NONE ? SPARE : EXPLORE; s.why = why; s.trail = 1; s.last = 1;
+    s.T = 512; s.act = RESET; s.phase = why == NONE ? SPARE : EXPLORE; s.why = why; s.trail = 1; s.last = 1;
     clearView(); tiles[3].object = 1; tiles[7].paint = 2;
     store(3, s);
     CHECK(turn(3) == reset());
@@ -174,7 +184,8 @@ static void stalePaint() {
 static void quarantine() {
   clearView(); tiles[14].object = 2; tiles[10].paint = 1;
   store(2, fresh(2, MID, MID));
-  CHECK(turn(2) == done()); CHECK(load(2).phase == LATE && !load(2).box.w);
+  turn(2); CHECK(load(2).phase == LATE && !load(2).box.w && load(2).act == WALK);  // out of the crate's way first
+  tiles[14].object = 0; CHECK(turn(2) == done()); CHECK(load(2).phase == LATE);
   State s = fresh(2, MID, MID); s.present = 63; s.plan.hash = 5; s.plan.go = 300; s.T = 299;   // but not one about to leave
   s.plan.crew[0] = 2; store(2, s); turn(2); CHECK(load(2).phase == CREW);
   printf("quarantine: crew paint makes an explorer late before it maps anything\n");
@@ -188,15 +199,17 @@ static void adopting() {
   State s = load(3); CHECK(s.frame == 0 && s.present == 1 << 3);
   printf("frames: old presence bits are dropped with the old frame\n");
 }
-static void lostWalk() {                             // a lost ant leaves a large room, not in circles
-  clearView(); int x = 0, y = 0, far = 0;
-  State s = fresh(3, MID, MID); s.T = 600; s.errors = 1; store(3, s);
-  for (int i = 0; i < 120; i++) { turn(3); s = load(3); if (s.act == WALK) { x += DX[s.dir]; y += DY[s.dir]; } far = std::max(far, std::max(abs(x), abs(y))); }
-  CHECK(far >= 12);
-  clearView(); tiles[0].object = 1; tiles[14].object = 2;          // it has seen a crate, but only low IDs
-  s = fresh(2, MID, MID); s.T = 1023; s.phase = LOST; s.why = CONFLICT; s.errors = 1; s.roster = 7; store(2, s);
-  CHECK(turn(2) == reset());
-  printf("lost: walks %d tiles away from a place that looks like its start\n", far);
+static void lostWalk() {                             // a lost ant that does not know the board walks about and never paints; one on a maze votes
+  clearView(); int walked = 0;
+  State s = fresh(3, MID, MID); s.T = 200; s.errors = 1; s.roster = 15; store(3, s);
+  for (int i = 0; i < 120; i++) { CHECK(turn(3) != paint(VOTE)); walked += load(3).act == WALK; }
+  CHECK(walked > 60);
+  for (int roster : {7, 63}) {
+    clearView(); tiles[14].object = 2;
+    s = fresh(2, MID, MID); s.T = 1022; s.phase = LOST; s.why = CONFLICT; s.errors = 1; s.roster = roster; store(2, s);
+    CHECK((turn(2) == paint(VOTE)) == (roster == 63));
+  }
+  printf("lost: walks about until it knows the board, and votes only on a maze\n");
 }
 static void room(int x0, int y0, const std::vector<std::string> &rows) {
   forget();
@@ -235,9 +248,9 @@ static void windingLane() {
   CHECK(findCrates(me.box) && crates == 1);
   layObstacles(0);
   Shape &s = shapes[0]; int goal[1][2] = {{homeX[0], homeY[0] - 1}};
-  planRoute(s, homeX[0], homeY[0], goal, 1, 36, 36, me.box, route);        // the sanitizer watches the queue
+  planRoute(s, homeX[0], homeY[0], goal, 1, 36, 36, route);        // the sanitizer watches the queue
   goal[0][0] = homeX[0] + 1; goal[0][1] = homeY[0] + 1;
-  bool found = planRoute(s, homeX[0], homeY[0], goal, 1, 36, 36, me.box, route);
+  bool found = planRoute(s, homeX[0], homeY[0], goal, 1, 36, 36, route);
   for (int i = 0; found && i < route.legs; i++) CHECK(route.len[i] > 0);
   printf("winding lane: searched within bounds, %s\n", found ? "route found" : "no route");
 }
@@ -253,5 +266,5 @@ static void crampedAndWalls() {
   printf("maps: %d of 12 places in a cramped room; a crate against a wall is whole\n", all);
 }
 
-int main() { codec(); storage(); neighbours(); resets(); late();
+int main() { codec(); storage(); neighbours(); headers(); resets(); late();
   stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); puts("ok"); }

@@ -1,7 +1,7 @@
 // Reads what the ants stored in a replay, with the solver's own code, and compares it with the real board.
 // stdin: "W H N", H rows of tiles (a + code of src/codec.hpp), N starts "x y", then one line per memory:
 // "ant count v0 v1 ...", the values in the order of KEYS. Prints one line per memory:
-// T id x y (on the board) phase why epoch abort errors turn whole mapBits planned tilesWrong marksWrong
+// T id x y (on the board) phase why epoch abort errors turn whole mapBits planned tilesWrong marksWrong unsure (whether a reset has just happened)
 #include "fake_engine.hpp"
 #include "ants.hpp"
 #include "../../src/main.cpp"
@@ -20,7 +20,8 @@ int main() {
   std::vector<int> tiles_(n), marks(n);
   // Floor that nobody can walk to: a finished map shows it as wall.
   std::vector<std::vector<char>> reach(h, std::vector<char>(w));
-  std::vector<std::pair<int, int>> todo{{sx[0], sy[0]}}; reach[sy[0]][sx[0]] = 1;
+  std::vector<std::pair<int, int>> todo;
+  if (sx[0] < w && sy[0] < h) { todo.push_back({sx[0], sy[0]}); reach[sy[0]][sx[0]] = 1; }  // ARC boards come without walls
   while (!todo.empty()) {
     auto [x, y] = todo.back(); todo.pop_back();
     for (int k = 0; k < 4; k++) {
@@ -53,7 +54,7 @@ int main() {
         if (a < 0 || b < 0 || a >= s.box.w || b >= s.box.h || (cells[b][a] & 3) != FLOOR) tiles_[ant]++;
       }
     }
-    printf("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", s.T, s.id, s.x + ox, s.y + oy, s.phase, s.why, s.epoch, s.abort, s.errors, s.phase == CREW ? s.turn : -1,
-           s.whole, s.size * 8, s.plan.hash != 0, tiles_[ant], marks[ant]);
+    printf("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", s.T, s.id, s.x + ox, s.y + oy, s.phase, s.why, s.epoch, s.abort, s.errors, s.phase == CREW ? s.turn : -1,
+           s.whole, s.size * 8, s.plan.hash != 0, tiles_[ant], marks[ant], s.act == RESET && s.T % WINDOW == 1);
   }
 }

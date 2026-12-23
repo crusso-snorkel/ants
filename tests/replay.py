@@ -7,7 +7,7 @@ SOURCE = (ROOT / "src/state.hpp").read_text()
 KEYS = re.search(r'KEYS\[\] = "(.+)"', SOURCE)[1]
 names = lambda enum: re.search(rf"enum {enum} \{{ (.+) \}}", SOURCE)[1].split(", ")
 PHASES, WHY = names("Phase"), names("Why")
-NAMES = "T id x y phase why epoch abort errors turn whole map_bits planned tiles_wrong marks_wrong".split()
+NAMES = "T id x y phase why epoch abort errors turn whole map_bits planned tiles_wrong marks_wrong unsure".split()
 size = lambda memory: len(json.dumps(memory, separators=(",", ":"), ensure_ascii=False).encode())
 _tool = None
 
@@ -71,6 +71,7 @@ def check(run, board=None):
         if s["planned"] and r["planned"] is None: r["planned"] = t
         if s["turn"] > 0: r["crates"].setdefault(s["turn"], t)
         if phase == "HALT": continue
+        single = single and not s["unsure"]             # for one turn after a reset the place may be the old one
         r["positions_checked"] += single
         if single and [s["x"], s["y"]] != at: r["positions_wrong"] += 1; r["first_wrong"] = r["first_wrong"] or [t, i]
         if board and "map" in board:

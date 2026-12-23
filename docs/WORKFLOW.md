@@ -44,6 +44,7 @@ Experiments:
 - Validate finalists once on the held-out set. A finalist that loses there is dead.
 - Change one thing at a time when measuring, and keep a twin of the parent for comparison.
 - Prefer fixing bugs and general solvers over tuning constants for specific practice tasks.
+- After each edit, run only a short smoke set (the layouts that failed before, plus a few representative development mazes), and let native games stop early once they make no progress. Run the full vote suite and layout sweeps once, on the frozen build, with all 20,000 turns, because some layouts solve late.
 
 Who does what:
 - Chuck decides uploads, sets priorities and talks to the organizers.

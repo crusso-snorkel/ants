@@ -23,7 +23,7 @@ inline void layCrates() {
   for (int i = 0; i < me.turn; i++) { nowX[p.crate[i]] = me.box.x + p.goal[i] % me.box.w; nowY[p.crate[i]] = me.box.y + p.goal[i] / me.box.w; }
   int c = me.turn < p.crates ? p.crate[me.turn] : -1;
   if (c >= 0 && me.legs) { nowX[c] = me.cx; nowY[c] = me.cy; }
-  __builtin_memset(crateNow, 0, sizeof crateNow);
+  wipe(crateNow);
   for (int i = 0; i < crates; i++) for (int j = 0; j < shapes[i].n; j++) crateNow[nowY[i] + shapes[i].y[j]][nowX[i] + shapes[i].x[j]] = true;
   layObstacles(c);
   layParked(me.box, p);
@@ -45,7 +45,7 @@ inline bool beginCrate() {
     assignSlots(shapes[c], nowX[c], nowY[c], route.stand[0], from, who);
     for (int i = 0; i < 4; i++) if (who[i] == was) me.slot = i;
   }
-  me.cx = nowX[c]; me.cy = nowY[c]; me.leg = me.pushed = me.begun = 0; me.legs = route.legs; me.fill = route.fill;
+  me.cx = nowX[c]; me.cy = nowY[c]; me.leg = me.pushed = me.begun = me.acks = me.sync = 0; me.legs = route.legs; me.fill = route.fill;
   for (int i = 0; i < route.legs; i++) { me.stand[i] = route.stand[i]; me.len[i] = route.len[i]; }
   me.last = me.T + 2 * route.approach;
   return true;
@@ -74,13 +74,17 @@ inline Action crew() {
 #ifdef TEST_ABORT
   if (me.T == TEST_ABORT && me.id == p.crew[0]) return giveUp();
 #endif
+#ifdef TEST_GIVEUP                                 // so many turns after leaving, in the first attempt
+  if (!me.epoch && me.T == p.go + TEST_GIVEUP && me.id == p.crew[0]) return giveUp();
+#endif
   if (me.turn == p.crates) {
     // done() needs everyone. If someone never agrees, a reset gives them another chance.
     if (me.T > me.last + 600) return giveUp();
     for (int v = 0; v < 5; v++) for (int u = 0; u < 5; u++) if (view[v][u] == Object::BlockA && ground[v][u] != Tile::Target) return giveUp();
     return done();
   }
-  if (me.errors || me.T > me.last + STUCK) return giveUp();
+  // Before the first push there may be a crowd: the last pusher has to get past everybody who parks.
+  if (me.errors || me.T > me.last + (!me.leg && !me.pushed ? 4 * STUCK : STUCK)) return giveUp();
   const Shape &s = shapes[p.crate[me.turn]];
   auto group = [&](int stand) { return s.slot[stand / 4][stand % 4]; };
   if (me.begun) {
@@ -123,9 +127,14 @@ inline Action crew() {
   }
   if (here >= 0) return pushCycle(me.stand[me.leg] / 4);
   // If my place is taken, the last one to be filled is still free, or will be once its ant moves in.
-  if (takenBy(me.slot)) for (int r = 3; r >= 0; r--) {
+  // Remember which places are taken, also when they are out of sight, and count one that I cannot get nearer to as taken.
+  for (int i = 0; i < 4; i++) if (inView(me.cx + slot[i][0], me.cy + slot[i][1])) me.acks = takenBy(i) ? me.acks | 1 << i : me.acks & ~(1 << i);
+  // The clock is for one that walks in circles around the others.
+  if (slow && (++me.sync == 7 || (me.T - me.last) % 32 == 0)) { me.acks |= 1 << me.slot; me.sync = 0; }
+  if ((me.acks & 15) == 15) me.acks = 0;
+  if (me.acks >> me.slot & 1) for (int r = 3; r >= 0; r--) {
     int i = me.fill >> (2 * r) & 3;
-    if (!takenBy(i)) { me.slot = i; break; }
+    if (!(me.acks >> i & 1)) { me.slot = i; break; }
   }
   int gx = me.cx + slot[me.slot][0], gy = me.cy + slot[me.slot][1];
   return walkTo(gx, gy, [](int x, int y) { return crateNow[y][x]; }, [&](int x, int y) {
@@ -153,6 +162,19 @@ inline bool parked() {
   }
   for (int i = p.parks - 1; searching && i > me.slot; i--) if (parkFree(i)) { me.slot = i; return false; }
   return true;
+}
+// Away from the crates in sight, step by step until there is room for one to pass.
+inline Action backOff() {
+  auto away = [](int x, int y) {
+    int d = 4;
+    for (int i = 0; i < 25; i++) if (view[i / 5][i % 5] == Object::BlockA)
+      while (d && by(me.x + i % 5 - 2, me.y + i / 5 - 2, x, y, d - 1)) d--;
+    return d;
+  };
+  const int here = away(me.x, me.y);
+  if (here == 4) return wait();
+  int at = search(me.x, me.y, [](int x, int y) { return inView(x, y) ? seenAt(x, y) == Object::Empty : floorAt(x, y); }, [&](int x, int y) { return away(x, y) > here; });
+  return at >= 0 ? walk(way[at / S][at % S]) : wait();
 }
 inline Action spare() {
 #ifdef TEST_STUBBORN

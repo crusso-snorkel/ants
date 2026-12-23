@@ -327,4 +327,4 @@ There are regression tests for all of them except the parked ants, the retried m
 
 ## Result: stage B
 
-Not built. The reviews ask for a protocol experiment first: two or more separate groups, a keeper that refuses, a change of host, and resets halfway through a handover.
+Not built. Its design is now `003-stage-b-design.md`, which replaces section 4 where they differ. The protocol experiment that the reviews asked for is in `experiments/009-stage-b-protocol/`.

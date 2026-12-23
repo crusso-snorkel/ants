@@ -8,7 +8,7 @@ inline bool startCrate(int x, int y) { return grid[y][x] & CRATE; }
 
 // Walks towards the nearest floor tile with an unknown neighbour. Returns false if there is none.
 inline bool explore(Action &out) {
-  auto frontier = [](int x, int y) { return !grid[y - 1][x] || !grid[y + 1][x] || !grid[y][x - 1] || !grid[y][x + 1]; };
+  auto frontier = [](int x, int y) { return edge(grid, x, y); };
   auto open = [](int x, int y) { return floorAt(x, y) && !startCrate(x, y) && !crateAt(x, y); };
   int at = -1;
   if (!standsFirm()) at = search(me.x, me.y, [&](int x, int y) { return open(x, y) && !antAt(x, y); }, frontier);
@@ -21,7 +21,7 @@ inline bool explore(Action &out) {
 
 // Brings a finished map into one form that depends only on the board: everything nobody can walk to is
 // wall. So equal boards give equal maps, equal hashes and equal plans, whatever each ant happened to see.
-inline bool finishMap() {
+inline void fillGrid() {
   // Unknown tiles with nothing but crate around them are inside the crate.
   unsigned short *part = order;                   // no search is running
   Rect b = knownBox();
@@ -33,7 +33,7 @@ inline bool finishMap() {
     }
     return true;
   };
-  __builtin_memset(seen, 0, sizeof seen);
+  wipe(seen);
   for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) {
     if (grid[y][x] || seen[y][x]) continue;
     int tail = 0;
@@ -53,12 +53,12 @@ inline bool finishMap() {
   }
   search(me.x, me.y, [](int x, int y) { return floorAt(x, y) && !startCrate(x, y); }, nowhere);
   Rect r{};
-  for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) {
-    if (!seen[y][x] && !startCrate(x, y)) grid[y][x] = WALL;
-    else r.add(x, y);
-  }
+  each([&](int x, int y) { if (!seen[y][x] && !startCrate(x, y)) grid[y][x] = WALL; else r.add(x, y); });
   r = {r.x - 1, r.y - 1, r.w + 2, r.h + 2};
-  for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) if (!r.has(x, y)) grid[y][x] = 0;
+  each([&](int x, int y) { if (!r.has(x, y)) grid[y][x] = 0; });
+}
+inline bool finishMap() {
+  fillGrid();
   if (!keepMap()) return false;
   me.whole = 1;
   if (!findCrates(me.box) || !findGoals(me.box)) me.why = CRATE_SHAPE;
@@ -68,7 +68,7 @@ inline bool finishMap() {
 // Hash of everything the team must agree on.
 inline int planHash() {
   unsigned h = 2166136261u;
-  auto add = [&](int v) { h = (h ^ (unsigned)v) * 16777619u; };
+  auto add = [&](int v) { h = mix(h, v); };
   const Plan &p = me.plan;
   add(me.hash); add(me.frame); add(me.epoch); add(me.present); add(p.home); add(p.crates); add(p.parks);
   for (int c : p.crew) add(c);
@@ -94,11 +94,11 @@ inline int findPlaces(int n) {
       found = pick(0, n, true, places);
       if (!found) break;
       if (found == n && left-- <= 0) return n;
-      if (found > most) { most = found; __builtin_memcpy(best, places, sizeof best); }
+      if (found > most) { most = found; copy(best, places); }
       for (int i = 0; i < found; i++) avoidTile(places[i][0], places[i][1], found == n ? 2 : 0);
     }
   }
-  if (most) __builtin_memcpy(places, best, sizeof best);  // too cramped for all: a part of the team can still do it
+  if (most) copy(places, best);  // too cramped for all: a part of the team can still do it
   return most;
 }
 
@@ -111,6 +111,9 @@ inline bool makePlan() {
     if (ids[i] < found) { from[i][0] = places[ids[i]][0]; from[i][1] = places[ids[i]][1]; }
     for (int j = 0; j < nears; j++) if (near[j].s.id == ids[i]) { from[i][0] = me.x + near[j].u; from[i][1] = me.y + near[j].v; }
   }
+#ifdef TEST_NO_ROUTE                               // so many attempts find no plan
+  if (me.epoch < TEST_NO_ROUTE) return false;
+#endif
   Plan &p = me.plan;
   if (!planAll(me.box, p, me.x, me.y, count(me.present) - 4, &legs)) return false;
   for (int i = 0; i < 4; i++) p.crew[i] = ids[i];
@@ -164,7 +167,7 @@ inline Action agree() {
     int n = count(me.present);
     bool all = me.present == me.roster && n >= 6;
     if (all && openMap() && findCrates(me.box)) all = n >= teamSize();
-    if ((all || (n >= 4 && me.T - me.last > PATIENCE)) && !makePlan()) { me.why = NO_ROUTE; p = Plan{}; }
+    if ((all || (n >= 4 && me.T - me.last > PATIENCE)) && !makePlan()) { me.why = NO_ROUTE; p = Plan{}; }  // asks for a reset, then once more from another gathering place, with the same map
   }
   if (p.hash && host && !p.go && (me.acks & me.present) == me.present) p.go = me.T + count(me.present) + 2;  // time for the news to pass along the chain
   if (p.go && me.T >= p.go) {

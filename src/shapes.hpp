@@ -40,7 +40,7 @@ inline void findStands(Shape &s) {
 // b: map box. The order is the reading order of the map, so equal maps give equal numbers.
 inline bool findCrates(const Rect &b) {
   crates = 0;
-  __builtin_memset(tileCrate, 0, sizeof tileCrate);
+  wipe(tileCrate);
   for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) {
     if (!(grid[y][x] & CRATE) || tileCrate[y][x]) continue;
     if (crates == MAX_CRATES) return false;
@@ -59,7 +59,7 @@ inline bool findCrates(const Rect &b) {
     }
     if (tail > MOST_TILES || r.w > REACH || r.h > REACH) return false;
     Shape &s = shapes[crates];
-    __builtin_memset(s.on, 0, sizeof s.on);
+    wipe(s.on);
     s.n = tail; s.w = r.w; s.h = r.h;
     for (int i = 0; i < tail; i++) {
       s.x[i] = part[i] % S - r.x; s.y[i] = part[i] / S - r.y;

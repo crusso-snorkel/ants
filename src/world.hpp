@@ -17,18 +17,13 @@ inline Object seenAt(int x, int y) { return view[y - me.y + 2][x - me.x + 2]; }
 inline bool inView(int x, int y) { return x >= me.x - 2 && x <= me.x + 2 && y >= me.y - 2 && y <= me.y + 2; }
 inline bool antAt(int x, int y) { return inView(x, y) && seenAt(x, y) == Object::Player; }
 inline bool crateAt(int x, int y) { return inView(x, y) && seenAt(x, y) == Object::BlockA; }
+inline bool by(int x, int y, int gx, int gy, int r) { return x - gx <= r && gx - x <= r && y - gy <= r && gy - y <= r; }
 inline int count(int set) { return __builtin_popcount((unsigned)set); }
 inline int highest(int set) { return 32 - __builtin_clz((unsigned)set | 1); }  // highest ID in the set, + 1
 constexpr int PATIENCE = 1000;                    // then the host leaves with the ants it has
 // Mazes are the only boards with single-crate pushing that have more than four ants.
 inline bool isMaze() { return me.family == SOLIDS && (me.roster >> 4); }
 
-// Which of the 25 tiles in view are walls. Walls never change, so this tells two places apart.
-inline int wallsInView() {
-  int bits = 0;
-  for (int i = 0; i < 25; i++) bits |= (view[i / 5][i % 5] == Object::Wall) << i;
-  return bits;
-}
 
 inline void look() {
   nears = 0;
@@ -36,7 +31,7 @@ inline void look() {
     for (int u = 0; u < 5; u++) {
       Tile t = sense(u - 2, v - 2);
       view[v][u] = t.object; ground[v][u] = t.role;
-      if (t.paint == 1 || t.paint == 2) me.trail = 1;  // only crews use these colours
+      if ((t.paint == 1 || t.paint == 2) && me.family < PIANO) me.trail = 1;  // on mazes only crews use these colours
       if (u == 2 && v == 2) { foot = t.paint; continue; }
       char first[2] = {KEYS[0], 0};
       if (t.object == Object::Player && t.memory.has(first)) {
@@ -50,10 +45,11 @@ inline void look() {
 }
 
 // Position rules: did last turn's action move us?
-static bool wasReset;                             // a joint reset happened last turn
+static bool wasReset, unsure;                     // a joint reset happened last turn; perhaps
+constexpr int WINDOW = 256, VOTE = 9;             // turns from one vote to the next; the colour that marks a voter's place
 inline void settle() {
   int act = me.act, k = me.dir;
-  wasReset = false;
+  wasReset = unsure = false;
   me.act = STAY;
   if (act == WALK) {
     // Lost only to a lower ID that stood beside our tile, claimed it too and is now one tile ahead.
@@ -64,16 +60,18 @@ inline void settle() {
     }
     me.x += DX[k]; me.y += DY[k];
     if (me.phase == EXPLORE) me.last = me.T;
+    if (me.phase == CREW) me.sync = 0;
   } else if (act == PUSH && foot + 1 != me.foot) {
     me.x += DX[k]; me.y += DY[k]; me.cx += DX[k]; me.cy += DY[k];
     me.pushed++; me.last = me.T;
-  } else if (act == RESET && wallsInView() == me.home) {
-    wasReset = true;
-    // Before calling reset(), the ant stood where the walls look different from its start.
+  } else if (act == RESET && foot == VOTE) {
+    unsure = me.T % WINDOW == 1;
+  } else if (act == RESET) {
+    wasReset = me.T % WINDOW == 1;                // whoever was unsure has called it twice already
     // After a conflict nothing learnt can be trusted. Start over: an ant's own start is always MID in
     // the frame that carries its ID, so its new map agrees with anyone still using that frame.
     // An ant without a plan may have seen a crate only where a crew had pushed it. Neither keeps its map.
-    bool drop = me.errors || me.phase == LATE || me.phase == LOST || (me.phase == EXPLORE && !me.plan.hash);
+    bool drop = me.errors || me.phase == LATE || me.phase == LOST || (me.phase == EXPLORE && !me.plan.hash && !(me.whole && me.why == NO_ROUTE));  // no crew, no crate moved
     if (me.errors) { me.sx = me.sy = MID; me.frame = me.id; me.errors = 0; }
     if (drop) { me.box = Rect{}; me.hash = me.whole = me.size = 0; }
     me.x = me.sx; me.y = me.sy; me.epoch = (me.epoch + 1) & 15;
@@ -90,10 +88,10 @@ inline void identify() {
     if (view[v][u] == Object::BlockB || view[v][u] == Object::BlockC) me.family = PIANO;
     if (view[v][u] == Object::BlockA && me.family == UNKNOWN) me.family = SOLIDS;
   }
-  if (me.id < IDS) me.roster |= 1 << me.id;
+  if (me.id < IDS) me.roster |= 1 << me.id; else if (me.id < LIMITS[me.family].ids) me.high |= 1 << (me.id - IDS);
   for (int i = 0; i < nears; i++) {
     const State &o = near[i].s;
-    me.roster |= o.roster;
+    me.roster |= o.roster; me.high |= o.high;
     if (o.family > me.family) me.family = o.family;
     if ((o.why == CRATE_SHAPE || o.why == NO_ROUTE) && me.phase == EXPLORE && o.phase == EXPLORE && o.epoch == me.epoch) me.why = o.why;
   }
@@ -123,7 +121,7 @@ inline void layGrid(const Rect &r) {
   baseX = x; baseY = y;
 }
 inline void readMap() {
-  __builtin_memset(grid, 0, sizeof grid);
+  wipe(grid);
   if (!me.box.w) return;
   __builtin_memcpy(code, raw, me.size); codeSize = me.size;
   decode(me.box.w, me.box.h);
@@ -143,14 +141,17 @@ inline bool openMap() {
   readMap();
   return opened = true;
 }
+inline void adoptCode(const Rect &b) {              // the map coded last is mine from here on
+  __builtin_memcpy(raw, code, codeSize);
+  me.size = codeSize; me.box = b; me.hash = hashGrid(b, baseX, baseY);
+}
 // Codes the grid as my map. Returns false, and keeps the old map, if it does not fit.
 inline bool keepMap() {
   Rect b = knownBox();
   if (!holds(b)) return false;
   encodeGrid(b);
   if (codeSize < 0) return false;
-  __builtin_memcpy(raw, code, codeSize);
-  me.size = codeSize; me.box = b; me.hash = hashGrid(b, baseX, baseY);
+  adoptCode(b);
   return true;
 }
 
@@ -187,19 +188,22 @@ inline bool useful(const Neighbour &n) {          // does it have a map that I s
   return o.phase == EXPLORE && o.epoch == me.epoch && o.box.w >= 3 && o.box.h >= 3 && o.box.h < S && o.box.w < S && o.size <= MAP_BYTES &&
          (o.frame != me.frame || o.hash != me.hash);
 }
-inline void takeMap(const Neighbour &n, int ax, int ay) {
+inline void readCode(const Neighbour &n, unsigned char *to) {  // its coded map
   Reader<ants::Snapshot> r{sense(n.u, n.v).memory};
   r.key = n.key; r.left = n.left; r.value = n.value;
-  for (int i = 0; i < n.s.size; i++) { int b; r(b, 8); code[i] = b; }
+  for (int i = 0; i < n.s.size && i < MAP_BYTES; i++) { int b; r(b, 8); to[i] = b; }
+}
+inline void takeMap(const Neighbour &n, int ax, int ay) {
+  readCode(n, code);
   codeSize = n.s.size;
   decode(n.s.box.w, n.s.box.h);
   if (n.s.whole) {                                // take it as it is, after comparing
-    for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) {
+    each([&](int x, int y) {
       int a = x - n.s.box.x - ax, b = y - n.s.box.y - ay, mine = grid[y][x];
       int now = a >= 0 && b >= 0 && a < n.s.box.w && b < n.s.box.h ? cells[b][a] : 0;
       if (mine && now && (now & 3) == FLOOR) mark(x, y, now);
       grid[y][x] = now;
-    }
+    });
     me.whole = changed = true;
     return;
   }
@@ -240,7 +244,7 @@ inline bool updateMap() {
   bool was = moved;
   for (int i = 0; i < nears; i++) any |= take[i];
   if (any) {
-    __builtin_memcpy(spare_, grid, sizeof grid);
+    copy(spare_, grid);
     changed = false;
     for (int i = 0; i < nears; i++) {
       int ax, ay;
@@ -251,7 +255,7 @@ inline bool updateMap() {
     if (!changed || keepMap()) {
       if (changed) { if (me.why == MAP_FULL) me.why = NONE; return true; }
     } else {
-      __builtin_memcpy(grid, spare_, sizeof grid);
+      copy(grid, spare_);
       me.whole = whole; me.errors = errors; moved = was;
     }
   }
@@ -275,6 +279,7 @@ inline void compareFrames() {
     }
     stranger = true;
     if (o.act != STAY || me.plan.hash) continue;
+    if (int x = me.sx + o.x - me.x - near[i].u, y = me.sy + o.y - me.y - near[i].v; x < 8 || y < 8 || x > 1015 || y > 1015) continue;  // my start would not fit: a wide board, no maze
     bool theirs = o.plan.hash != 0, better = theirs ? !committed || o.frame < adopt : !committed && o.frame < adopt;
     if (better) { adopt = o.frame; shiftX = o.x - me.x - near[i].u; shiftY = o.y - me.y - near[i].v; committed |= theirs; }
   }

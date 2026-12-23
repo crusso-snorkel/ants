@@ -1,0 +1,204 @@
+// Explore, gather, agree on a plan.
+#pragma once
+#include "actions.hpp"
+
+static int places[IDS][2];
+
+inline bool startCrate(int x, int y) { return grid[y][x] & CRATE; }
+
+// Walks towards the nearest floor tile with an unknown neighbour, at most r away from (cx, cy). Returns false if there is none.
+inline bool explore(Action &out, int cx = 0, int cy = 0, int r = S) {
+  auto frontier = [&](int x, int y) { return x - cx <= r && cx - x <= r && y - cy <= r && cy - y <= r && (!grid[y - 1][x] || !grid[y + 1][x] || !grid[y][x - 1] || !grid[y][x + 1]); };
+  auto open = [](int x, int y) { return floorAt(x, y) && !startCrate(x, y) && !crateAt(x, y); };
+  int at = -1;
+  if (!standsFirm()) at = search(me.x, me.y, [&](int x, int y) { return open(x, y) && !antAt(x, y); }, frontier);
+  if (at < 0) at = search(me.x, me.y, open, frontier);
+  if (at < 0) return false;
+  int k = way[at / S][at % S];
+  out = k < 4 ? walk(k) : wait();
+  return true;
+}
+
+// Brings a finished map into one form that depends only on the board: everything nobody can walk to is
+// wall. So equal boards give equal maps, equal hashes and equal plans, whatever each ant happened to see.
+inline void fillGrid() {
+  // Unknown tiles with nothing but crate around them are inside the crate.
+  unsigned short *part = order;                   // no search is running
+  Rect b = knownBox();
+  auto crateBeyond = [&](int at, int k) {         // is the next known tile a crate, both ways?
+    for (int d : {k, k + 2}) {
+      int x = at % S, y = at / S;
+      while (b.has(x, y) && !grid[y][x]) { x += DX[d]; y += DY[d]; }
+      if (!b.has(x, y) || !(grid[y][x] & CRATE)) return false;
+    }
+    return true;
+  };
+  __builtin_memset(seen, 0, sizeof seen);
+  for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) {
+    if (grid[y][x] || seen[y][x]) continue;
+    int tail = 0;
+    bool closed = true;
+    part[tail++] = y * S + x; seen[y][x] = true;
+    for (int head = 0; head < tail; head++) for (int k = 0; k < 4; k++) {
+      int u = part[head] % S + DX[k], v = part[head] / S + DY[k];
+      if (!b.has(u, v)) { closed = false; continue; }
+      if (grid[v][u] & CRATE) continue;
+      if (grid[v][u]) {                           // or against a wall, with crate on two opposite sides
+        closed = closed && grid[v][u] == WALL && (crateBeyond(part[head], 0) || crateBeyond(part[head], 1));
+        continue;
+      }
+      if (!seen[v][u]) { seen[v][u] = true; part[tail++] = v * S + u; }
+    }
+    if (closed) for (int i = 0; i < tail; i++) grid[part[i] / S][part[i] % S] = FLOOR | CRATE;
+  }
+  search(me.x, me.y, [](int x, int y) { return floorAt(x, y) && !startCrate(x, y); }, nowhere);
+  Rect r{};
+  for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) {
+    if (!seen[y][x] && !startCrate(x, y)) grid[y][x] = WALL;
+    else r.add(x, y);
+  }
+  r = {r.x - 1, r.y - 1, r.w + 2, r.h + 2};
+  for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) if (!r.has(x, y)) grid[y][x] = 0;
+}
+inline bool finishMap() {
+  fillGrid();
+  if (!keepMap()) return false;
+  me.whole = 1;
+  if (!findCrates(me.box) || !findGoals(me.box)) me.why = CRATE_SHAPE;
+  return true;
+}
+
+// Hash of everything the team must agree on.
+inline int planHash() {
+  unsigned h = 2166136261u;
+  auto add = [&](int v) { h = (h ^ (unsigned)v) * 16777619u; };
+  const Plan &p = me.plan;
+  add(me.hash); add(me.frame); add(me.epoch); add(me.present); add(p.home); add(p.crates); add(p.parks);
+  for (int c : p.crew) add(c);
+  for (int i = 0; i < p.crates; i++) { add(p.crate[i]); add(p.goal[i]); }
+  for (int i = 0; i < p.parks; i++) add(p.park[i]);
+  h ^= h >> 15;
+  return (h & 0x3fffffff) | 1;  // never zero: zero means no plan
+}
+
+inline int teamSize() {
+  int hint = 4 + 2 * crates, known = highest(me.roster);  // practice mazes have two spare ants per crate
+  return known > hint ? known : hint < IDS ? hint : IDS;
+}
+// Gathering places by ID: near the first crate, off all crates, each in sight of another. A pocket beside
+// a crate can be too small for the whole team; then its places are ruled out and the search goes on. After
+// a failed attempt the team gathers elsewhere, if it can, because the same game would fail again.
+inline int findPlaces(int n) {
+  int found = 0, most = 0, best[IDS][2];
+  for (int skip = me.epoch % 4; skip >= 0; skip--) for (int margin = 2, left = skip; margin > 0; margin--) {
+    avoidNothing();
+    for (int c = 0; c < crates; c++) for (int i = 0; i < shapes[c].n; i++) avoidTile(homeX[c] + shapes[c].x[i], homeY[c] + shapes[c].y[i], margin);
+    for (int tries = 0; tries < 12; tries++) {
+      found = pick(0, n, true, places);
+      if (!found) break;
+      if (found == n && left-- <= 0) return n;
+      if (found > most) { most = found; __builtin_memcpy(best, places, sizeof best); }
+      for (int i = 0; i < found; i++) avoidTile(places[i][0], places[i][1], found == n ? 2 : 0);
+    }
+  }
+  if (most) __builtin_memcpy(places, best, sizeof best);  // too cramped for all: a part of the team can still do it
+  return most;
+}
+
+inline bool makePlan() {
+  if (!openMap() || !findCrates(me.box) || !findGoals(me.box)) return false;
+  int n = 0, ids[4], from[4][2], legs = 0, found = findPlaces(teamSize());
+  for (int i = 0; i < IDS && n < 4; i++) if (me.present >> i & 1) ids[n++] = i;
+  for (int i = 0; i < 4; i++) {
+    from[i][0] = me.x; from[i][1] = me.y;
+    if (ids[i] < found) { from[i][0] = places[ids[i]][0]; from[i][1] = places[ids[i]][1]; }
+    for (int j = 0; j < nears; j++) if (near[j].s.id == ids[i]) { from[i][0] = me.x + near[j].u; from[i][1] = me.y + near[j].v; }
+  }
+  Plan &p = me.plan;
+  if (!planAll(me.box, p, me.x, me.y, count(me.present) - 4, &legs)) return false;
+  for (int i = 0; i < 4; i++) p.crew[i] = ids[i];
+  if (p.crates) {
+    int who[4] = {0, 1, 2, 3};
+    if (!planStep(me.box, p, 0, me.x, me.y)) return false;
+    int c = p.crate[0];
+    assignSlots(shapes[c], homeX[c], homeY[c], route.stand[0], from, who);
+    for (int i = 0; i < 4; i++) p.crew[i] = ids[who[i]];
+  }
+  // Would a pusher's memory hold all of it?
+  static State s;
+  s = me; s.phase = CREW; s.act = WALK; s.legs = legs; s.plan.hash = 1;
+#ifndef TEST_PLAN_BITS
+#define TEST_PLAN_BITS CAPACITY
+#endif
+  if (stateBits(s) + 8 * me.size > TEST_PLAN_BITS) { me.why = MAP_FULL; return false; }  // there is a plan, but not for one memory
+  p.hash = planHash();
+  me.acks = 1 << me.id; me.last = me.T;
+  return true;
+}
+
+// The parking places, and which one an ant that is not in the crew goes to first.
+inline int parkX(int i) { return me.box.x + me.plan.park[i] % me.box.w; }
+inline int parkY(int i) { return me.box.y + me.plan.park[i] / me.box.w; }
+inline int myPark() {
+  int index = 0;
+  for (int i = 0; i < me.id; i++) index += me.present >> i & 1;
+  for (int c : me.plan.crew) index -= c < me.id;
+  return index;
+}
+
+// Runs at a gathering place: pool who is here, copy and confirm the host's plan, then leave together.
+// Needs no map, except for the host in the one turn when it plans.
+inline Action agree() {
+  int before = me.present;
+  Plan &p = me.plan;
+  if (!p.hash) me.present |= 1 << me.id;
+  for (int i = 0; i < nears; i++) {
+    const State &o = near[i].s;
+    if (o.phase != EXPLORE || o.frame != me.frame || o.epoch != me.epoch) continue;
+    if (!p.hash && !o.plan.hash) me.present |= o.present;
+    if (!p.hash && o.plan.hash && (o.present >> me.id & 1)) {
+      int mine = me.present;
+      me.present = o.present; p = o.plan; p.go = 0;
+      if (planHash() == o.plan.hash) { me.acks = 1 << me.id; me.last = me.T; }
+      else { p = Plan{}; me.present = mine; }
+    }
+    if (p.hash && o.plan.hash == p.hash) { me.acks |= o.acks; if (o.plan.go) p.go = o.plan.go; }
+  }
+  if (me.present != before) me.last = me.T;
+  bool host = !(me.present & ((1 << me.id) - 1));
+  if (!p.hash && host && isMaze() && !me.why) {
+    int n = count(me.present);
+    bool all = me.present == me.roster && n >= 6;
+    if (all && openMap() && findCrates(me.box)) all = n >= teamSize();
+    if ((all || (n >= 4 && me.T - me.last > PATIENCE)) && !makePlan()) { p = Plan{}; if (me.why) enterDepot(); else me.why = NO_ROUTE; return wait(); }
+  }
+  if (p.hash && host && !p.go && (me.acks & me.present) == me.present) p.go = me.T + count(me.present) + 2;  // time for the news to pass along the chain
+  if (p.go && me.T >= p.go) {
+    me.phase = SPARE; me.slot = myPark();
+    for (int i = 0; i < 4; i++) if (p.crew[i] == me.id) { me.phase = CREW; me.slot = i; }
+    me.turn = 0; me.legs = me.leg = me.pushed = me.begun = 0; me.last = me.T;
+  }
+  return wait();
+}
+
+inline Action gather() {
+  Action out = wait();
+  if (!me.whole) {
+    if (explore(out)) return out;
+    if (!finishMap()) { me.why = MAP_FULL; return wait(); }
+  }
+  if (me.why || !findCrates(me.box)) return wait();
+  int n = teamSize();
+  if (me.id >= n || findPlaces(n) <= me.id) return wait();
+  int gx = places[me.id][0], gy = places[me.id][1];
+  // Two ants can block each other's last steps for good. The place itself does not matter: an ant that
+  // is stuck in sight of seated ants joins them where it stands, and then stays.
+  bool seated = me.x == gx && me.y == gy;
+  for (int i = 0; i < nears && me.T - me.last > 40; i++)
+    seated = seated || (near[i].s.present && near[i].s.frame == me.frame && near[i].s.epoch == me.epoch);
+  if (seated) return agree();
+  return walkTo(gx, gy, startCrate, [&](int x, int y) {
+    for (int i = 0; i < n; i++) if (places[i][0] == x && places[i][1] == y) return true;
+    return false;
+  });
+}

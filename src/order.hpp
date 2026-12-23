@@ -11,7 +11,7 @@ static bool goalTaken[S][S];
 
 // Walls, unknown tiles and all crates but one.
 inline void layObstacles(int except) {
-  for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) solid[y][x] = !floorAt(x, y);
+  each([](int x, int y) { solid[y][x] = !floorAt(x, y); });
   for (int c = 0; c < crates; c++) if (c != except)
     for (int i = 0; i < shapes[c].n; i++) solid[nowY[c] + shapes[c].y[i]][nowX[c] + shapes[c].x[i]] = true;
 }
@@ -61,7 +61,7 @@ struct Order {
       int kind = 0;
       while (!sameShape(shapes[kind], shapes[c])) kind++;
       unsigned one = 2166136261u;
-      for (int v : {nowX[c], nowY[c], left >> c & 1, kind}) one = (one ^ (unsigned)v) * 16777619u;
+      for (int v : {nowX[c], nowY[c], left >> c & 1, kind}) one = mix(one, v);
       h += one ^ one >> 15;
     }
     for (int i = 0; i < known; i++) if (dead[i] == h) return false;
@@ -88,7 +88,7 @@ struct Order {
       while (count) {
         if (++searches > MOST_SEARCHES) return false;
         layObstacles(c);
-        if (!planRoute(shapes[c], nowX[c], nowY[c], open, count, hx, hy, b, route)) break;
+        if (!planRoute(shapes[c], nowX[c], nowY[c], open, count, hx, hy, route)) break;
         int ex = route.endX, ey = route.endY, ox = nowX[c], oy = nowY[c], last = route.stand[route.legs - 1];
         const int *end = shapes[c].slot[last / 4][last % 4][1];
         p.crate[p.crates] = c; p.goal[p.crates++] = (ey - b.y) * b.w + ex - b.x;
@@ -113,7 +113,7 @@ inline bool planStep(const Rect &b, const Plan &p, int k, int hx, int hy) {
   int c = p.crate[k], goal[1][2] = {{b.x + p.goal[k] % b.w, b.y + p.goal[k] / b.w}};
   layObstacles(c);
   layParked(b, p);
-  return planRoute(shapes[c], nowX[c], nowY[c], goal, 1, hx, hy, b, route);
+  return planRoute(shapes[c], nowX[c], nowY[c], goal, 1, hx, hy, route);
 }
 
 // Orders four ants over the places of a route's first leg so that their walks add up to the least.
@@ -138,7 +138,7 @@ inline void assignSlots(const Shape &s, int cx, int cy, int stand, const int (*f
 inline bool planAll(const Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
   p.crates = p.parks = 0;
   p.home = (hy - b.y) * b.w + hx - b.x;
-  __builtin_memset(goalTaken, 0, sizeof goalTaken);
+  wipe(goalTaken);
   int left = (1 << crates) - 1;
   for (int c = 0; c < crates; c++) {
     nowX[c] = homeX[c]; nowY[c] = homeY[c];

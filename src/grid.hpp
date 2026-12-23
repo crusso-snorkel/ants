@@ -5,7 +5,7 @@
 #include "codec.hpp"
 
 constexpr int DX[4] = {0, 1, 0, -1}, DY[4] = {-1, 0, 1, 0};  // N E S W
-constexpr int MID = 512, EDGE = 3, SPAN = S - 2 * EDGE;       // an ant starts at (MID, MID) in its own frame
+constexpr int EDGE = 3, SPAN = S - 2 * EDGE;                  // an ant starts at (MID, MID) in its own frame
 
 // Large arrays are static: they live in linear memory, not on the 64 KiB stack.
 static unsigned char grid[S][S], spare_[S][S];
@@ -15,9 +15,14 @@ inline bool inside(int x, int y) { return x >= EDGE && y >= EDGE && x < S - EDGE
 inline bool floorAt(int x, int y) { return x >= 0 && y >= 0 && x < S && y < S && (grid[y][x] & 3) == FLOOR; }
 inline bool holds(const Rect &r) { return r.x >= EDGE && r.y >= EDGE && r.x + r.w <= S - EDGE && r.y + r.h <= S - EDGE; }
 
+template <class F> void each(F f) { for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) f(x, y); }
+inline unsigned roll(int v) { return (unsigned)v * 2654435761u; }  // looks random
+inline unsigned mix(unsigned h, int v) { return (h ^ (unsigned)v) * 16777619u; }  // one step of a hash
+// Does a known tile touch one that is not known?
+inline bool edge(const unsigned char (&map)[S][S], int x, int y) { return !map[y - 1][x] || !map[y + 1][x] || !map[y][x - 1] || !map[y][x + 1]; }
 inline Rect knownBox() {
   Rect r{};
-  for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) if (grid[y][x]) r.add(x, y);
+  each([&](int x, int y) { if (grid[y][x]) r.add(x, y); });
   return r;
 }
 // Codes the part of the grid inside b. codeSize is -1 if it does not fit in an exploring ant's memory.
@@ -28,8 +33,8 @@ inline void encodeGrid(const Rect &b) {
 // Hash of the tiles themselves and where they lie in the frame, never of the coded bits.
 inline int hashGrid(const Rect &b, int baseX, int baseY) {
   unsigned h = 2166136261u;
-  for (int v : {b.x + baseX, b.y + baseY, b.w, b.h}) h = (h ^ (unsigned)v) * 16777619u;
-  for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) h = (h ^ grid[y][x]) * 16777619u;
+  for (int v : {b.x + baseX, b.y + baseY, b.w, b.h}) h = mix(h, v);
+  for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) h = mix(h, grid[y][x]);
   h ^= h >> 15;
   return (h & 0xFFFFF) | 1;
 }
@@ -41,7 +46,7 @@ static short dist[S][S];
 static unsigned char way[S][S];
 static unsigned short order[S * S];
 template <class Open, class Goal> int search(int x, int y, Open open, Goal goal) {
-  __builtin_memset(seen, 0, sizeof seen);
+  wipe(seen);
   int head = 0, tail = 0;
   order[tail++] = y * S + x; seen[y][x] = true; dist[y][x] = 0; way[y][x] = 4;
   while (head < tail) {

@@ -4,12 +4,22 @@
 #pragma once
 #include <initializer_list>
 
+template <class T> void wipe(T &all) { __builtin_memset(&all, 0, sizeof all); }
+template <class A, class B> void copy(A &to, const B &from) {
+  static_assert(sizeof to == sizeof from, "arrays of one size");
+  __builtin_memcpy(&to, &from, sizeof to);
+}
+
 enum Phase { EXPLORE, CREW, SPARE, LATE, HALT, LOST };
 enum Act { STAY, WALK, PUSH, RESET };
 enum Family { UNKNOWN, SOLIDS, PIANO, ARC };
 enum Why { NONE, NOT_MAZE, MAP_FULL, CRATE_SHAPE, NO_ROUTE, CONFLICT };
 
-constexpr int IDS = 30, MAX_LEGS = 30, MAX_CRATES = 10;
+// What a family may count on. Only the first fields of the memory are common to all; these numbers set how wide they are,
+// and every family writes what it likes behind them. An ant that does not know its family yet counts as a maze ant.
+struct Limits { int ids, coord, mid; };          // ant IDs, bits of a coordinate, the coordinate of an ant's own start
+constexpr Limits LIMITS[4] = {{30, 10, 512}, {30, 10, 512}, {60, 10, 512}, {30, 12, 2048}};
+constexpr int IDS = LIMITS[SOLIDS].ids, MID = LIMITS[SOLIDS].mid, MAX_LEGS = 30, MAX_CRATES = 10;  // mazes and Sokoban
 static const char KEYS[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&(";
 constexpr int VALUES = sizeof KEYS - 1, CAPACITY = VALUES * 31;
 // { } + entries "A":2147483647, less the last comma.
@@ -41,25 +51,37 @@ struct State {
   int act, dir, rivals, sync;      // last action, and what is needed to settle it
   int family, phase, why, epoch;   // epoch counts joint resets
   int sx, sy, foot, errors;        // start position, paint + 1 underfoot before the last push
-  int home;                        // which of the 25 tiles around the start are walls
   Rect box;                        // map box
   int hash, whole, size;           // map hash, map finished, coded map in bytes
   int tried;                       // hashes of maps that did not fit
   int roster, present, acks;       // ID sets: heard of, at their spots, holding the same plan
+  int high;                        // heard of, IDs from 30 up: only where the family's limit is higher
   int last, abort, trail;          // turn of the last progress; trouble; crew paint was seen
   Plan plan;
   int turn, cx, cy, slot, begun, fill;  // which crate of the plan, its corner now, my place at it, side change since
   int leg, pushed, legs, stand[MAX_LEGS], len[MAX_LEGS];
 };
 
-template <class IO> constexpr void fields(IO &io, State &s) {
+// The same place in every family's memory, so that any ant can read any other. The family comes before what depends on it.
+template <class IO> constexpr void header(IO &io, State &s) {
   io(s.T, 15);
   io(s.id, 6);
   io(s.phase, 3);
   io(s.why, 3);
   io(s.family, 2);
-  io(s.x, 10);
-  io(s.y, 10);
+  io(s.x, LIMITS[s.family].coord);
+  io(s.y, LIMITS[s.family].coord);
+}
+template <class IO> constexpr void fields(IO &io, State &s) {
+  header(io, s);
+  if (s.family >= PIANO) {                         // a stand-in until these families have a state of their own
+    io(s.act, 2);
+    if (s.act) io(s.dir, 2);
+    if (s.act == WALK) io(s.rivals, 24);
+    io(s.roster, 30);
+    if (s.family == PIANO) io(s.high, 30);
+    return;
+  }
   io(s.frame, 6);
   io(s.act, 2);
   if (s.act) io(s.dir, 2);
@@ -70,7 +92,6 @@ template <class IO> constexpr void fields(IO &io, State &s) {
   io(s.sx, 10);
   io(s.sy, 10);
   io(s.errors, 2);
-  io(s.home, 25);
   io(s.roster, IDS);
   io(s.last, 15);
   io(s.trail, 1);

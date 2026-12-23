@@ -1,0 +1,21 @@
+task  family  result    turns   seconds  reason
+   1  maze    solved      495     0.286  Solved
+   3  maze    solved     1079     0.711  Solved
+   4  maze    solved      861     0.749  Solved
+   8  maze    solved     2181     4.038  Solved
+   9  maze    solved     3113     6.505  Solved
+  10  maze    solved     2837     7.771  Solved
+  12  maze    solved     2562     1.465  Solved
+  13  maze    solved     3953     3.427  Solved
+  15  maze    solved     5005     5.893  Solved
+  16  maze    solved     5253     8.944  Solved
+  17  maze    solved     6061    13.459  Solved
+  18  maze    solved     6223    13.057  Solved
+  19  maze    solved     6451    23.149  Solved
+  20  maze    solved     6891    19.252  Solved
+
+Solved 14 of 14: maze 14/14
+Results: solved 14
+Lowest failing task: None · streak from task 1: 1 · 63762 bytes · 108.7 s
+Details: /Users/chuck/src/ants/build/runs/20261223T192438Z-2962b475.jsonl
+EXIT 0
