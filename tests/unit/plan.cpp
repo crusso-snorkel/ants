@@ -45,6 +45,7 @@ int main() {
         };
         auto group = [&](int stand) { return s.slot[stand / 4][stand % 4]; };
         for (int l = 0; l < r.legs; l++) {
+          CHECK(r.len[l] > 0);                      // the crew would skip such a leg without walking it
           if (l && r.stand[l] != r.stand[l - 1]) {
             CHECK(rehearse(s, x, y, group(r.stand[l - 1]), group(r.stand[l])));
             for (int t = 0; t <= dance.length; t++) for (int i = 0; i < 4; i++) {   // the engine's rules for walking

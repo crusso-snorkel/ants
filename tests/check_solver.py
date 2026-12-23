@@ -26,7 +26,7 @@ def play(engine, task, defines=(), turns=20000):
 
 def report(name, run, board, want_solved=True):
     r = replay.check(run, board)
-    good = r["positions_wrong"] == r["map_tiles_wrong"] == 0 and r["peak_bytes"] <= 1024
+    good = r["positions_wrong"] == r["map_tiles_wrong"] == r["planned_marks_wrong"] == 0 and r["peak_bytes"] <= 1024
     good = good and (run["passed"] if want_solved else run["reason"] == "Turn limit" and not r["paint_turns"]
                      and set(r["phases"]) <= {"EXPLORE", "HALT"})      # only the other phases can call done()
     print(json.dumps({"case": name, "ok": good, "end": run["reason"], "turns": run["ticks"], **r}), flush=True)

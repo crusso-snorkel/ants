@@ -12,8 +12,8 @@ inline Action walk(int k) {
     if (a == me.x && b == me.y) continue;
     // Crates move only on even turns, so others step beside one only on odd turns.
     if (me.phase != CREW && !(me.T & 1) && crateAt(a, b)) return wait();
-    for (int i = 0; i < nears; i++)
-      if (me.x + near[i].u == a && me.y + near[i].v == b) me.rivals |= (near[i].s.id + 1) << (6 * j);
+    for (int i = 0; i < nears; i++)               // a halted ant never moves
+      if (near[i].s.phase != HALT && me.x + near[i].u == a && me.y + near[i].v == b) me.rivals |= (near[i].s.id + 1) << (6 * j);
   }
   me.act = WALK; me.dir = k;
   return move("NESW"[k]);
@@ -50,16 +50,26 @@ template <class B, class R> Action walkTo(int gx, int gy, B blocked, R taken, bo
 // blocks the reset for everyone. A healthy crew always blocks it.
 // Nobody takes part on a board the solver does not support.
 constexpr int WINDOW = 256, PRELUDE = 10, FALLBACK1 = 8192, FALLBACK2 = 14336;
-inline bool windowTurn() { int t = me.T % WINDOW; return !t || t >= WINDOW - PRELUDE; }
+// Ten turns are enough almost everywhere. In a large open room they are not, so more is allowed where
+// that cannot disturb a crew at work: an ant without a plan before a fallback reset, and a parked ant whose
+// crew is long overdue.
+constexpr int LONG_PRELUDE = 100, OVERDUE = 4000;
+inline int windowEnd() { return (me.T + WINDOW - 1) / WINDOW * WINDOW; }
+inline bool windowTurn() {
+  int end = windowEnd();
+  bool longer = me.phase == SPARE ? me.T - me.last > OVERDUE : me.phase == EXPLORE && !me.plan.hash && (end == FALLBACK1 || end == FALLBACK2);
+  return end - me.T <= (longer ? LONG_PRELUDE : PRELUDE);
+}
 inline bool joinsWindow() {
   if (!windowTurn()) return false;
-  int end = (me.T + WINDOW - 1) / WINDOW * WINDOW;
+  int end = windowEnd();
   // A plan that someone never confirms, because they got lost, would hold the whole team for good.
   bool stalled = me.phase == EXPLORE && me.plan.hash && !me.plan.go && me.T - me.last > 64;
   bool joins = stalled || me.phase == SPARE || me.phase == LATE || me.phase == LOST || (me.phase == CREW && me.abort) ||
                end == FALLBACK1 || end == FALLBACK2;
-  // A lost ant may not know the kind of board yet. It cannot learn it, so it goes along with the others.
-  bool supported = (isMaze() || (me.phase == LOST && me.family == UNKNOWN)) && (me.why == NONE || me.why == CONFLICT);
+  // A lost ant may not know yet that this is a maze: it may not have heard of more than four ants. It
+  // cannot learn it, so it goes along with the others. On other boards nobody else asks for a reset.
+  bool supported = (isMaze() || (me.phase == LOST && me.family <= SOLIDS)) && (me.why == NONE || me.why == CONFLICT);
   return joins && supported && !(me.phase == CREW && !me.abort);
 }
 inline bool crowded(int x, int y) {
@@ -85,7 +95,7 @@ inline Action stepClear(bool spread = false) {
     if (at >= 0 && way[at / S][at % S] < 4) return walk(way[at / S][at % S]);
   }
   if (spread) return wait();
-  for (int i = 0; i < 4 && me.act == STAY; i++) walk((me.id + me.T / 3 + i) & 3);
+  for (int i = 0; i < 4 && me.act == STAY; i++) walk((me.id + me.T / 16 + i) & 3);
   return me.act == WALK ? move("NESW"[me.dir]) : wait();
 }
 inline Action takeWindow() {

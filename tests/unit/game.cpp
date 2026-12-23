@@ -1,6 +1,6 @@
 // Plays whole games natively, so that all of the solver's code runs under sanitizers.
 // stdin: number of games; per game "name W H N TURNS", H rows of tiles (a + code of src/codec.hpp), N starts.
-// Prints per game: name, solved?, turns, most bytes of memory, painted turns, done() calls, resets, phases seen, milliseconds per call.
+// Prints per game: name, solved?, turns, most bytes of memory, painted turns, done() calls, resets, reset() calls, phases seen, milliseconds per call.
 #include "fake_engine.hpp"
 #define player_id kit_player_id                    // the kit reads it once per program; here all ants share one
 #include "ants.hpp"
@@ -36,7 +36,7 @@ int main() {
     at = starts; crate = begin;
     for (auto &m : memories) m.clear();
     int peak = 0, paints = 0, dones = 0, epochs = 0, t = 0, joint = 0;
-    std::set<int> phases; bool solved = false; double slowest = 0;
+    std::set<int> phases; bool solved = false, before = false; double slowest = 0; int asked = 0;
     for (t = 1; t <= turns && !solved; t++) {
       std::vector<std::vector<int>> cell(h, std::vector<int>(w, 0));       // 0 free, 1 wall, 2 + crate, 100 + ant
       for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) cell[y][x] = (tile(x, y) & 3) == WALL;
@@ -73,12 +73,16 @@ int main() {
         for (int c = 0; c < 4; c++) if (act[i] == paint(c)) { colour[at[i].second][at[i].first] = c; paints++; }
         resets += act[i] == reset(); all += act[i] == done(); dones += act[i] == done();
       }
+      asked += resets;
+      bool again = resets == n && before;
+      before = resets == n;
+      if (again) for (auto &r : colour) for (int &c : r) c = -1;     // only a second reset in a row clears paint
       if (all == n) {
         joint++; solved = true;
         for (auto &c : crate) for (auto &p : c.tiles) solved = solved && tile(p.first, p.second) & GOAL;
         break;
       }
-      if (resets == n) { at = starts; crate = begin; epochs++; continue; }
+      if (resets == n) { at = starts; crate = begin; epochs += !again; continue; }
       for (size_t c = 0; c < crate.size(); c++) for (int k = 0; k < 4; k++) {   // crates first
         std::vector<int> team;
         for (int i = 0; i < n; i++) if (dir[i] == k) {
@@ -101,7 +105,7 @@ int main() {
         at[i] = {x, y}; taken.insert(at[i]);
       }
     }
-    printf("%s %d %d %d %d %d %d ", name, solved, t < turns ? t : turns, peak, paints, dones, epochs);
+    printf("%s %d %d %d %d %d %d %d ", name, solved, t < turns ? t : turns, peak, paints, dones, epochs, asked);
     for (int p : phases) printf("%d", p);
     printf(" %.0f\n", slowest); fflush(stdout);
     if (peak > 1024 || (joint && !solved)) return 1;

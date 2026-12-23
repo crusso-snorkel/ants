@@ -202,8 +202,9 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
       int side = stand / groups, d = pushDir(side), c = m.cost[at];
       if (c > 60000) return false;
       if (pushes(x, y, stand)) relax(id(x + DX[d], y + DY[d], stand), c + 2, at);
-      // A first leg without a push would leave nobody sure that all four have arrived.
-      if (m.back[at] == NEVER) continue;
+      // A leg without a push would leave nobody sure that all four have arrived: no side change at the
+      // start or straight after another one.
+      if (m.back[at] == NEVER || m.back[at] / per == at / per) continue;
       // Other places that can push from here. The ants stand beside the crate now, so a small search will do.
       int other[4 * STANDS], others = 0;
       for (int t = 0; t < per; t++) {
@@ -221,6 +222,7 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
       queue[tail++] = (mine[1] + PAD) * FIELD + mine[0] + PAD; far[queue[0]] = 0;
       while (head < tail) {
         int q = queue[head++], u = q % FIELD, v = q / FIELD;
+        if (far[q] >= STEPS) break;               // too far to rehearse; and 255 means not reached
         for (int k = 0; k < 4; k++) {
           int a = u + DX[k], e = v + DY[k];
           if (a < 0 || e < 0 || a >= w || e >= h || far[e * FIELD + a] != 255 || !inside(ox + a, oy + e)) continue;

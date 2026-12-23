@@ -51,8 +51,12 @@ struct Order {
   static inline unsigned dead[MOST_KNOWN];        // arrangements from which nothing works
   bool go(int hx, int hy, int left) {
     if (!left) return true;
-    // Only the arrangement matters, not how it came about. Crates of one shape are interchangeable.
-    unsigned h = 0;
+    layObstacles(-1);
+    int reached = -1 - search(hx, hy, [&](int x, int y) { return !solid[y][x]; }, nowhere);
+    // Only the arrangement matters, not how it came about. Crates of one shape are interchangeable. The
+    // crew counts by the area it can walk in: a crate may close a passage behind it or ahead of it.
+    unsigned h = S * S;
+    for (int i = 0; i < reached; i++) if (order[i] < h) h = order[i];
     for (int c = 0; c < crates; c++) {
       int kind = 0;
       while (!sameShape(shapes[kind], shapes[c])) kind++;
@@ -61,8 +65,6 @@ struct Order {
       h += one ^ one >> 15;
     }
     for (int i = 0; i < known; i++) if (dead[i] == h) return false;
-    layObstacles(-1);
-    search(hx, hy, [&](int x, int y) { return !solid[y][x]; }, nowhere);
     int far[MAX_CRATES];
     for (int c = 0; c < crates; c++) {
       far[c] = 9999;

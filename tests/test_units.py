@@ -33,10 +33,10 @@ def games():
     for t in (1, 3, 4): yield f"maze{t}", board(t), 6000, False
     yield "two", make_maze(rng, 4, 2, True), 6000, False
     yield "three", make_maze(rng, 4, 3), 6000, False
-    for team in (4, 5, 11, 20, 30, 34):             # 4 looks like Sokoban; IDs from 30 up give up at once
+    for team in (4, 5, 11, 20, 30, 34):             # 4 looks like Sokoban; 30 crowd one crate; IDs from 30 up give up at once
         b = make_maze(rng, 4); free = [[x, y] for y, r in enumerate(b["map"]) for x, c in enumerate(r) if c == " "
                                        and all(not (0 <= x - l["start"][0] < 4 and 0 <= y - l["start"][1] < 4) for l in b["mazeLoads"])]
-        b["fixedStarts"] = rng.sample(free, team); yield f"team{team}", b, 4000, team == 4 or None if team in (4, 34) else False
+        b["fixedStarts"] = rng.sample(free, team); yield f"team{team}", b, 4000, team == 4 or None if team in (4, 30, 34) else False
     for seed in (1, 2, 3): yield f"noise{seed}", noise(seed, 6), 2500, True
 
 def run(job):
@@ -57,7 +57,7 @@ if __name__ == "__main__":
             print(out, end="")
             wrong = code != 0
             if kind == "game" and not wrong:
-                name, solved, turns, peak, paints, dones, *_ = out.split()
-                wrong = {True: (solved, paints, dones) != ("0", "0", "0"), False: solved != "1", None: solved == "1"}[alone[name]]
+                name, solved, turns, peak, paints, dones, epochs, asked, *_ = out.split()
+                wrong = {True: (solved, paints, dones, asked) != ("0",) * 4, False: solved != "1", None: solved == "1"}[alone[name]]
             if wrong: bad += 1; print(f"FAILED {kind}: {out[-300:]} {err[-1500:]}")
         print("ok" if not bad else f"{bad} failed"); sys.exit(bool(bad))

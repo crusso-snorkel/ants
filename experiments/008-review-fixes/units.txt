@@ -1,0 +1,42 @@
+codec: 1157 maps came back equal, 343 refused as too big, 1500 corrupt ones read
+storage: at most 1021 bytes for 68 values, map budget 225 bytes
+neighbours: 20000 odd neighbours, 1159 turns in their frame
+resets: told apart for teams of 5 to 30, never called at a look-alike place
+late: waits, then agrees to done() after seeing crew paint
+stale paint: cleared by a second reset, never leads to done()
+quarantine: crew paint makes an explorer late before it maps anything
+frames: old presence bits are dropped with the old frame
+lost: walks 16 tiles away from a place that looks like its start
+order cache: a failure on one side of a crate does not rule out the other side
+winding lane: searched within bounds, route found
+maps: 8 of 12 places in a cramped room; a crate against a wall is whole
+ok
+maze1: 1 crates, 74 pushes, 255 turns, at most 9 legs, 2 parked, planned in 8 ms, map 232 bits
+maze3: 1 crates, 167 pushes, 532 turns, at most 17 legs, 2 parked, planned in 17 ms, map 312 bits
+maze4: 2 crates, 102 pushes, 311 turns, at most 4 legs, 4 parked, planned in 8 ms, map 424 bits
+maze8: 4 crates, 239 pushes, 869 turns, at most 4 legs, 8 parked, planned in 141 ms, map 744 bits
+maze9: 4 crates, 285 pushes, 1093 turns, at most 13 legs, 8 parked, planned in 68 ms, map 888 bits
+maze10: 5 crates, 469 pushes, 1631 turns, at most 18 legs, 10 parked, planned in 104 ms, map 960 bits
+maze12: 1 crates, 53 pushes, 141 turns, at most 3 legs, 2 parked, planned in 12 ms, map 1696 bits
+maze13: 2 crates, 86 pushes, 274 turns, at most 3 legs, 4 parked, planned in 19 ms, map -1 bits
+maze15: 3 crates, 203 pushes, 635 turns, at most 3 legs, 6 parked, planned in 27 ms, map -1 bits
+maze16: 5 crates, 332 pushes, 1215 turns, at most 6 legs, 10 parked, planned in 117 ms, map -1 bits
+maze17: 6 crates, 387 pushes, 1526 turns, at most 8 legs, 12 parked, planned in 98 ms, map -1 bits
+maze18: 6 crates, 445 pushes, 1764 turns, at most 8 legs, 12 parked, planned in 144 ms, map -1 bits
+maze19: 7 crates, 473 pushes, 1895 turns, at most 7 legs, 14 parked, planned in 156 ms, map -1 bits
+maze20: 8 crates, 570 pushes, 2742 turns, at most 12 legs, 16 parked, planned in 271 ms, map -1 bits
+maze1 1 495 376 296 468 0 2 012 7
+maze3 1 1079 455 668 934 0 4 012 20
+maze4 1 861 472 408 1169 0 4 012 8
+two 1 489 406 268 957 0 4 012 10
+three 1 569 445 368 2133 0 12 012 12
+team4 0 4000 287 0 0 0 0 0 1
+team5 1 1263 353 108 81 0 0 012 3
+team11 1 276 389 64 432 0 7 012 2
+team20 1 1209 460 191 4701 2 96 012 6
+team30 0 4000 543 272 18620 5 430 0123 7
+team34 0 4000 526 20 60262 0 296 01234 5
+noise1 0 2500 837 0 0 0 0 0 1
+noise2 0 2500 650 0 0 0 0 0 1
+noise3 0 2500 706 0 0 0 0 0 1
+ok

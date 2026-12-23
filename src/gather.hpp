@@ -25,6 +25,14 @@ inline bool finishMap() {
   // Unknown tiles with nothing but crate around them are inside the crate.
   unsigned short *part = order;                   // no search is running
   Rect b = knownBox();
+  auto crateBeyond = [&](int at, int k) {         // is the next known tile a crate, both ways?
+    for (int d : {k, k + 2}) {
+      int x = at % S, y = at / S;
+      while (b.has(x, y) && !grid[y][x]) { x += DX[d]; y += DY[d]; }
+      if (!b.has(x, y) || !(grid[y][x] & CRATE)) return false;
+    }
+    return true;
+  };
   __builtin_memset(seen, 0, sizeof seen);
   for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) {
     if (grid[y][x] || seen[y][x]) continue;
@@ -34,7 +42,11 @@ inline bool finishMap() {
     for (int head = 0; head < tail; head++) for (int k = 0; k < 4; k++) {
       int u = part[head] % S + DX[k], v = part[head] / S + DY[k];
       if (!b.has(u, v)) { closed = false; continue; }
-      if (grid[v][u]) { closed = closed && grid[v][u] & CRATE; continue; }
+      if (grid[v][u] & CRATE) continue;
+      if (grid[v][u]) {                           // or against a wall, with crate on two opposite sides
+        closed = closed && grid[v][u] == WALL && (crateBeyond(part[head], 0) || crateBeyond(part[head], 1));
+        continue;
+      }
       if (!seen[v][u]) { seen[v][u] = true; part[tail++] = v * S + u; }
     }
     if (closed) for (int i = 0; i < tail; i++) grid[part[i] / S][part[i] % S] = FLOOR | CRATE;
@@ -74,7 +86,7 @@ inline int teamSize() {
 // a crate can be too small for the whole team; then its places are ruled out and the search goes on. After
 // a failed attempt the team gathers elsewhere, if it can, because the same game would fail again.
 inline int findPlaces(int n) {
-  int found = 0;
+  int found = 0, most = 0, best[IDS][2];
   for (int skip = me.epoch % 4; skip >= 0; skip--) for (int margin = 2, left = skip; margin > 0; margin--) {
     avoidNothing();
     for (int c = 0; c < crates; c++) for (int i = 0; i < shapes[c].n; i++) avoidTile(homeX[c] + shapes[c].x[i], homeY[c] + shapes[c].y[i], margin);
@@ -82,10 +94,12 @@ inline int findPlaces(int n) {
       found = pick(0, n, true, places);
       if (!found) break;
       if (found == n && left-- <= 0) return n;
+      if (found > most) { most = found; __builtin_memcpy(best, places, sizeof best); }
       for (int i = 0; i < found; i++) avoidTile(places[i][0], places[i][1], found == n ? 2 : 0);
     }
   }
-  return found;
+  if (most) __builtin_memcpy(places, best, sizeof best);  // too cramped for all: a part of the team can still do it
+  return most;
 }
 
 inline bool makePlan() {
@@ -165,7 +179,7 @@ inline Action gather() {
   Action out = wait();
   if (!me.whole) {
     if (explore(out)) return out;
-    if (!finishMap()) return wait();
+    if (!finishMap()) { me.why = MAP_FULL; return wait(); }
   }
   if (me.why || !findCrates(me.box)) return wait();
   int n = teamSize();

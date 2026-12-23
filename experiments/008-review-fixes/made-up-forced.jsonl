@@ -1,0 +1,12 @@
+{"made_up": "411 4 TEST_LATE=1200", "mazes": 30, "ok": 30, "turns_median": 1351, "turns_max": 1991}
+{"made_up": "412 4 TEST_LATE=1350", "mazes": 30, "ok": 30, "turns_median": 1403, "turns_max": 1809}
+{"made_up": "413 4 TEST_CONFLICT=60", "mazes": 30, "ok": 30, "turns_median": 2189, "turns_max": 2575}
+{"made_up": "414 4 TEST_ABORT=300", "mazes": 30, "ok": 30, "turns_median": 663, "turns_max": 819}
+{"made_up": "415 5 crates=3 TEST_LATE=1400", "mazes": 20, "ok": 20, "turns_median": 1947, "turns_max": 2889}
+{"made_up": "416 5 crates=3 TEST_STUBBORN", "mazes": 20, "ok": 20, "turns_median": 989, "turns_max": 2105}
+{"made_up": "417 5 crates=3 TEST_LATE=1250", "mazes": 20, "ok": 20, "turns_median": 1793, "turns_max": 2259}
+{"made_up": "313 4 TEST_CONFLICT=60", "mazes": 30, "ok": 30, "turns_median": 2203, "turns_max": 2359}
+{"made_up": "321 4 TEST_CONFLICT=40", "mazes": 40, "ok": 40, "turns_median": 2185, "turns_max": 8617}
+{"made_up": "322 4 TEST_CONFLICT=100", "mazes": 40, "ok": 40, "turns_median": 2191, "turns_max": 8569}
+{"made_up": "323 5 crates=3 TEST_CONFLICT=80", "mazes": 25, "ok": 25, "turns_median": 2627, "turns_max": 3841}
+{"made_up": "324 5 crates=2 TEST_CONFLICT=30", "mazes": 30, "ok": 30, "turns_median": 2537, "turns_max": 8931}

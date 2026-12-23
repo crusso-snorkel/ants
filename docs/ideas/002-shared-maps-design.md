@@ -1,6 +1,6 @@
 # 002: Larger mazes: code the map first, share it only when it no longer fits
 
-Status, Dec 22, 2026: **stage A is built and solves mazes 1, 3, 4, 8, 9 and 10**. Stage B is still only a design. The design was reviewed by Codex, agy and Grok; the stage A code has not been reviewed. Where stage A differs from sections 2, 3 and 5, the section "Result: stage A" at the end is right. Builds on `001-maze-design.md` and replaces the shared-map outline in its section 7.
+Status, Dec 22, 2026: **stage A is built and solves mazes 1, 3, 4, 8, 9 and 10**. Stage B is still only a design. The design was reviewed by Codex, agy and Grok; the stage A code was reviewed by the same three, and the fixes are listed under "Review fixes". Where stage A differs from sections 2, 3 and 5, the section "Result: stage A" at the end is right. Builds on `001-maze-design.md` and replaces the shared-map outline in its section 7.
 
 ## Summary
 
@@ -290,6 +290,40 @@ About 1,000 more made-up games were played while fixing. They exposed nine probl
 2. **Ragged walls.** A map over 1,800 bits needs stage B. A small hidden maze with ragged walls would fail.
 3. **Made-up mazes are friendlier than real ones** in one way: their corridors are at least six tiles wide.
 4. Ants with an ID of 30 or more give up, so such a team cannot finish.
+
+## Review fixes
+
+Dec 22, 2026. All three code reviews found the build safe to upload. Numbers are in `experiments/008-review-fixes/`. Mazes 1 to 10 take exactly as many turns and bytes as before.
+
+| Finding | Fix |
+|---|---|
+| One reset leaves the paint of the failed attempt, which looks like a crew at work | Everyone calls `reset()` again on the next turn, which clears it. Paint now counts only on mazes that are not given up |
+| Two side changes in a row gave a leg without pushes, which the crew skipped | The planner no longer allows them |
+| The distance count in the side-change search could wrap at 255 | The search stops at 48 steps, the most a rehearsal allows |
+| Late explorers put moved crates on their maps | Crew paint makes an explorer late at once. Late maps are not shared, and are dropped at a reset, like those of any ant without a plan. The replay checker now fails if a plan rests on a wrong mark |
+| The order search forgot on which side of a crate the crew stood | The area the crew can walk in is part of the key |
+| Lost ants walked in small circles, and parked ants could block resets for good | Lost ants walk further, at any time. Ants without a plan get 100 turns before a fallback reset, and so do parked ants whose crew is 4,000 turns out |
+| Old presence bits came along to a new frame | Dropped |
+| No gathering place in a cramped room, although part of the team would fit | The best partial set is kept |
+| A wide crate against a wall lost its unseen inside; a finished map that did not fit was tried again every turn | Fixed |
+| **New, found while testing:** a lost ant that had not heard of an ID above 3 never joined a reset, so nobody could | It joins now |
+
+There are regression tests for all of them except the parked ants, the retried map and halted neighbours. Run on the old code, the tests fail, with one exception: the search queue did not overrun there, so that fix is a precaution.
+
+**Left for later, on purpose:**
+
+- **Goal areas that touch** can be filled in more than one way. No development maze has any. A wrong guess costs no more than waiting for the turn limit.
+- **A final look at every goal** before `done()`, for the same reason.
+- **Look-alike places** cannot fake a reset, as one review feared: an ant only calls `reset()` where the view differs from its start.
+- Moving a crate out of the way, boards over 15,600 tiles, more choices of pushing places on very long sides, and ants with IDs from 30 up.
+- An ant that leaves the gathering chain during a reset window. The next reset repairs it.
+
+| Check | Result |
+|---|---|
+| Made-up mazes, fresh seeds | 269 of 270. The old build fails the last one too: moving each crate once does not work there |
+| Forced failures, made-up and development mazes | 370 of 370 |
+| Mazes 12 to 20, Sokoban, Piano Movers: 30 development tasks, 20,000 turns | No errors, paint or successful resets. At most 971 bytes |
+| ARC: 443 development tasks, 1,000 turns | No errors or paint. Every ant stops for good on turn 1, so longer games cannot differ |
 
 ## Result: stage B
 

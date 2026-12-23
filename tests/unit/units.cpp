@@ -3,12 +3,13 @@
 #include "ants.hpp"
 #include "../../src/main.cpp"
 #include <random>
+#include <vector>
 #define CHECK(x) do { if (!(x)) { printf("FAILED line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 static std::mt19937 rng(1);
 static int pick(int n) { return (int)(rng() % (unsigned)n); }
 
 // Every turn starts with fresh C++ state in the engine.
-static void forget() { me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0; codeSize = 0; __builtin_memset(grid, 0, sizeof grid); }
+static void forget() { me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0; codeSize = 0; wasReset = false; __builtin_memset(grid, 0, sizeof grid); }
 static Action turn(int ant) { forget(); current = ant; return step(); }
 static void clearView() { for (auto &t : tiles) t = FakeTile{}; tiles[12].object = 4; }
 static void put(int ant, int dx, int dy) { tiles[12 + 5 * dy + dx].object = 4; tiles[12 + 5 * dy + dx].ant = ant; }
@@ -120,7 +121,8 @@ static void resets() {
     store(ids, s);
     CHECK(turn(ids) == reset());
     if (happens) { clearView(); tiles[3].object = 1; }
-    turn(ids); s = load(ids);
+    Action next = turn(ids); s = load(ids);
+    CHECK((next == reset()) == happens && s.act == STAY);        // a second reset clears the paint
     CHECK(s.epoch == 2 + happens && (s.phase == EXPLORE) == happens && s.x == (happens ? MID : MID + 9));
   }
   clearView();                                       // at a look-alike place it must not call reset()
@@ -147,4 +149,109 @@ static void late() {
   printf("late: waits, then agrees to done() after seeing crew paint\n");
 }
 
-int main() { codec(); storage(); neighbours(); resets(); late(); puts("ok"); }
+// ---- Regressions from the stage A code reviews ----
+// Paint of an attempt that a reset has ended must not make anyone late or call done().
+static void stalePaint() {
+  for (int why : {NONE, MAP_FULL, NO_ROUTE}) {
+    clearView(); tiles[0].object = 1; tiles[7].paint = 2;          // crew paint beside the start, too
+    State s = fresh(3, MID + 9, MID);
+    s.T = 512; s.act = RESET; s.home = 1 << 3; s.phase = why == NONE ? SPARE : EXPLORE; s.why = why; s.trail = 1; s.last = 1;
+    clearView(); tiles[3].object = 1; tiles[7].paint = 2;
+    store(3, s);
+    CHECK(turn(3) == reset());
+    CHECK(load(3).epoch == 1 && !load(3).trail);
+    tiles[7].paint = -1;
+    CHECK(turn(3) != done()); CHECK(load(3).phase == EXPLORE && !load(3).trail);
+  }
+  clearView(); tiles[7].paint = 1;                   // not on a maze, or on one that is given up: paint means nothing
+  for (int why : {NONE, NO_ROUTE, CRATE_SHAPE}) {
+    State s = fresh(3, MID, MID); s.T = 5000; s.last = 1; s.why = why; if (!why) s.roster = 15;
+    store(3, s); CHECK(turn(3) != done()); CHECK(load(3).phase == EXPLORE);
+  }
+  printf("stale paint: cleared by a second reset, never leads to done()\n");
+}
+// An explorer that finds crew paint stops mapping at once: the crate beside it may have been moved.
+static void quarantine() {
+  clearView(); tiles[14].object = 2; tiles[10].paint = 1;
+  store(2, fresh(2, MID, MID));
+  CHECK(turn(2) == done()); CHECK(load(2).phase == LATE && !load(2).box.w);
+  State s = fresh(2, MID, MID); s.present = 63; s.plan.hash = 5; s.plan.go = 300; s.T = 299;   // but not one about to leave
+  s.plan.crew[0] = 2; store(2, s); turn(2); CHECK(load(2).phase == CREW);
+  printf("quarantine: crew paint makes an explorer late before it maps anything\n");
+}
+static void adopting() {
+  clearView(); put(0, 1, 0);
+  State other = fresh(0, 601, 600), mine = fresh(3, MID, MID);
+  other.act = STAY; other.box = {598, 598, 5, 5}; raw[0] = 0; other.size = 0; mine.present = 0b111100; mine.whole = 0;
+  other.box = Rect{};
+  store(0, other); store(3, mine); turn(3);
+  State s = load(3); CHECK(s.frame == 0 && s.present == 1 << 3);
+  printf("frames: old presence bits are dropped with the old frame\n");
+}
+static void lostWalk() {                             // a lost ant leaves a large room, not in circles
+  clearView(); int x = 0, y = 0, far = 0;
+  State s = fresh(3, MID, MID); s.T = 600; s.errors = 1; store(3, s);
+  for (int i = 0; i < 120; i++) { turn(3); s = load(3); if (s.act == WALK) { x += DX[s.dir]; y += DY[s.dir]; } far = std::max(far, std::max(abs(x), abs(y))); }
+  CHECK(far >= 12);
+  clearView(); tiles[0].object = 1; tiles[14].object = 2;          // it has seen a crate, but only low IDs
+  s = fresh(2, MID, MID); s.T = 1023; s.phase = LOST; s.why = CONFLICT; s.errors = 1; s.roster = 7; store(2, s);
+  CHECK(turn(2) == reset());
+  printf("lost: walks %d tiles away from a place that looks like its start\n", far);
+}
+static void room(int x0, int y0, const std::vector<std::string> &rows) {
+  forget();
+  for (int y = 0; y < (int)rows.size(); y++) for (int x = 0; x < (int)rows[y].size(); x++) {
+    char c = rows[y][x];
+    grid[y0 + y][x0 + x] = c == '#' ? WALL : c == '?' ? 0 : FLOOR | (c == '$' ? CRATE : 0) | (c == '.' ? GOAL : 0);
+  }
+  me.box = {x0, y0, (int)rows[0].size(), (int)rows.size()};
+}
+// Two orders can leave the same crates but the crew on the other side of a crate that plugs a passage.
+static void orderCache() {
+  room(40, 40, {"######################", "#        $$$$        #", "#        $$$$   .... #", "#        $$$$   .... #", "#        $$$$   .... #", "######################"});
+  for (int x = 56; x < 60; x++) grid[41][x] |= GOAL;                // the goal: 4 x 4 at (56, 41)
+  CHECK(findCrates(me.box) && crates == 1 && findGoals(me.box));
+  Plan p{}; nowX[0] = homeX[0]; nowY[0] = homeY[0];
+  __builtin_memset(goalTaken, 0, sizeof goalTaken);
+  Order o{me.box, p};
+  CHECK(!o.go(58, 42, 1)); CHECK(o.known == 1);
+  CHECK(o.go(43, 42, 1));
+  printf("order cache: a failure on one side of a crate does not rule out the other side\n");
+}
+// Checks bounds only: the queue never overran here before the fix either.
+// A lane that winds for more than 255 steps inside the window around a large crate.
+static void windingLane() {
+  std::vector<std::string> rows(44, std::string(44, '#'));
+  auto dig = [&](int x, int y) { rows[y][x] = ' '; };
+  for (int x = 5; x < 38; x++) for (int y = 5; y < 10; y++) dig(x, y);     // room around the top bar of an L
+  for (int y = 5; y < 38; y++) for (int x = 5; x < 11; x++) dig(x, y);     // and around its left bar
+  for (int k = 0; k < 12; k++) {
+    for (int x = 12; x < 34; x++) dig(x, 11 + 2 * k);
+    if (k < 11) dig(k % 2 ? 12 : 33, 12 + 2 * k);
+  }
+  dig(33, 10);
+  for (int i = 0; i < 24; i++) { rows[7][7 + i] = '$'; rows[7 + i][7] = '$'; rows[7][6] = ' '; }
+  room(30, 30, rows);
+  CHECK(findCrates(me.box) && crates == 1);
+  layObstacles(0);
+  Shape &s = shapes[0]; int goal[1][2] = {{homeX[0], homeY[0] - 1}};
+  planRoute(s, homeX[0], homeY[0], goal, 1, 36, 36, me.box, route);        // the sanitizer watches the queue
+  goal[0][0] = homeX[0] + 1; goal[0][1] = homeY[0] + 1;
+  bool found = planRoute(s, homeX[0], homeY[0], goal, 1, 36, 36, me.box, route);
+  for (int i = 0; found && i < route.legs; i++) CHECK(route.len[i] > 0);
+  printf("winding lane: searched within bounds, %s\n", found ? "route found" : "no route");
+}
+static void crampedAndWalls() {
+  // Only a few places in reach: keep the best part of a team instead of nothing.
+  room(40, 40, {"###########", "#$$$$     #", "#$$$$     #", "#$$$$     #", "#$$$$     #", "###########"});
+  CHECK(findCrates(me.box));
+  int all = findPlaces(12), some = findPlaces(all); CHECK(all > 0 && all < 12 && some == all);
+  for (int i = 0; i < all; i++) CHECK(floorAt(places[i][0], places[i][1]) && !startCrate(places[i][0], places[i][1]));
+  // The inside of a wide crate against a wall has never been seen, but crate lies on both sides of it.
+  room(40, 40, {"##############", "#  $$$??$$$  #", "#  $$$??$$$  #", "#  $$$$$$$$  #", "#  $$$$$$$$  #", "#            #", "# ........   #", "# ........   #", "# ........   #", "# ........   #", "##############"});
+  me.x = 41; me.y = 45; CHECK(finishMap()); CHECK(!me.why && crates == 1 && shapes[0].n == 32);
+  printf("maps: %d of 12 places in a cramped room; a crate against a wall is whole\n", all);
+}
+
+int main() { codec(); storage(); neighbours(); resets(); late();
+  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); puts("ok"); }

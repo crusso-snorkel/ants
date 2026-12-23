@@ -3,9 +3,11 @@
 Updated Dec 22, 2026.
 
 - **Practice mazes 1, 3, 4, 8, 9 and 10 are solved**, every development maze up to 10. Peak memory is 862 of 1,024 bytes, on maze 10. The slowest takes 7 seconds.
-- The solver is 59,161 source bytes and has **not been reviewed**. It is uncommitted.
-- It also solves 270 of 270 made-up mazes with up to five crates and odd shapes, and recovered in 185 of 185 forced failures.
-- All other development tasks end at the turn limit without errors: 443 ARC tasks (1,000 turns), and 8 mazes, 11 Sokoban and 11 Piano Movers (20,000 turns).
+- **Stage A is reviewed and ready for chuck1.** Codex, agy and Grok all found it safe to upload. Their most valuable findings are now fixed, and every check was run again. The fixes themselves have not been reviewed. They are uncommitted.
+- **`submissions/20261222_1914_chuck1/` holds the older build, without these fixes.** To upload the new one, package `build/program.cpp` again.
+- The solver is 60,371 source bytes and 105,142 bytes of WASM, and starts with 16 memory pages.
+- It also solves 269 of 270 new made-up mazes with up to five crates and odd shapes, and recovered in 370 of 370 forced failures. In the one it missed, the planner found no order that moves each crate once, and the ants wait.
+- All other development tasks end at the turn limit without errors: 443 ARC tasks (1,000 turns, and every ant stops for good on turn 1), and 8 mazes, 11 Sokoban and 11 Piano Movers (20,000 turns).
 - Mazes 12 to 20 do not fit in one ant's memory. They need stage B of `docs/ideas/002-shared-maps-design.md`, which is not built. Results and limits of stage A are at the end of that file.
 - `experiments/splits.json` is fixed: 479 development and 204 held-out tasks.
 - Held-out tasks played so far: 1. Task 2 was run once by mistake, because `ants train` without task numbers plays the whole catalog. It hit the turn limit. The board was not studied.
@@ -43,8 +45,8 @@ The solver starts with exactly 1 MiB of memory, the most the kit's fast path all
 
 ## Next
 
-1. Review the stage A code: `src/`, with the result section of 002. Look hardest at `crew.hpp` and `gather.hpp`, where most problems were found.
-2. Chuck decides whether to package and upload this build as chuck1.
+1. Chuck commits the fixes, packages the new build and uploads it as chuck1.
+2. Optional: a short review of the fixes. The list is under "Review fixes" in 002.
 3. Stage B: a small protocol experiment first, then maze 12.
 4. Or Sokoban with four ants first, reusing the planner, push cycle and reset. It comes right after the mazes, but the streak needs mazes 11 to 20 before it counts.
 5. Before the final submission, confirm that all 683 practice tasks run with no invalid actions, memory overflows or runtime errors. That counts as one held-out use.

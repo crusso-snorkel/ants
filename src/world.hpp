@@ -50,8 +50,10 @@ inline void look() {
 }
 
 // Position rules: did last turn's action move us?
+static bool wasReset;                             // a joint reset happened last turn
 inline void settle() {
   int act = me.act, k = me.dir;
+  wasReset = false;
   me.act = STAY;
   if (act == WALK) {
     // Lost only to a lower ID that stood beside our tile, claimed it too and is now one tile ahead.
@@ -66,11 +68,12 @@ inline void settle() {
     me.x += DX[k]; me.y += DY[k]; me.cx += DX[k]; me.cy += DY[k];
     me.pushed++; me.last = me.T;
   } else if (act == RESET && wallsInView() == me.home) {
+    wasReset = true;
     // Before calling reset(), the ant stood where the walls look different from its start.
     // After a conflict nothing learnt can be trusted. Start over: an ant's own start is always MID in
     // the frame that carries its ID, so its new map agrees with anyone still using that frame.
-    // A late ant may have seen a crate only where a crew had pushed it. Neither keeps its map.
-    bool drop = me.errors || me.phase == LATE || me.phase == LOST;
+    // An ant without a plan may have seen a crate only where a crew had pushed it. Neither keeps its map.
+    bool drop = me.errors || me.phase == LATE || me.phase == LOST || (me.phase == EXPLORE && !me.plan.hash);
     if (me.errors) { me.sx = me.sy = MID; me.frame = me.id; me.errors = 0; }
     if (drop) { me.box = Rect{}; me.hash = me.whole = me.size = 0; }
     me.x = me.sx; me.y = me.sy; me.epoch = (me.epoch + 1) & 15;

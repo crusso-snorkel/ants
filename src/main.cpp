@@ -39,22 +39,28 @@ Action step() {
   look();
   if (first) me.home = wallsInView();
   settle();
+  // One reset leaves the paint of the last attempt, which would look like a crew at work. A second one
+  // in a row clears it. The first was joint, so everyone knows about it now and calls this one too.
+  if (wasReset) return finish(reset());
   identify();
   if (me.family == PIANO || me.family == ARC || me.id >= IDS) return halt(NOT_MAZE);
   if (me.x < 8 || me.y < 8 || me.x > 1015 || me.y > 1015) return halt(MAP_FULL);
 #ifdef TEST_CONFLICT
   if (me.T == TEST_CONFLICT && me.id == 2) me.errors = 1;
 #endif
-  // Conflicting maps: the position may be wrong. Stand still, touch no map, and take part in resets.
+  // Conflicting maps: the position may be wrong. Touch no map, go where a reset can be noticed, and take part in it.
   auto lost = [] {
     me.phase = LOST; me.why = CONFLICT;
     if (joinsWindow()) return finish(takeWindow());
-    return finish(crewLeft() ? done() : wait());
+    return finish(crewLeft() ? done() : stepClear());
   };
   if (me.phase == LOST || (me.phase == EXPLORE && me.errors)) return lost();
-  bool window = joinsWindow(), late = me.phase == EXPLORE && isMaze() && !me.plan.hash && crewLeft();
+  bool window = joinsWindow(), late = false;
   if (me.phase == LATE && !me.trail) crewLeft();
-  if (late) { me.phase = LATE; me.why = NONE; }
+  // Paint of a crew is as good a sign as the crew itself: from now on crates may have moved, so what this
+  // ant sees must not go into a map that others plan with. An ant that has the word to leave leaves below.
+  if (me.phase == EXPLORE && isMaze() && !me.plan.go) late = crewLeft() || (me.trail && (!me.why || me.why == MAP_FULL));
+  if (late) { me.phase = LATE; me.why = NONE; me.plan = Plan{}; me.present = 0; }
   if (window) return finish(me.T == 1 ? wait() : takeWindow());
 #ifdef TEST_LATE
   if (me.id == 5 && me.T < TEST_LATE) { compareFrames(); return finish(wait()); }
@@ -75,12 +81,13 @@ Action step() {
     bool fits = updateMap();
     if (me.errors) return lost();
     if (!fits) me.why = me.why ? me.why : MAP_FULL;
-    if (moved || (me.trail && me.T - me.last > PATIENCE + 200)) {
-      me.phase = LATE; me.why = NONE;
+    if (moved) {                                  // only on mazes: a crew has pushed a crate
+      me.phase = LATE; me.why = NONE; me.plan = Plan{}; me.present = 0;
       return finish(wait());
     }
     if (adopt != me.frame && openMap()) {         // move everything to the other frame at once
       baseX += shiftX; baseY += shiftY; me.frame = adopt;
+      if (me.present) me.present = 1 << me.id;    // who was present in the old frame says nothing here
       if (me.box.w) me.hash = hashGrid(me.box, baseX, baseY);
       return finish(wait());
     }

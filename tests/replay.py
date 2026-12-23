@@ -57,7 +57,7 @@ def decode(run, board=None):
 
 def check(run, board=None):
     """Returns the numbers worth reporting. board: a kit task file's contents, for map checks."""
-    r = {"positions_wrong": 0, "positions_checked": 0, "map_tiles_wrong": 0, "marks_wrong": 0, "peak_bytes": 0, "peak_map_bits": 0, "paint_turns": 0,
+    r = {"positions_wrong": 0, "positions_checked": 0, "map_tiles_wrong": 0, "marks_wrong": 0, "planned_marks_wrong": 0, "peak_bytes": 0, "peak_map_bits": 0, "paint_turns": 0,
          "phases": {}, "why": {}, "whole": None, "planned": None, "crates": {}, "first_wrong": None, "resets": 0}
     wrong = {}
     r["paint_turns"] = sum(len(f["paint"]) for f in run["frames"][1:])
@@ -75,6 +75,7 @@ def check(run, board=None):
         if single and [s["x"], s["y"]] != at: r["positions_wrong"] += 1; r["first_wrong"] = r["first_wrong"] or [t, i]
         if board and "map" in board:
             for k in ("tiles", "marks"): wrong[k, i] = max(wrong.get((k, i), 0), s[k + "_wrong"])
+            if s["planned"]: r["planned_marks_wrong"] = max(r["planned_marks_wrong"], s["marks_wrong"])
             if s["tiles_wrong"]: r["first_wrong"] = r["first_wrong"] or [t, i]
     r["map_tiles_wrong"] = sum(v for (k, _), v in wrong.items() if k == "tiles")
     r["marks_wrong"] = sum(v for (k, _), v in wrong.items() if k == "marks")
