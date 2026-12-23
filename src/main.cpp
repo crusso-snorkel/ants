@@ -81,7 +81,7 @@ Action step() {
   if (me.x < 8 || me.y < 8 || me.x > 1015 || me.y > 1015) return halt(MAP_FULL);
   if (me.id >= IDS) return me.family == UNKNOWN ? roam() : halt(NOT_MAZE);  // goes and finds out
   if (me.phase == SOKO && isMaze()) me.phase = EXPLORE;  // a fifth ant: a maze after all. The map is still good
-  if (me.phase == SOKO && soko.role) return finish(warehouse());
+  if (me.phase == SOKO && soko.job) return finish(warehouse());
 #ifdef TEST_CONFLICT
   if (me.T == TEST_CONFLICT && me.id == 2) me.errors = 1;
 #endif

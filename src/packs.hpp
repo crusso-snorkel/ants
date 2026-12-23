@@ -38,10 +38,9 @@ inline bool markWays(int k, Tiles &to) {
   if (!planStep(box_, p, k, endX_[k], endY_[k])) return false;
   const Shape &s = shapes[c];
   int x = nowX[c], y = nowY[c];
-  auto group = [&](int stand) { return s.slot[stand / 4][stand % 4]; };
   auto sweep = [&](const Shape &q, int a, int b) { for (int i : upTo{q.n}) room(to, a + q.x[i], b + q.y[i], 1); };
   if (k) sweep(shapes[p.crate[k - 1]], nowX[p.crate[k - 1]], nowY[p.crate[k - 1]]);
-  const int(*z)[2] = group(route.stand[0]);
+  const int(*z)[2] = s.group(route.stand[0]);
   for (int i : upTo{8}) {                    // to each of the four places, also around the other three
     int gx = x + z[i & 3][0], gy = y + z[i & 3][1];
     reach(endX_[k], endY_[k], [&](int a, int e) {
@@ -53,11 +52,11 @@ inline bool markWays(int k, Tiles &to) {
   sweep(s, x, y);
   for (int l : upTo{route.legs}) {
     int d = pushDir(route.stand[l] / 4);
-    if (l && route.stand[l] != route.stand[l - 1] && rehearse(s, x, y, group(route.stand[l - 1]), group(route.stand[l])))
+    if (l && route.stand[l] != route.stand[l - 1] && rehearse(s, x, y, s.group(route.stand[l - 1]), s.group(route.stand[l])))
       for (int i : upTo{4}) for (int t = 0; t <= dance.length; t++) to[dance.at[i][t] / S][dance.at[i][t] % S] = true;
     for (int j : upTo{route.len[l]}) { x += DX[d]; y += DY[d]; sweep(s, x, y); }
   }
-  const int *e = group(route.stand[route.legs - 1])[1];
+  const int *e = s.group(route.stand[route.legs - 1])[1];
   endX_[k + 1] = x + e[0]; endY_[k + 1] = y + e[1];
   return true;
 }
@@ -128,7 +127,7 @@ inline bool layPack(int j, int from, int to) {
     good = c < crates && planStep(r, q, k - from, x, y) && route.legs;
     if (!good) break;
     if (route.legs > legs) legs = route.legs;
-    const int *e = shapes[c].slot[route.stand[route.legs - 1] / 4][route.stand[route.legs - 1] % 4][1];
+    const int *e = shapes[c].group(route.stand[route.legs - 1])[1];
     x = route.endX + e[0]; y = route.endY + e[1];
   }
   good = good || BECAUSE(18);

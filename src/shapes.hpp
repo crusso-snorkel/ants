@@ -9,6 +9,7 @@ struct Shape {
   int n, w, h, x[MOST_TILES], y[MOST_TILES];      // tiles, from the corner of the bounding box
   bool on[REACH][REACH];
   int stands[4], slot[4][STANDS][4][2];           // side, group, place: from the corner
+  auto &group(int stand) const { return slot[stand / 4][stand % 4]; }  // stand = 4 * side + group
   bool has(int u, int v) const { return u >= 0 && v >= 0 && u < w && v < h && on[v][u]; }
 };
 // Large tables of which a board needs only those of its own family, in the same memory. The ones for mazes also serve
@@ -28,6 +29,13 @@ static union {
   SokoTables sokoTables;
 };
 static int crates, homeX[MAX_CRATES], homeY[MAX_CRATES];  // corners at the start
+
+// The tiles of crate c with its corner at (x, y): sets them on a map; is one of them set?
+inline void stamp(bool (&map)[S][S], int c, int x, int y, bool on) { for (int i : upTo{shapes[c].n}) map[y + shapes[c].y[i]][x + shapes[c].x[i]] = on; }
+inline bool hits(const bool (&map)[S][S], int c, int x, int y) {
+  for (int i : upTo{shapes[c].n}) if (map[y + shapes[c].y[i]][x + shapes[c].x[i]]) return true;
+  return false;
+}
 
 inline int pushDir(int side) { return (side + 2) & 3; }
 

@@ -109,10 +109,8 @@ template <class IO> constexpr void mapFields(IO &io, State &s) {
     io(s.size, 9);
   }
 }
-template <class IO> constexpr void sokoFields(IO &io, State &s) { ownFields(io, s); mapFields(io, s); }  // no plan, no crew
 template <class IO> constexpr void fields(IO &io, State &s) {
   header(io, s);
-  if (s.phase == SOKO) { sokoFields(io, s); return; }
   if (s.family >= PIANO) {                         // a stand-in until these families have a state of their own
     io(s.act, 2);
     if (s.act) io(s.dir, 2);
@@ -122,9 +120,12 @@ template <class IO> constexpr void fields(IO &io, State &s) {
     return;
   }
   ownFields(io, s);
-  io(s.moves, 3); io(s.born, 7);
-  io(s.abort, 1);
+  if (s.phase != SOKO) {
+    io(s.moves, 3); io(s.born, 7);
+    io(s.abort, 1);
+  }
   mapFields(io, s);
+  if (s.phase == SOKO) return;                     // no crew of a maze and no plan for one; see soko.hpp
   if (s.why == MAP_FULL) io(s.tried, 20);
   int some = s.present != 0;
   io(some, 1);

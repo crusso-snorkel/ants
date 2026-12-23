@@ -1,5 +1,6 @@
 // Plays whole games natively, so that all of the solver's code runs under sanitizers.
-// stdin: number of games; per game "name W H N TURNS", H rows of tiles (a + code of src/codec.hpp), N starts.
+// stdin: number of games; per game "name W H N TURNS", H rows of tiles, N starts. Tiles: a + code of src/codec.hpp,
+// but for crate number i A + 2i, one more if it is on a goal, because crates may touch.
 // Prints per game: name, solved?, turns, most bytes of memory, painted turns, done() calls, resets, reset() calls, phases seen, milliseconds per call.
 #include "fake_engine.hpp"
 #define player_id kit_player_id                    // the kit reads it once per program; here all ants share one
@@ -22,14 +23,14 @@ int main() {
     for (auto &r : rows) { if (scanf("%4095s", line) != 1) return 1; r = line; }
     std::vector<std::pair<int, int>> starts(n), at;
     for (auto &p : starts) if (scanf("%d %d", &p.first, &p.second) != 2) return 1;
-    auto tile = [&](int x, int y) { return x < 0 || y < 0 || x >= w || y >= h ? (int)WALL : rows[y][x] - 'a'; };
+    auto tile = [&](int x, int y) { return x < 0 || y < 0 || x >= w || y >= h ? (int)WALL : rows[y][x] < 'a' ? FLOOR | CRATE | ((rows[y][x] - 'A') & 1 ? GOAL : 0) : rows[y][x] - 'a'; };
     std::vector<std::vector<int>> owner(h, std::vector<int>(w, -1)), colour(h, std::vector<int>(w, -1));
     std::vector<Crate> begin, crate;
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (tile(x, y) & CRATE && owner[y][x] < 0) {
       Crate c; c.tiles.push_back({x, y}); owner[y][x] = (int)begin.size();
       for (size_t i = 0; i < c.tiles.size(); i++) for (int k = 0; k < 4; k++) {
         int a = c.tiles[i].first + DX[k], b = c.tiles[i].second + DY[k];
-        if (tile(a, b) & CRATE && owner[b][a] < 0) { owner[b][a] = (int)begin.size(); c.tiles.push_back({a, b}); }
+        if (tile(a, b) & CRATE && (rows[b][a] - 'A') / 2 == (rows[y][x] - 'A') / 2 && owner[b][a] < 0) { owner[b][a] = (int)begin.size(); c.tiles.push_back({a, b}); }
       }
       begin.push_back(c);
     }
@@ -55,7 +56,7 @@ int main() {
           f.object = c >= 100 ? 4 : c >= 2 ? 2 : c;
           if (c >= 100) f.ant = c - 100;
         }
-        current = i; me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0;
+        current = i; grownPages = 0; soko = Soko{}; for (auto &k : nearSoko) k = Soko{}; me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0;
         for (auto &r : grid) for (auto &g : r) g = 0;
         auto t0 = std::chrono::steady_clock::now();
         act[i] = step();

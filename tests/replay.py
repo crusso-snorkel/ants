@@ -35,6 +35,14 @@ def tiles(board):
     for x, y in goals: g[y][x] |= 8
     return g
 
+def crate_rows(board):
+    """The board in the letters of tests/unit/game.cpp, where touching crates stay apart."""
+    rows = [[chr(97 + v) for v in r] for r in tiles(board)]
+    crates = [b["tiles"] for b in board.get("blocks", [])] + [[(l["start"][0] + x, l["start"][1] + y) for y, r in enumerate(l["shape"]) for x, c in enumerate(r) if c == "#"] for l in board.get("mazeLoads", [])]
+    for i, tiles_ in enumerate(crates):
+        for x, y in tiles_: rows[y][x] = chr(65 + 2 * i + (ord(rows[y][x]) - 97 >> 3))
+    return ["".join(r) for r in rows]
+
 def decode(run, board=None):
     """Yields (turn, whether the frame before is one turn older, ant, memory, beliefs, position before) for each changed memory."""
     frames = run["frames"]; starts = frames[0]["players"]

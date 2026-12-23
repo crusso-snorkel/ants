@@ -43,7 +43,6 @@ inline void look() {
         fields(r, n.s);
         nx[nears - 1] = Extra{};
         if (n.s.phase == DEPOT) extra(r, nx[nears - 1]);
-        nearSoko[nears - 1] = Soko{};
         if (n.s.phase == SOKO) sokoExtra(r, n.s, nearSoko[nears - 1]);
         n.u = u - 2; n.v = v - 2; n.key = r.key; n.left = r.left; n.value = r.value;
       }

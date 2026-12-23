@@ -111,7 +111,7 @@ inline bool rehearse(const Shape &s, int cx, int cy, const int (*from)[2], const
 }
 
 // ---- The route ----
-struct Route { int turns, approach, fill, legs, stand[MOST_LEGS], len[MOST_LEGS]; int endX, endY; };  // stand = 4 * side + group
+struct Route { int turns, approach, fill, legs, stand[MAX_LEGS], len[MAX_LEGS]; int endX, endY; };  // stand = 4 * side + group
 
 // In what order can ants that come from (hx, hy) take four places beside a crate? In a gap one tile wide
 // the deepest must be first. fill: the places, deepest first, two bits each; bit 8: any order will do.
@@ -153,11 +153,9 @@ inline int fillOrder(const Shape &s, int cx, int cy, const int (*slot)[2], int h
 }
 
 // Moves the crate from (cx, cy) to one of the goals (corners), for a crew that comes from (hx, hy).
-// Each leg is a group of places and a number of pushes. More legs than a maze ant can hold: Sokoban, where the four may walk
-// any way round between two legs.
-inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int count, int hx, int hy, Route &out, int most = MAX_LEGS) {
+// Each leg is a group of places and a number of pushes.
+inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int count, int hx, int hy, Route &out) {
   Search &m = scratch.plan;
-  const bool roam = most > MAX_LEGS;
   constexpr int NEVER = 65535, MOST_BANS = 24;
   static unsigned char fits[S][S];                // 0: not checked, 1: yes, 2: no
   wipe(fits);
@@ -243,30 +241,30 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
         if (!no) other[others++] = t;
       }
       if (!others) continue;
-      static unsigned short close[FIELD * FIELD];
-      unsigned short *queue = order, *far = roam ? (unsigned short *)avoid : close;  // avoid and open_: no standing places on such a board
-      const int row = roam ? S : FIELD;
-      __builtin_memset(far, 255, 2 * row * row);
-      int ox = roam ? 0 : x - PAD, oy = roam ? 0 : y - PAD, head = 0, tail = 0, w = roam ? S : s.w + 2 * PAD, h = roam ? S : s.h + 2 * PAD;
-      auto number = [&](const int *q) { return (y + q[1] - oy) * row + x + q[0] - ox; };
-      queue[tail++] = number(s.slot[side][stand % groups][1]); far[queue[0]] = 0;
+      static unsigned short queue[FIELD * FIELD];
+      static unsigned char far[FIELD * FIELD];
+      __builtin_memset(far, 255, sizeof far);
+      int ox = x - PAD, oy = y - PAD, head = 0, tail = 0, w = s.w + 2 * PAD, h = s.h + 2 * PAD;
+      const int *mine = s.slot[side][stand % groups][1];
+      queue[tail++] = (mine[1] + PAD) * FIELD + mine[0] + PAD; far[queue[0]] = 0;
       while (head < tail) {
-        int q = queue[head++], u = q % row, v = q / row;
-        if (!roam && far[q] >= STEPS) break;      // too far to rehearse
+        int q = queue[head++], u = q % FIELD, v = q / FIELD;
+        if (far[q] >= STEPS) break;               // too far to rehearse; and 255 means not reached
         for (int k : upTo{4}) {
           int a = u + DX[k], e = v + DY[k];
-          if (a < 0 || e < 0 || a >= w || e >= h || far[e * row + a] != NEVER || !inside(ox + a, oy + e)) continue;
-          if (solid[oy + e][ox + a] || s.has(ox + a - x, oy + e - y)) continue;
-          far[e * row + a] = far[q] + 1; queue[tail++] = e * row + a;
+          if (a < 0 || e < 0 || a >= w || e >= h || far[e * FIELD + a] != 255 || !inside(ox + a, oy + e)) continue;
+          if (solid[oy + e][ox + a] || s.has(a - PAD, e - PAD)) continue;
+          far[e * FIELD + a] = far[q] + 1; queue[tail++] = e * FIELD + a;
         }
       }
       for (int i : upTo{others}) {
-        int walk = 0;
+        int most = 0;
         for (int j : upTo{4}) {
-          int f = far[number(s.slot[other[i] / groups][other[i] % groups][j])];
-          if (f > walk) walk = f;
+          const int *q = s.slot[other[i] / groups][other[i] % groups][j];
+          int f = far[(q[1] + PAD) * FIELD + q[0] + PAD];
+          if (f > most) most = f;
         }
-        if (walk < NEVER) relax(at - stand + other[i], c + walk + 5, at);
+        if (most < 255) relax(at - stand + other[i], c + most + 5, at);
       }
     }
     if (goal < 0) return false;
@@ -281,20 +279,20 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
       int stand = chain[i] % per, before = i + 1 < steps ? chain[i + 1] % per : -1;
       bool turned = stand != before;
       if (turned || out.len[out.legs - 1] == 63) {
-        if (out.legs == most) return false;
+        if (out.legs == MAX_LEGS) return false;
         out.stand[out.legs] = 4 * (stand / groups) + stand % groups; out.len[out.legs++] = 0;
       }
       if (before >= 0 && !turned) out.len[out.legs - 1]++;
       if (before >= 0 && turned) {
         int x = place[chain[i] / per] % S, y = place[chain[i] / per] / S;
         // The rehearsal overwrites the search tables, which are no longer needed.
-        if (!rehearse(s, x, y, s.slot[before / groups][before % groups], s.slot[stand / groups][stand % groups], roam)) {
+        if (!rehearse(s, x, y, s.slot[before / groups][before % groups], s.slot[stand / groups][stand % groups])) {
           bans[banned].state = chain[i + 1]; bans[banned++].stand = stand;
           good = false; break;
         }
       }
     }
-    if (good) { out.approach = first[out.stand[0] / 4 * groups + out.stand[0] % 4]; fillOrder(s, cx, cy, s.slot[out.stand[0] / 4][out.stand[0] % 4], hx, hy, out.fill); return true; }
+    if (good) { out.approach = first[out.stand[0] / 4 * groups + out.stand[0] % 4]; fillOrder(s, cx, cy, s.group(out.stand[0]), hx, hy, out.fill); return true; }
   }
   return false;
 }

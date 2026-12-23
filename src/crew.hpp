@@ -18,7 +18,7 @@ inline Action pushCycle(int side) {
 
 inline void layCrateNow() {
   wipe(crateNow);
-  for (int i : upTo{crates}) for (int j : upTo{shapes[i].n}) crateNow[nowY[i] + shapes[i].y[j]][nowX[i] + shapes[i].x[j]] = true;
+  for (int i : upTo{crates}) stamp(crateNow, i, nowX[i], nowY[i], true);
 }
 // Where every crate stands now, and what the pushers have to walk around.
 inline void layCrates() {
@@ -38,7 +38,7 @@ inline bool beginCrate() {
   int hx = me.box.atX(p.home), hy = me.box.atY(p.home), from[4][2];
   if (me.turn) {                                  // from the last places at the crate before this one
     int c = p.crate[me.turn - 1], stand = me.stand[me.legs - 1], x = me.box.atX(p.goal[me.turn - 1]), y = me.box.atY(p.goal[me.turn - 1]);
-    for (int i : upTo{4}) { from[i][0] = x + shapes[c].slot[stand / 4][stand % 4][i][0]; from[i][1] = y + shapes[c].slot[stand / 4][stand % 4][i][1]; }
+    for (int i : upTo{4}) { from[i][0] = x + shapes[c].group(stand)[i][0]; from[i][1] = y + shapes[c].group(stand)[i][1]; }
     hx = from[1][0]; hy = from[1][1];
   }
   if (!planStep(me.box, p, me.turn, hx, hy) || !route.legs) return false;
@@ -77,15 +77,15 @@ inline bool asExpected() {
   return true;
 }
 // The leg at hand: the way to its places, then the pushes. first: each still finds its own way there, and any place will do.
-// Otherwise they come from the places before, together. Both families do it like this.
-inline Action carry(const Shape &s, int stand, int before, bool first) {
+// Otherwise they come together, from where the last leg has left them: from, counted from the crate. Both families do it like this.
+inline Action carry(const Shape &s, int stand, const int (*from)[2], bool first) {
   const Plan &p = me.plan;
   // Before the first push there may be a crowd: the last pusher has to get past everybody who parks.
   if (me.errors || me.T > me.last + (first ? 4 * STUCK : STUCK)) return giveUp();
-  auto group = [&](int q) { return s.slot[q / 4][q % 4]; };
   if (me.begun) {
     // All four know the turn in which the last push worked, so they all start the same rehearsed walk.
-    if (!rehearse(s, me.cx, me.cy, group(before), group(stand), me.phase == SOKO)) return giveUp();
+    if (!rehearse(s, me.cx, me.cy, from, s.group(stand), me.phase == SOKO)) return giveUp();
+    if (me.phase == SOKO) me.last = me.begun + dance.length;  // patience begins after the walk
     const unsigned short *path = dance.at[me.slot];
     int step = me.T - me.begun, here = me.y * S + me.x;
     if (step > dance.most) step = dance.most;
@@ -98,7 +98,7 @@ inline Action carry(const Shape &s, int stand, int before, bool first) {
     }
     me.slot = dance.to[me.slot]; me.begun = 0;
   }
-  const int(*slot)[2] = group(stand);
+  const int(*slot)[2] = s.group(stand);
   auto on = [&](int i) { return me.x == me.cx + slot[i][0] && me.y == me.cy + slot[i][1]; };
   auto takenBy = [&](int i) { return antAt(me.cx + slot[i][0], me.cy + slot[i][1]) && !on(i); };
   if (!first) return on(me.slot) ? pushCycle(stand / 4) : giveUp();
@@ -170,7 +170,9 @@ inline Action crew() {
     for (int v : upTo{5}) for (int u : upTo{5}) if (view[v][u] == Object::BlockA && ground[v][u] != Tile::Target) return giveUp();
     return done();
   }
-  return carry(shapes[p.crate[me.turn]], me.stand[me.leg], me.leg ? me.stand[me.leg - 1] : 0, !me.leg && !me.pushed);
+  const Shape &s = shapes[p.crate[me.turn]];
+  const int before = me.leg ? me.stand[me.leg - 1] : 0;
+  return carry(s, me.stand[me.leg], s.group(before), !me.leg && !me.pushed);
 }
 
 // The others leave the route and then agree to everything: done() alone does nothing. They are

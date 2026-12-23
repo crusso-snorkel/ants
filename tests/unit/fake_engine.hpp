@@ -5,6 +5,16 @@
 #include <map>
 #include <string>
 struct FakeTile { int role = 0, object = 0, paint = -1, ant = -1; };
+// Memory that the program adds while it runs: thrown away after each call, as the engine does. Tests set grownMost to refuse some.
+static int grownPages = 0, grownMost = 192;
+static long growMemory(int pages) {
+  static char *all = (char *)aligned_alloc(65536, 192 << 16);
+  if (grownPages + pages > grownMost) return -1;
+  long at = ((long)all >> 16) + grownPages;
+  grownPages += pages;
+  return at;
+}
+#define __builtin_wasm_memory_grow(memory, pages) growMemory(pages)
 static FakeTile tiles[25];
 static std::map<std::string, int> memories[64];
 static int current = 0;

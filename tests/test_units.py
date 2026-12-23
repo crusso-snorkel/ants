@@ -13,9 +13,9 @@ from check_solver import DEVELOPMENT, SPLITS, board, make_maze
 MAZES = SPLITS["maze"]["development"]
 SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
 
-def lines(name, b, *more):
-    g = replay.tiles(b); starts = b["fixedStarts"]
-    return [" ".join(map(str, (name, len(g[0]), len(g), len(starts), *more))), *("".join(chr(97 + v) for v in r) for r in g), *(f"{x} {y}" for x, y in starts)]
+def lines(name, b, *more):                          # with a number of turns: for game.cpp
+    g = replay.crate_rows(b) if more else ["".join(chr(97 + v) for v in r) for r in replay.tiles(b)]; starts = b["fixedStarts"]
+    return [" ".join(map(str, (name, len(g[0]), len(g), len(starts), *more))), *g, *(f"{x} {y}" for x, y in starts)]
 
 def start(task):
     """A Sokoban board with four starts of our own, drawn from its largest piece of floor."""
@@ -48,8 +48,8 @@ def games():
         b = make_maze(rng, 4); free = [[x, y] for y, r in enumerate(b["map"]) for x, c in enumerate(r) if c == " "
                                        and all(not (0 <= x - l["start"][0] < 4 and 0 <= y - l["start"][1] < 4) for l in b["mazeLoads"])]
         b["fixedStarts"] = rng.sample(free, team); yield f"team{team}", b, 4000, None if team in (30, 34) else False
-    for t in (21, 22): yield f"sokoban{t}", start(t), 6000, False
-    for t in (23, 28): yield f"sokoban{t}", start(t), 2500, True  # more than one crate: they meet, and then keep still
+    for t in (21, 22, 23, 24): yield f"sokoban{t}", start(t), 6000, False
+    yield "sokoban26", start(26), 2500, True        # a goal that nobody has seen: they meet, and then keep still
     for seed in (1, 2, 3): yield f"noise{seed}", noise(seed, 6), 2500, True
 
 def run(job):

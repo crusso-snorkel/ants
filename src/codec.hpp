@@ -23,7 +23,7 @@ struct Counts {
 struct Search {
   unsigned short cost[PLAN_STATES], back[PLAN_STATES], heap[PLAN_STATES], where[PLAN_STATES];
 };
-static union { Counts counts; Search plan; unsigned char steps[49][1024]; } scratch;
+alignas(8) static union { Counts counts; Search plan; unsigned char steps[49][1024]; } scratch;
 
 struct Shares {
   unsigned of[MOST + 2];                          // 2^31 / (10 n + 1)

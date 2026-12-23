@@ -9,7 +9,7 @@ static std::mt19937 rng(1);
 static int pick(int n) { return (int)(rng() % (unsigned)n); }
 
 // Every turn starts with fresh C++ state in the engine.
-static void forget() { me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0; codeSize = 0; wasReset = false; __builtin_memset(grid, 0, sizeof grid); }
+static void forget() { grownPages = 0; soko = Soko{}; for (auto &k : nearSoko) k = Soko{}; me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0; codeSize = 0; wasReset = false; __builtin_memset(grid, 0, sizeof grid); }
 static Action turn(int ant) { forget(); current = ant; return step(); }
 static void clearView() { for (auto &t : tiles) t = FakeTile{}; tiles[12].object = 4; }
 static void put(int ant, int dx, int dy) { tiles[12 + 5 * dy + dx].object = 4; tiles[12 + 5 * dy + dx].ant = ant; }
@@ -281,14 +281,15 @@ static void sokoban() {
     s.phase = SOKO; s.family = pick(2); s.T = pick(1 << 15); s.frame = pick(IDS); s.act = pick(4); s.dir = s.act ? pick(4) : 0; s.rivals = s.act == WALK ? pick(1 << 24) : 0;
     s.foot = s.act == PUSH ? pick(16) : 0; s.sync = pick(8); s.epoch = pick(16); s.sx = pick(1024); s.sy = pick(1024); s.errors = pick(4); s.roster = pick(1 << 30); s.last = pick(1 << 15); s.trail = pick(2);
     if (pick(4)) { s.box = {pick(1024), pick(1024), 1 + pick(255), pick(256)}; s.hash = pick(1 << 20); s.whole = pick(2); s.size = pick(3) ? pick(MAP_BYTES + 1) : MAP_BYTES; }
-    Soko k{pick(4), 0}, l{};
-    if (k.role == MEET) k.since = pick(1 << 15);
-    if (k.role == PUSHING) {
-      s.cx = pick(1024); s.cy = pick(1024); s.slot = pick(4); s.begun = pick(1 << 15); s.fill = pick(512); s.acks = pick(16); s.pushed = pick(64);
-      if (s.box.w && s.size > MAP_BYTES - 10) s.size = MAP_BYTES - 10;
-      const int fit = (CAPACITY - SOKO_BITS - 8 * s.size) / LEG_BITS;   // as planLegs() counts it
-      s.legs = fit < MOST_LEGS ? fit : MOST_LEGS; s.leg = pick(s.legs);
-      for (int i = 0; i < s.legs; i++) { k.stand[i] = pick(16); k.len[i] = pick(64); }
+    Soko k{pick(3)}, l{};
+    if (k.job == MEET) k.since = pick(1 << 15);
+    if (k.job == PUSHING) {
+      k.crates = 1 + pick(MAX_CRATES);
+      s.slot = pick(4); s.begun = pick(1 << 15); s.fill = pick(512); s.acks = pick(16); s.pushed = pick(64);
+      s.legs = (CAPACITY - SOKO_BITS - 8 * s.size) / legBits(k.crates);    // as planLegs() counts it
+      if (s.legs) s.leg = pick(s.legs);
+      CHECK(s.legs <= MOST_LEGS);
+      for (int i = 0; i < s.legs; i++) { k.stand[i] = pick(k.crates) << 4 | pick(16); k.len[i] = pick(64); }
     }
     memories[1].clear(); Writer w; fields(w, s); sokoExtra(w, s, k);
     for (int i = 0; i < s.size; i++) { raw[i] = pick(256); int b = raw[i]; w(b, 8); }
@@ -349,5 +350,58 @@ static void sokoban() {
   printf("sokoban: phase 7 read back 2000 times, tables shared, entered only by teams that may be four\n");
 }
 
+// Follows the legs on the grid, by the rules: a free way for the crate, four free places in one area. Returns whether all crates end at home.
+static bool follow(int hx, int hy) {
+  int x[MAX_CRATES], y[MAX_CRATES];
+  copy(x, homeX); copy(y, homeY);
+  auto full = [&](int a, int b) { if (!floorAt(a, b)) return true; for (int c = 0; c < crates; c++) if (shapes[c].has(a - x[c], b - y[c])) return true; return false; };
+  for (int l = 0; l < me.legs; l++) {
+    const int c = soko.stand[l] >> 4, stand = soko.stand[l] & 15, d = pushDir(stand / 4);
+    const Shape &s = shapes[c];
+    reach(hx, hy, [&](int a, int b) { return !full(a, b); });
+    for (auto &q : s.group(stand)) CHECK(seen[y[c] + q[1]][x[c] + q[0]]);
+    for (int n = 0; n < soko.len[l]; n++) {
+      for (auto &q : s.group(stand)) CHECK(!full(x[c] + q[0], y[c] + q[1]));
+      for (int i = 0; i < s.n; i++) { int a = x[c] + s.x[i] + DX[d], b = y[c] + s.y[i] + DY[d]; CHECK(s.has(a - x[c], b - y[c]) || !full(a, b)); }
+      x[c] += DX[d]; y[c] += DY[d];
+    }
+    hx = x[c] + s.group(stand)[0][0]; hy = y[c] + s.group(stand)[0][1];
+  }
+  for (int c = 0; c < crates; c++) for (int i = 0; i < shapes[c].n; i++) if (!(grid[y[c] + shapes[c].y[i]][x[c] + shapes[c].x[i]] & GOAL)) return false;
+  return true;
+}
+static void severalCrates() {
+  // Touching squares, with tiles that nobody can see: one hidden column splits the patch in two.
+  room(40, 40, {"####################", "#                  #", "#  $??$            #", "#  $??$$$$$        #", "#  $??$$$$$        #", "#  $?$$$$$$        #", "#      $$$$        #",
+                "#                  #", "#                  #", "#   ........       #", "#   ........       #", "#   ........       #", "#   ........       #", "#                  #", "####################"});
+  CHECK(tellApart() && crates == 2 && kind[0] == 0 && kind[1] == 0);
+  CHECK(homeX[0] + homeX[1] == 43 + 47 && homeY[0] + homeY[1] == 42 + 43 && shapes[0].n == 16 && shapes[1].n == 16);
+  CHECK(startCrate(44, 42) && floorAt(44, 42));                    // what was hidden is floor under a crate
+  wipe(goalTaken); CHECK(cutGoals(0) && goalY[0] == 49 && goalY[1] == 49 && goalX[0] + goalX[1] == 44 + 48);
+  int pushes[2];
+  for (int grown : {0, 1}) {                                       // the same plan in either memory
+    copy(startX, homeX); copy(startY, homeY); me.legs = 0; soko = Soko{}; grownPages = 0;
+    CHECK(solve(41, 41, MOST_LEGS, grown) == 1 && follow(41, 41));
+    CHECK((heapSize == (int)sizeof scratch) == !grown && grownPages == 32 * grown);
+    pushes[grown] = 0; for (int l = 0; l < me.legs; l++) pushes[grown] += soko.len[l];
+    CHECK(!__builtin_memcmp(nowX, homeX, crates * sizeof *nowX));  // and the crates are back where they stand
+  }
+  CHECK(pushes[0] == pushes[1]);
+  grownMost = 0; CHECK(solve(41, 41, MOST_LEGS, true) == -1); grownMost = 192;      // the engine gives nothing
+  me.legs = 0; CHECK(solve(41, 41, 3, false) == 1 && me.legs == 3); // no room for more
+  // Two shapes, goals that touch: the first tile cannot be the corner of the square, so it is the other one's.
+  room(40, 40, {"##################", "#                #", "# $$$$    $$$$   #", "# $$$$    $$$$   #", "# $$$$    $      #", "# $$$$    $      #", "#         $      #", "#                #",
+                "#   ........     #", "#   ........     #", "#   .   ....     #", "#   .   ....     #", "#   .            #", "#                #", "#                #", "##################"});
+  CHECK(tellApart() && crates == 2 && kind[1] == 1);
+  wipe(goalTaken); CHECK(cutGoals(0) && goalX[1] == 44 && goalX[0] == 48);
+  copy(startX, homeX); copy(startY, homeY); me.legs = 0; soko = Soko{};
+  grid[41][41] |= GOAL; wipe(goalTaken); CHECK(!cutGoals(0)); grid[41][41] = FLOOR;  // a goal tile too many: no plan
+  // A crate in a corner cannot get out.
+  room(40, 40, {"############", "#$$$$      #", "#$$$$      #", "#$$$$      #", "#$$$$      #", "#          #", "#     .... #", "#     .... #", "#     .... #", "#     .... #", "############"});
+  CHECK(tellApart()); wipe(goalTaken); CHECK(cutGoals(0));
+  copy(startX, homeX); copy(startY, homeY); me.legs = 0; CHECK(solve(48, 43, MOST_LEGS, false) == 0);
+  printf("sokoban: touching crates and goals told apart; two crates pushed home by the rules, in either memory\n");
+}
+
 int main() { codec(); storage(); neighbours(); headers(); resets(); late();
-  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); puts("ok"); }
+  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); puts("ok"); }

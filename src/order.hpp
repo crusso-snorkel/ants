@@ -11,8 +11,7 @@ static Route route;                               // the last route found
 // Walls, unknown tiles and all crates but one.
 inline void layObstacles(int except) {
   each([](int x, int y) { solid[y][x] = !floorAt(x, y); });
-  for (int c : upTo{crates}) if (c != except)
-    for (int i : upTo{shapes[c].n}) solid[nowY[c] + shapes[c].y[i]][nowX[c] + shapes[c].x[i]] = true;
+  for (int c : upTo{crates}) if (c != except) stamp(solid, c, nowX[c], nowY[c], true);
 }
 inline void layParked(const Rect &b, const Plan &p) {
   for (int i : upTo{p.parks}) solid[b.y + p.park[i] / b.w][b.x + p.park[i] % b.w] = true;
@@ -36,9 +35,6 @@ inline bool findGoals(const Rect &b) {
     if (!goalCount[c]) return false;
   }
   return needed == tiles;
-}
-inline void takeGoal(int c, int x, int y, bool on) {
-  for (int i : upTo{shapes[c].n}) goalTaken[y + shapes[c].y[i]][x + shapes[c].x[i]] = on;
 }
 
 // Depth-first search over the order, nearest crate first. All other crates are obstacles.
@@ -80,20 +76,18 @@ struct Order {
       tried |= 1 << c;
       int open[MOST_GOALS][2], count = 0;
       for (int g : upTo{goalCount[c]}) {
-        bool clear = true;
-        for (int i : upTo{shapes[c].n}) clear = clear && !goalTaken[goals[c][g][1] + shapes[c].y[i]][goals[c][g][0] + shapes[c].x[i]];
-        if (clear) { open[count][0] = goals[c][g][0]; open[count++][1] = goals[c][g][1]; }
+        if (!hits(goalTaken, c, goals[c][g][0], goals[c][g][1])) { open[count][0] = goals[c][g][0]; open[count++][1] = goals[c][g][1]; }
       }
       while (count) {
         if (++searches > MOST_SEARCHES) return false;
         layObstacles(c);
         if (!planRoute(shapes[c], nowX[c], nowY[c], open, count, hx, hy, route)) break;
         int ex = route.endX, ey = route.endY, ox = nowX[c], oy = nowY[c], last = route.stand[route.legs - 1];
-        const int *end = shapes[c].slot[last / 4][last % 4][1];
+        const int *end = shapes[c].group(last)[1];
         p.crate[p.crates] = c; p.goal[p.crates++] = (ey - b.y) * b.w + ex - b.x;
-        nowX[c] = ex; nowY[c] = ey; takeGoal(c, ex, ey, true);
+        nowX[c] = ex; nowY[c] = ey; stamp(goalTaken, c, ex, ey, true);
         if (go(ex + end[0], ey + end[1], left & ~(1 << c))) return true;
-        p.crates--; nowX[c] = ox; nowY[c] = oy; takeGoal(c, ex, ey, false);
+        p.crates--; nowX[c] = ox; nowY[c] = oy; stamp(goalTaken, c, ex, ey, false);
         for (int i = 0; i < count; i++) if (open[i][0] == ex && open[i][1] == ey) {
           open[i][0] = open[count - 1][0]; open[i][1] = open[count - 1][1]; count--;
         }
@@ -122,7 +116,7 @@ inline void assignSlots(const Shape &s, int cx, int cy, int stand, const int (*f
   for (int i : upTo{4}) {
     reach(from[i][0], from[i][1], [&](int x, int y) { return !solid[y][x] && !s.has(x - cx, y - cy); });
     for (int j : upTo{4}) {
-      const int *q = s.slot[stand / 4][stand % 4][j];
+      const int *q = s.group(stand)[j];
       walk[i][j] = seen[cy + q[1]][cx + q[0]] ? dist[cy + q[1]][cx + q[0]] : 999;
     }
   }
@@ -142,7 +136,7 @@ inline bool planAll(const Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
   for (int c : upTo{crates}) {
     nowX[c] = homeX[c]; nowY[c] = homeY[c];
     for (int g : upTo{goalCount[c]}) if (goals[c][g][0] == homeX[c] && goals[c][g][1] == homeY[c]) {
-      left &= ~(1 << c); takeGoal(c, homeX[c], homeY[c], true); break;
+      left &= ~(1 << c); stamp(goalTaken, c, homeX[c], homeY[c], true); break;
     }
   }
   if (!Order{b, p}.go(hx, hy, left)) return false;
@@ -157,15 +151,14 @@ inline bool planAll(const Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
       if (route.legs > *legs) *legs = route.legs;
       int x = nowX[p.crate[k]], y = nowY[p.crate[k]];
       auto sweep = [&] { for (int i : upTo{s.n}) avoidTile(x + s.x[i], y + s.y[i], margin); };
-      auto places = [&](int stand) { return s.slot[stand / 4][stand % 4]; };
       sweep();
       for (int l : upTo{route.legs}) {
         int d = pushDir(route.stand[l] / 4);
-        if (l && route.stand[l] != route.stand[l - 1] && rehearse(s, x, y, places(route.stand[l - 1]), places(route.stand[l])))
+        if (l && route.stand[l] != route.stand[l - 1] && rehearse(s, x, y, s.group(route.stand[l - 1]), s.group(route.stand[l])))
           for (int i : upTo{4}) for (int t = 0; t <= dance.length; t++) avoidTile(dance.at[i][t] % S, dance.at[i][t] / S, 0);
         for (int j : upTo{route.len[l]}) { x += DX[d]; y += DY[d]; sweep(); }
       }
-      const int *end = places(route.stand[route.legs - 1])[1];
+      const int *end = s.group(route.stand[route.legs - 1])[1];
       x0 = x + end[0]; y0 = y + end[1];
     }
     if (!p.crates || n <= 0) return true;
@@ -181,7 +174,7 @@ inline bool planAll(const Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
       good = planStep(b, p, k, x0, y0);
       if (!good) break;
       if (route.legs > *legs) *legs = route.legs;
-      const int *end = shapes[p.crate[k]].slot[route.stand[route.legs - 1] / 4][route.stand[route.legs - 1] % 4][1];
+      const int *end = shapes[p.crate[k]].group(route.stand[route.legs - 1])[1];
       x0 = route.endX + end[0]; y0 = route.endY + end[1];
     }
     if (good) return true;
