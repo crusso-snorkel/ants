@@ -269,5 +269,85 @@ static void crampedAndWalls() {
   printf("maps: %d of 12 places in a cramped room; a crate against a wall is whole\n", all);
 }
 
+// ---- Sokoban ----
+static void sokoban() {
+  // The tables of the two families share their memory, and the maze ones have kept their sizes.
+  CHECK((void *)solid == (void *)&sokoTables && sizeof sokoTables == TABLES && (char *)(goals + MAX_CRATES) == (char *)&sokoTables + TABLES);
+  CHECK(sizeof solid + sizeof crateNow + sizeof shapes + sizeof spare_ + sizeof tileCrate + sizeof avoid + sizeof open_ + sizeof goalTaken + sizeof goals == TABLES);
+  CHECK(MAP_BYTES == 227 && SOKO == 7 && sizeof(State) == 660);   // near[24] holds 24 of them
+  // Phase 7 comes back whole, with the largest map behind it, and never needs more room than an explorer.
+  for (int n = 0; n < 2000; n++) {
+    State s = fresh(pick(IDS), pick(1024), pick(1024));
+    s.phase = SOKO; s.family = pick(2); s.T = pick(1 << 15); s.frame = pick(IDS); s.act = pick(4); s.dir = s.act ? pick(4) : 0; s.rivals = s.act == WALK ? pick(1 << 24) : 0;
+    s.foot = s.act == PUSH ? pick(16) : 0; s.sync = pick(8); s.epoch = pick(16); s.sx = pick(1024); s.sy = pick(1024); s.errors = pick(4); s.roster = pick(1 << 30); s.last = pick(1 << 15); s.trail = pick(2);
+    if (pick(4)) { s.box = {pick(1024), pick(1024), 1 + pick(255), pick(256)}; s.hash = pick(1 << 20); s.whole = pick(2); s.size = pick(3) ? pick(MAP_BYTES + 1) : MAP_BYTES; }
+    Soko k{pick(4), 0}, l{};
+    if (k.role == MEET) k.since = pick(1 << 15);
+    if (k.role == PUSHING) {
+      s.cx = pick(1024); s.cy = pick(1024); s.slot = pick(4); s.begun = pick(1 << 15); s.fill = pick(512); s.acks = pick(16); s.pushed = pick(64);
+      if (s.box.w && s.size > MAP_BYTES - 10) s.size = MAP_BYTES - 10;
+      const int fit = (CAPACITY - SOKO_BITS - 8 * s.size) / LEG_BITS;   // as planLegs() counts it
+      s.legs = fit < MOST_LEGS ? fit : MOST_LEGS; s.leg = pick(s.legs);
+      for (int i = 0; i < s.legs; i++) { k.stand[i] = pick(16); k.len[i] = pick(64); }
+    }
+    memories[1].clear(); Writer w; fields(w, s); sokoExtra(w, s, k);
+    for (int i = 0; i < s.size; i++) { raw[i] = pick(256); int b = raw[i]; w(b, 8); }
+    CHECK(w.at <= CAPACITY);
+    for (int i = 0; i * 31 < w.at; i++) memories[1][std::string(1, KEYS[i])] = (int)outgoing[i];
+    State t{}; current = 1; Reader<ants::Memory> r{memory}; fields(r, t); sokoExtra(r, t, l);
+    CHECK(!__builtin_memcmp(&s, &t, sizeof s) && !__builtin_memcmp(&k, &l, sizeof k));
+    for (int i = 0; i < s.size; i++) { int b; r(b, 8); CHECK(b == raw[i]); }
+  }
+  // A closed room of 3 x 3 with a crate in the corner: nothing is left to explore after the first look.
+  auto closed = [](int roster) {
+    clearView();
+    for (int i = 0; i < 25; i++) if (i % 5 == 0 || i % 5 == 4 || i < 5 || i > 19) tiles[i].object = 1;
+    tiles[6].object = 2;
+    State s = fresh(2, MID, MID); s.roster = roster; s.last = 9; store(2, s);
+  };
+  closed(63); turn(2); CHECK(load(2).phase == EXPLORE && load(2).whole);   // six ants: a maze, with its map finished
+  for (int roster : {4, 7, 15}) {                                          // up to four: never finishMap(), never a verdict on the crates
+    closed(roster); CHECK(turn(2) == wait());
+    State s = load(2); CHECK(s.phase == SOKO && !s.why && !s.whole && s.box.w == 5 && s.size && s.act == STAY);
+    for (int i = 0; i < 300; i++) CHECK(turn(2) == wait());
+    State u = load(2); CHECK(u.phase == SOKO && u.T == s.T + 300 && u.hash == s.hash && u.size == s.size && u.box.x == s.box.x && u.x == s.x && u.y == s.y);
+    // A fifth ant comes by: a maze after all, and the map is still there.
+    State other = fresh(4, 700, 700); other.roster = 16; store(4, other); tiles[13] = FakeTile{}; put(4, 1, 0);
+    turn(2); s = load(2); CHECK(s.phase == EXPLORE && s.roster == (roster | 16) && s.box.w == 5);
+    // Pieces of another kind: a board of another family.
+    closed(roster); turn(2); CHECK(load(2).phase == SOKO); tiles[8].object = 3; turn(2); CHECK(load(2).phase == HALT && load(2).why == NOT_MAZE);
+  }
+  // The walk over the whole board between two legs, on random boards: the engine's rules hold for every step, and all four arrive.
+  int walks = 0, longest = 0;
+  for (int n = 0; n < 3000; n++) {
+    __builtin_memset(solid, 1, sizeof solid);
+    int w = 12 + pick(30), h = 12 + pick(30);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) solid[40 + y][40 + x] = pick(100) < n % 30;
+    Shape s{}; s.n = 16; s.w = s.h = 4;
+    for (int i = 0; i < 16; i++) { s.x[i] = i % 4; s.y[i] = i / 4; s.on[i / 4][i % 4] = true; }
+    findStands(s);
+    int cx = 41 + pick(w - 6), cy = 41 + pick(h - 6), a = pick(4), b = pick(4);
+    for (int side : {a, b}) for (int i = 0; i < 4; i++) solid[cy + s.slot[side][0][i][1]][cx + s.slot[side][0][i][0]] = false;
+    if (!rehearse(s, cx, cy, s.slot[a][0], s.slot[b][0], true)) continue;
+    walks++; if (dance.length > longest) longest = dance.length;
+    int taken = 0;
+    for (int i = 0; i < 4; i++) {
+      const int *to = s.slot[b][0][dance.to[i]]; taken |= 1 << dance.to[i];
+      CHECK(dance.at[i][0] == (cy + s.slot[a][0][i][1]) * S + cx + s.slot[a][0][i][0]);
+      for (int t = dance.arrive[i]; t <= STROLL; t++) CHECK(dance.at[i][t] == (cy + to[1]) * S + cx + to[0]);
+      for (int t = 1; t <= STROLL; t++) {
+        int p = dance.at[i][t - 1], q = dance.at[i][t];
+        CHECK(p == q || steps(p % S - q % S, p / S - q / S) == 1);
+        CHECK(!solid[q / S][q % S] && !s.has(q % S - cx, q / S - cy));
+        for (int j = 0; j < 4; j++) if (j != i) CHECK(q != dance.at[j][t] && q != dance.at[j][t - 1]);
+      }
+    }
+    CHECK(taken == 15);
+  }
+  CHECK(walks > 1000 && longest > 48);
+  printf("sokoban: %d shared walks kept to the rules, the longest %d turns\n", walks, longest);
+  printf("sokoban: phase 7 read back 2000 times, tables shared, entered only by teams that may be four\n");
+}
+
 int main() { codec(); storage(); neighbours(); headers(); resets(); late();
-  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); puts("ok"); }
+  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); puts("ok"); }

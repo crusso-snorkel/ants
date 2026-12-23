@@ -1,0 +1,12 @@
+{"task": "21", "journeys": 21, "refused": 0, "first_refused": -1, "legs": 21, "most_legs": 1, "turns": 556, "weight": 2}
+{"task": "22", "journeys": 58, "refused": 0, "first_refused": -1, "legs": 58, "most_legs": 1, "turns": 1755, "weight": 2}
+{"task": "23", "journeys": 17, "refused": 0, "first_refused": -1, "legs": 17, "most_legs": 1, "turns": 715, "weight": 2}
+{"task": "24", "journeys": 42, "refused": 0, "first_refused": -1, "legs": 42, "most_legs": 1, "turns": 1374, "weight": 2}
+{"task": "31", "journeys": 23, "refused": 0, "first_refused": -1, "legs": 24, "most_legs": 2, "turns": 600, "weight": 2}
+{"task": "32", "journeys": 44, "refused": 1, "first_refused": 31, "legs": 43, "most_legs": 1, "turns": 1010, "weight": 2}
+{"task": "21", "journeys": 21, "refused": 0, "first_refused": -1, "legs": 21, "most_legs": 1, "turns": 556, "weight": 5}
+{"task": "22", "journeys": 58, "refused": 0, "first_refused": -1, "legs": 58, "most_legs": 1, "turns": 1755, "weight": 5}
+{"task": "23", "journeys": 17, "refused": 0, "first_refused": -1, "legs": 17, "most_legs": 1, "turns": 718, "weight": 5}
+{"task": "24", "journeys": 42, "refused": 0, "first_refused": -1, "legs": 42, "most_legs": 1, "turns": 1374, "weight": 5}
+{"task": "31", "journeys": 23, "refused": 0, "first_refused": -1, "legs": 24, "most_legs": 2, "turns": 600, "weight": 5}
+{"task": "32", "journeys": 48, "refused": 0, "first_refused": -1, "legs": 48, "most_legs": 1, "turns": 1126, "weight": 5}

@@ -17,6 +17,17 @@ def lines(name, b, *more):
     g = replay.tiles(b); starts = b["fixedStarts"]
     return [" ".join(map(str, (name, len(g[0]), len(g), len(starts), *more))), *("".join(chr(97 + v) for v in r) for r in g), *(f"{x} {y}" for x, y in starts)]
 
+def start(task):
+    """A Sokoban board with four starts of our own, drawn from its largest piece of floor."""
+    b = board(task); g = replay.tiles(b); best = []; left = {(x, y) for y, r in enumerate(g) for x, v in enumerate(r) if v & 5 == 1}
+    while left:
+        at = [min(left)]; left.discard(at[0])
+        for x, y in at:
+            for p in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if p in left: left.discard(p); at.append(p)
+        best = max(best, at, key=len)
+    b["fixedStarts"] = [list(p) for p in random.Random(task).sample(best, 4)]; return b
+
 def noise(seed, size):
     """Floor with random wall tiles: too much detail for 1,024 bytes."""
     rng = random.Random(seed); b = make_maze(rng, 6)
@@ -33,10 +44,12 @@ def games():
     for t in (1, 3, 4): yield f"maze{t}", board(t), 6000, False
     yield "two", make_maze(rng, 4, 2, True), 6000, False
     yield "three", make_maze(rng, 4, 3), 6000, False
-    for team in (4, 5, 11, 20, 30, 34):             # 4 looks like Sokoban; 30 crowd one crate; IDs from 30 up give up at once
+    for team in (4, 5, 11, 20, 30, 34):             # 4 play it as Sokoban; 30 crowd one crate; IDs from 30 up give up at once
         b = make_maze(rng, 4); free = [[x, y] for y, r in enumerate(b["map"]) for x, c in enumerate(r) if c == " "
                                        and all(not (0 <= x - l["start"][0] < 4 and 0 <= y - l["start"][1] < 4) for l in b["mazeLoads"])]
-        b["fixedStarts"] = rng.sample(free, team); yield f"team{team}", b, 4000, team == 4 or None if team in (4, 30, 34) else False
+        b["fixedStarts"] = rng.sample(free, team); yield f"team{team}", b, 4000, None if team in (30, 34) else False
+    for t in (21, 22): yield f"sokoban{t}", start(t), 6000, False
+    for t in (23, 28): yield f"sokoban{t}", start(t), 2500, True  # more than one crate: they meet, and then keep still
     for seed in (1, 2, 3): yield f"noise{seed}", noise(seed, 6), 2500, True
 
 def run(job):

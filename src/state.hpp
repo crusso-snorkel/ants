@@ -14,7 +14,7 @@ template <class A, class B> void copy(A &to, const B &from) {
 struct Up { int i; constexpr int operator*() const { return i; } constexpr void operator++() { i++; } constexpr bool operator!=(Up o) const { return i < o.i; } };
 struct upTo { int n; constexpr Up begin() const { return {0}; } constexpr Up end() const { return {n}; } };
 
-enum Phase { EXPLORE, CREW, SPARE, LATE, HALT, LOST, DEPOT };
+enum Phase { EXPLORE, CREW, SPARE, LATE, HALT, LOST, DEPOT, SOKO };  // 3 bits: there is no room for another
 enum Act { STAY, WALK, PUSH, RESET };
 enum Family { UNKNOWN, SOLIDS, PIANO, ARC };
 enum Why { NONE, NOT_MAZE, MAP_FULL, CRATE_SHAPE, NO_ROUTE, CONFLICT };
@@ -82,16 +82,8 @@ template <class IO> constexpr void header(IO &io, State &s) {
   io(s.x, LIMITS[s.family].coord);
   io(s.y, LIMITS[s.family].coord);
 }
-template <class IO> constexpr void fields(IO &io, State &s) {
-  header(io, s);
-  if (s.family >= PIANO) {                         // a stand-in until these families have a state of their own
-    io(s.act, 2);
-    if (s.act) io(s.dir, 2);
-    if (s.act == WALK) io(s.rivals, 24);
-    io(s.roster, 30);
-    if (s.family == PIANO) io(s.high, 30);
-    return;
-  }
+// Where the ant is and what it needs to settle its last action.
+template <class IO> constexpr void ownFields(IO &io, State &s) {
   io(s.frame, 6);
   io(s.act, 2);
   if (s.act) io(s.dir, 2);
@@ -104,8 +96,9 @@ template <class IO> constexpr void fields(IO &io, State &s) {
   io(s.errors, 2);
   io(s.roster, IDS);
   io(s.last, 15);
-  io(s.trail, 1); io(s.moves, 3); io(s.born, 7);
-  io(s.abort, 1);
+  io(s.trail, 1);
+}
+template <class IO> constexpr void mapFields(IO &io, State &s) {
   io(s.box.w, 8);
   if (s.box.w) {
     io(s.box.x, 10);
@@ -115,6 +108,23 @@ template <class IO> constexpr void fields(IO &io, State &s) {
     io(s.whole, 1);
     io(s.size, 9);
   }
+}
+template <class IO> constexpr void sokoFields(IO &io, State &s) { ownFields(io, s); mapFields(io, s); }  // no plan, no crew
+template <class IO> constexpr void fields(IO &io, State &s) {
+  header(io, s);
+  if (s.phase == SOKO) { sokoFields(io, s); return; }
+  if (s.family >= PIANO) {                         // a stand-in until these families have a state of their own
+    io(s.act, 2);
+    if (s.act) io(s.dir, 2);
+    if (s.act == WALK) io(s.rivals, 24);
+    io(s.roster, 30);
+    if (s.family == PIANO) io(s.high, 30);
+    return;
+  }
+  ownFields(io, s);
+  io(s.moves, 3); io(s.born, 7);
+  io(s.abort, 1);
+  mapFields(io, s);
   if (s.why == MAP_FULL) io(s.tried, 20);
   int some = s.present != 0;
   io(some, 1);
@@ -193,3 +203,4 @@ constexpr int exploringBits() {  // the most that an ant without a plan can need
   BitCount c; fields(c, s); return c.n;
 }
 constexpr int MAP_BYTES = (CAPACITY - exploringBits()) / 8;
+static_assert(MAP_BYTES == 227);                  // the coding of maze maps depends on it

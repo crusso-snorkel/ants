@@ -1,6 +1,6 @@
 // Maze solver. Design: docs/ideas/001-maze-design.md and stage A of docs/ideas/002-shared-maps-design.md.
 // Every other kind of board is recognised or given up on, and then every ant only waits.
-#include "packs.hpp"
+#include "warehouse.hpp"
 
 // Writes everything back: state, then map. Positions count in the frame again.
 Action finish(Action action) {
@@ -9,6 +9,7 @@ Action finish(Action action) {
   if (me.phase == DEPOT && !seated() && ex.role != CARRY && me.size * 8 > roomBits()) dropMap();  // the last resort: a load may go, what a seated ant keeps never
   fields(w, me);
   if (me.phase == DEPOT) extra(w, ex);
+  if (me.phase == SOKO) sokoExtra(w, me, soko);
   for (int i : upTo{me.size}) { int b = raw[i]; w(b, 8); }
   if (w.at > CAPACITY) {                          // cannot happen while plans are checked for size
     me = State{}; me.T = 1; me.phase = HALT; me.why = MAP_FULL;
@@ -54,6 +55,7 @@ Action step() {
   Reader<ants::Memory> r{memory};
   fields(r, me);
   if (me.phase == DEPOT) extra(r, ex);
+  if (me.phase == SOKO) sokoExtra(r, me, soko);
   if (me.phase == HALT) return wait();
   for (int i : upTo{me.size}) { int b; r(b, 8); raw[i] = b; }
   const bool first = !me.T;
@@ -75,9 +77,11 @@ Action step() {
     if (me.family != was) shift(me, mid - me.sx, mid - me.sy);
     return otherFamily();
   }
-  // From here on: mazes, and Sokoban until it has its own part.
+  // From here on: mazes, and Sokoban until it has a plan.
   if (me.x < 8 || me.y < 8 || me.x > 1015 || me.y > 1015) return halt(MAP_FULL);
   if (me.id >= IDS) return me.family == UNKNOWN ? roam() : halt(NOT_MAZE);  // goes and finds out
+  if (me.phase == SOKO && isMaze()) me.phase = EXPLORE;  // a fifth ant: a maze after all. The map is still good
+  if (me.phase == SOKO && soko.role) return finish(warehouse());
 #ifdef TEST_CONFLICT
   if (me.T == TEST_CONFLICT && me.id == 2) me.errors = 1;
 #endif

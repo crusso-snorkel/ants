@@ -8,8 +8,7 @@ constexpr int DX[4] = {0, 1, 0, -1}, DY[4] = {-1, 0, 1, 0};  // N E S W
 constexpr int EDGE = 3, SPAN = S - 2 * EDGE;                  // an ant starts at (MID, MID) in its own frame
 
 // Large arrays are static: they live in linear memory, not on the 64 KiB stack.
-static unsigned char grid[S][S], spare_[S][S];
-static bool crateNow[S][S];  // where crates are believed to stand this turn
+static unsigned char grid[S][S];
 
 inline bool inside(int x, int y) { return x >= EDGE && y >= EDGE && x < S - EDGE && y < S - EDGE; }
 inline bool floorAt(int x, int y) { return x >= 0 && y >= 0 && x < S && y < S && (grid[y][x] & 3) == FLOOR; }

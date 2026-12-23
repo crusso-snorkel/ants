@@ -16,6 +16,10 @@ inline Action pushCycle(int side) {
   return move("NESW"[k]);
 }
 
+inline void layCrateNow() {
+  wipe(crateNow);
+  for (int i : upTo{crates}) for (int j : upTo{shapes[i].n}) crateNow[nowY[i] + shapes[i].y[j]][nowX[i] + shapes[i].x[j]] = true;
+}
 // Where every crate stands now, and what the pushers have to walk around.
 inline void layCrates() {
   const Plan &p = me.plan;
@@ -23,8 +27,7 @@ inline void layCrates() {
   for (int i : upTo{me.turn}) { nowX[p.crate[i]] = me.box.atX(p.goal[i]); nowY[p.crate[i]] = me.box.atY(p.goal[i]); }
   int c = me.turn < p.crates ? p.crate[me.turn] : -1;
   if (c >= 0 && me.legs) { nowX[c] = me.cx; nowY[c] = me.cy; }
-  wipe(crateNow);
-  for (int i : upTo{crates}) for (int j : upTo{shapes[i].n}) crateNow[nowY[i] + shapes[i].y[j]][nowX[i] + shapes[i].x[j]] = true;
+  layCrateNow();
   layObstacles(c);
   layParked(me.box, p);
 }
@@ -65,52 +68,27 @@ inline bool waitsForCrew() {
   if ((me.acks & all) == all && !me.plan.go) me.plan.go = me.T + 6;  // time for the word to reach all four
   return !me.plan.go || me.T < me.plan.go;
 }
-inline Action crew() {
-  const Plan &p = me.plan;
-  if (me.abort) return wait();
-  if (!findCrates(me.box)) return giveUp();
-  if (p.pack > 1 && !me.turn && !me.legs && waitsForCrew()) return me.T > me.last + 500 ? giveUp() : toPack();  // never on without the last one. Close together, or one may not see the others
-  if (me.turn < p.crates && !me.legs && !beginCrate()) return giveUp();
-  while (me.turn < p.crates && me.pushed >= me.len[me.leg]) {
-    me.pushed = 0;
-    if (++me.leg < me.legs) { if (me.stand[me.leg] != me.stand[me.leg - 1]) me.begun = me.T; continue; }
-    if (++me.turn < p.crates && !beginCrate()) return giveUp();
-    if (me.turn == p.crates) me.last = me.T;
-  }
-  layCrates();
-  if (p.pack && !floorAt(me.x, me.y)) return me.T > me.last + 500 ? giveUp() : toPack(0);
-  // Everything in sight must be as expected. All four check this every turn.
+// Everything in sight must be as expected. All four check this every turn.
+inline bool asExpected() {
   for (int v : upTo{5}) for (int u : upTo{5}) {
     int x = me.x + u - 2, y = me.y + v - 2;
-    if (((view[v][u] == Object::BlockA) != crateNow[y][x] && (!p.pack || floorAt(x, y))) || (view[v][u] == Object::Wall && floorAt(x, y))) return giveUp();
+    if (((view[v][u] == Object::BlockA) != crateNow[y][x] && (!me.plan.pack || floorAt(x, y))) || (view[v][u] == Object::Wall && floorAt(x, y))) return false;
   }
-  for (int i : upTo{nears}) if (near[i].s.phase == CREW && near[i].s.epoch == me.epoch && near[i].s.abort) return giveUp();
-#ifdef TEST_ABORT
-  if (me.T == TEST_ABORT && me.id == p.crew[0]) return giveUp();
-#endif
-#ifdef TEST_GIVEUP                                 // so many turns after leaving, in the first attempt
-  if (!me.epoch && p.pack < 2 && me.T == p.go + TEST_GIVEUP && me.id == p.crew[0]) return giveUp();
-#endif
-#ifdef TEST_PACK                                   // on the first crate of this pack, in the first attempt
-  if (!me.epoch && p.pack == TEST_PACK && me.pushed == 3 && me.id == p.crew[0]) return giveUp();
-#endif
-  if (me.turn == p.crates && p.pack < p.packs) return nextPack();
-  if (me.turn == p.crates) {
-    // done() needs everyone. If someone never agrees, a reset gives them another chance.
-    if (me.T > me.last + 600) return giveUp();
-    for (int v : upTo{5}) for (int u : upTo{5}) if (view[v][u] == Object::BlockA && ground[v][u] != Tile::Target) return giveUp();
-    return done();
-  }
+  return true;
+}
+// The leg at hand: the way to its places, then the pushes. first: each still finds its own way there, and any place will do.
+// Otherwise they come from the places before, together. Both families do it like this.
+inline Action carry(const Shape &s, int stand, int before, bool first) {
+  const Plan &p = me.plan;
   // Before the first push there may be a crowd: the last pusher has to get past everybody who parks.
-  if (me.errors || me.T > me.last + (!me.leg && !me.pushed ? 4 * STUCK : STUCK)) return giveUp();
-  const Shape &s = shapes[p.crate[me.turn]];
-  auto group = [&](int stand) { return s.slot[stand / 4][stand % 4]; };
+  if (me.errors || me.T > me.last + (first ? 4 * STUCK : STUCK)) return giveUp();
+  auto group = [&](int q) { return s.slot[q / 4][q % 4]; };
   if (me.begun) {
     // All four know the turn in which the last push worked, so they all start the same rehearsed walk.
-    if (!rehearse(s, me.cx, me.cy, group(me.stand[me.leg - 1]), group(me.stand[me.leg]))) return giveUp();
+    if (!rehearse(s, me.cx, me.cy, group(before), group(stand), me.phase == SOKO)) return giveUp();
     const unsigned short *path = dance.at[me.slot];
     int step = me.T - me.begun, here = me.y * S + me.x;
-    if (step > STEPS) step = STEPS;
+    if (step > dance.most) step = dance.most;
     while (step >= 0 && path[step] != here) step--;
     if (step < 0) return giveUp();
     if (step < dance.arrive[me.slot]) {
@@ -120,10 +98,10 @@ inline Action crew() {
     }
     me.slot = dance.to[me.slot]; me.begun = 0;
   }
-  const int(*slot)[2] = group(me.stand[me.leg]);
+  const int(*slot)[2] = group(stand);
   auto on = [&](int i) { return me.x == me.cx + slot[i][0] && me.y == me.cy + slot[i][1]; };
   auto takenBy = [&](int i) { return antAt(me.cx + slot[i][0], me.cy + slot[i][1]) && !on(i); };
-  if (me.leg || me.pushed) return on(me.slot) ? pushCycle(me.stand[me.leg] / 4) : giveUp();
+  if (!first) return on(me.slot) ? pushCycle(stand / 4) : giveUp();
   // Before the first push. Ants are interchangeable, so whoever comes first goes as deep as it can.
   auto parkedAt = [&](int x, int y) { for (int i : upTo{p.parks}) if (x == parkX(i) && y == parkY(i)) return true; return false; };
   auto open = [&](int x, int y) { return floorAt(x, y) && !crateNow[y][x] && !antAt(x, y); };
@@ -143,7 +121,7 @@ inline Action crew() {
       return towards(at);
     }
   }
-  if (here >= 0) return pushCycle(me.stand[me.leg] / 4);
+  if (here >= 0) return pushCycle(stand / 4);
   // If my place is taken, the last one to be filled is still free, or will be once its ant moves in.
   // Remember which places are taken, also when they are out of sight, and count one that I cannot get nearer to as taken.
   for (int i : upTo{4}) if (inView(me.cx + slot[i][0], me.cy + slot[i][1])) me.acks = takenBy(i) ? me.acks | 1 << i : me.acks & ~(1 << i);
@@ -159,6 +137,40 @@ inline Action crew() {
     for (int i : upTo{4}) if (x == me.cx + slot[i][0] && y == me.cy + slot[i][1]) return true;
     return parkedAt(x, y);
   }, true);
+}
+inline Action crew() {
+  const Plan &p = me.plan;
+  if (me.abort) return wait();
+  if (!findCrates(me.box)) return giveUp();
+  if (p.pack > 1 && !me.turn && !me.legs && waitsForCrew()) return me.T > me.last + 500 ? giveUp() : toPack();  // never on without the last one. Close together, or one may not see the others
+  if (me.turn < p.crates && !me.legs && !beginCrate()) return giveUp();
+  while (me.turn < p.crates && me.pushed >= me.len[me.leg]) {
+    me.pushed = 0;
+    if (++me.leg < me.legs) { if (me.stand[me.leg] != me.stand[me.leg - 1]) me.begun = me.T; continue; }
+    if (++me.turn < p.crates && !beginCrate()) return giveUp();
+    if (me.turn == p.crates) me.last = me.T;
+  }
+  layCrates();
+  if (p.pack && !floorAt(me.x, me.y)) return me.T > me.last + 500 ? giveUp() : toPack(0);
+  if (!asExpected()) return giveUp();
+  for (int i : upTo{nears}) if (near[i].s.phase == CREW && near[i].s.epoch == me.epoch && near[i].s.abort) return giveUp();
+#ifdef TEST_ABORT
+  if (me.T == TEST_ABORT && me.id == p.crew[0]) return giveUp();
+#endif
+#ifdef TEST_GIVEUP                                 // so many turns after leaving, in the first attempt
+  if (!me.epoch && p.pack < 2 && me.T == p.go + TEST_GIVEUP && me.id == p.crew[0]) return giveUp();
+#endif
+#ifdef TEST_PACK                                   // on the first crate of this pack, in the first attempt
+  if (!me.epoch && p.pack == TEST_PACK && me.pushed == 3 && me.id == p.crew[0]) return giveUp();
+#endif
+  if (me.turn == p.crates && p.pack < p.packs) return nextPack();
+  if (me.turn == p.crates) {
+    // done() needs everyone. If someone never agrees, a reset gives them another chance.
+    if (me.T > me.last + 600) return giveUp();
+    for (int v : upTo{5}) for (int u : upTo{5}) if (view[v][u] == Object::BlockA && ground[v][u] != Tile::Target) return giveUp();
+    return done();
+  }
+  return carry(shapes[p.crate[me.turn]], me.stand[me.leg], me.leg ? me.stand[me.leg - 1] : 0, !me.leg && !me.pushed);
 }
 
 // The others leave the route and then agree to everything: done() alone does nothing. They are

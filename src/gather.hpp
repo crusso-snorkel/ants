@@ -3,6 +3,7 @@
 #include "actions.hpp"
 
 static int places[IDS][2];
+inline Action meet();
 
 // Walks towards the nearest floor tile with an unknown neighbour, at most r away from (cx, cy). Returns false if there is none.
 inline bool explore(Action &out, int cx = 0, int cy = 0, int r = S) {
@@ -186,6 +187,7 @@ inline Action gather() {
   Action out = wait();
   if (!me.whole) {
     if (explore(out)) return out;
+    if (!isMaze()) { me.phase = SOKO; return meet(); }  // nothing below runs on a Sokoban board
     if (!finishMap()) { me.why = MAP_FULL; return wait(); }
   }
   if (me.why || !findCrates(me.box)) return wait();

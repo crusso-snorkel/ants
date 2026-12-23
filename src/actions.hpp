@@ -23,7 +23,7 @@ inline Action walk(int k) {
     int a = x + DX[j], b = y + DY[j];
     if (a == me.x && b == me.y) continue;
     // Crates move only on even turns, so others step beside one only on odd turns.
-    if (me.phase != CREW && !(me.T & 1) && crateAt(a, b)) return wait();
+    if (me.phase != CREW && me.phase != SOKO && !(me.T & 1) && crateAt(a, b)) return wait();
     for (int i : upTo{nears})               // a halted ant never moves
       if (near[i].s.phase != HALT && me.x + near[i].u == a && me.y + near[i].v == b) me.rivals |= (near[i].s.id + 1) << (6 * j);
   }

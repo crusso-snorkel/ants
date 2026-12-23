@@ -38,6 +38,8 @@ int main() {
     fields(r, s);
     Extra x{};
     if (s.phase == DEPOT) extra(r, x);              // stands between the state and the map
+    Soko k{};
+    if (s.phase == SOKO) sokoExtra(r, s, k);
     int ox = sx[s.frame < n ? s.frame : 0] - MID, oy = sy[s.frame < n ? s.frame : 0] - MID;
     std::vector<long> key{s.plan.pack, s.plan.parks, s.plan.crates, s.frame, s.box.x, s.box.y, s.box.w, s.box.h, s.hash, s.size, s.whole};
     if (key != last[ant]) {

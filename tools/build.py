@@ -85,7 +85,8 @@ def chunks(tokens):                                # top-level declarations
     return out
 
 def globals_of(chunk):                             # names that the declaration puts at namespace scope (or more)
-    if "enum" in chunk[:1]: return {t for t in chunk if WORD.match(t)}
+    # The members of a union without a name are globals, too.
+    if "enum" in chunk[:1] or chunk[:3] == ["static", "union", "{"]: return {t for t in chunk if WORD.match(t)}
     out, depth, paren, body = set(), 0, 0, chunk[-1] == "}"
     for t in chunk:
         if t in "([": paren += 1

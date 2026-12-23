@@ -1,6 +1,7 @@
 // Crates of any shape: finding them on a finished map, and the places from which four ants can push.
 #pragma once
 #include "grid.hpp"
+#include "soko.hpp"
 
 constexpr int MOST_TILES = 100, REACH = 24;       // largest crate, in tiles and across
 constexpr int STANDS = 4;                         // different groups of four places on one side
@@ -10,9 +11,23 @@ struct Shape {
   int stands[4], slot[4][STANDS][4][2];           // side, group, place: from the corner
   bool has(int u, int v) const { return u >= 0 && v >= 0 && u < w && v < h && on[v][u]; }
 };
-static Shape shapes[MAX_CRATES];
+// Large tables of which a board needs only those of its own family, in the same memory. The ones for mazes also serve
+// the merging of maps, so they hold until an ant enters SOKO. look() runs before the family is known and touches none.
+constexpr int MOST_GOALS = 48, TABLES = 202200;
+struct SokoTables { unsigned char heap[TABLES]; };
+static union {
+  struct {
+    bool solid[S][S];                             // walls, unknown tiles, other crates, parked ants
+    bool crateNow[S][S];                          // where crates are believed to stand this turn
+    Shape shapes[MAX_CRATES];
+    unsigned char spare_[S][S];
+    unsigned char tileCrate[S][S];                // 1 + crate at the start, 0: none
+    bool avoid[S][S], open_[S][S], goalTaken[S][S];
+    int goals[MAX_CRATES][MOST_GOALS][2];
+  };
+  SokoTables sokoTables;
+};
 static int crates, homeX[MAX_CRATES], homeY[MAX_CRATES];  // corners at the start
-static unsigned char tileCrate[S][S];                     // 1 + crate at the start, 0: none
 
 inline int pushDir(int side) { return (side + 2) & 3; }
 

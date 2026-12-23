@@ -43,6 +43,8 @@ inline void look() {
         fields(r, n.s);
         nx[nears - 1] = Extra{};
         if (n.s.phase == DEPOT) extra(r, nx[nears - 1]);
+        nearSoko[nears - 1] = Soko{};
+        if (n.s.phase == SOKO) sokoExtra(r, n.s, nearSoko[nears - 1]);
         n.u = u - 2; n.v = v - 2; n.key = r.key; n.left = r.left; n.value = r.value;
       }
     }
@@ -197,7 +199,7 @@ inline bool related(const Neighbour &n, int &ax, int &ay) {
 }
 inline bool useful(const Neighbour &n) {          // does it have a map that I should look at?
   const State &o = n.s;
-  return o.phase == EXPLORE && !o.plan.pack && o.epoch == me.epoch && o.box.w >= 3 && o.box.h >= 3 && o.box.h < S && o.box.w < S && o.size <= MAP_BYTES &&
+  return (o.phase == EXPLORE || o.phase == SOKO) && !o.plan.pack && o.epoch == me.epoch && o.box.w >= 3 && o.box.h >= 3 && o.box.h < S && o.box.w < S && o.size <= MAP_BYTES &&
          (o.frame != me.frame || o.hash != me.hash);
 }
 inline void readCode(const Neighbour &n, unsigned char *to) {  // its coded map

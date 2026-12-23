@@ -2,7 +2,6 @@
 #pragma once
 #include "shapes.hpp"
 
-static bool avoid[S][S], open_[S][S];
 static int across;                                // so near to where it begins, pick() may cross what is to be avoided
 
 // Would taking this tile keep its free neighbours joined within the 3x3 around it?

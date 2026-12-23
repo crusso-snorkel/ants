@@ -1,0 +1,14 @@
+{"task": 1, "frames": 496, "turns": 495, "knows_of_more": {"0": 92, "2": 145, "3": 154, "1": 186}, "exactly_four": {"1": 47, "2": 47, "0": 49, "3": 59}, "exactly_four_and_whole": {}, "false_team_turns": 0}
+{"task": 3, "frames": 1080, "turns": 1079, "knows_of_more": {"3": 2, "2": 19, "1": 37, "0": 132}, "exactly_four": {}, "exactly_four_and_whole": {}, "false_team_turns": 0}
+{"task": 4, "frames": 862, "turns": 861, "knows_of_more": {"2": 2, "1": 74, "0": 90, "3": 133}, "exactly_four": {}, "exactly_four_and_whole": {}, "false_team_turns": 0}
+{"task": 8, "frames": 1501, "turns": 1500, "knows_of_more": {"1": 207, "3": 231, "2": 296, "0": 384}, "exactly_four": {}, "exactly_four_and_whole": {}, "false_team_turns": 0}
+{"task": 9, "frames": 1501, "turns": 1500, "knows_of_more": {"0": 27, "1": 87, "2": 254, "3": 1297}, "exactly_four": {}, "exactly_four_and_whole": {}, "false_team_turns": 0}
+{"task": 10, "frames": 1501, "turns": 1500, "knows_of_more": {"1": 124, "3": 218, "0": 497, "2": 597}, "exactly_four": {}, "exactly_four_and_whole": {}, "false_team_turns": 0}
+{"task": 12, "frames": 1501, "turns": 1500, "knows_of_more": {"1": 72, "0": 73, "3": 75, "2": 360}, "exactly_four": {}, "exactly_four_and_whole": {}, "false_team_turns": 0}
+{"task": 13, "frames": 1501, "turns": 1500, "knows_of_more": {"0": 10, "1": 75, "3": 192, "2": 226}, "exactly_four": {}, "exactly_four_and_whole": {}, "false_team_turns": 0}
+{"task": 15, "frames": 1501, "turns": 1500, "knows_of_more": {"2": 56, "3": 97, "1": 102, "0": 376}, "exactly_four": {}, "exactly_four_and_whole": {}, "false_team_turns": 0}
+{"task": 16, "frames": 1501, "turns": 1500, "knows_of_more": {"3": 41, "0": 69, "2": 84, "1": 145}, "exactly_four": {}, "exactly_four_and_whole": {}, "false_team_turns": 0}
+{"task": 17, "frames": 1501, "turns": 1500, "knows_of_more": {"0": 8, "2": 62, "1": 68, "3": 146}, "exactly_four": {}, "exactly_four_and_whole": {}, "false_team_turns": 0}
+{"task": 18, "frames": 1501, "turns": 1500, "knows_of_more": {"3": 80, "0": 300, "2": 372, "1": 374}, "exactly_four": {}, "exactly_four_and_whole": {}, "false_team_turns": 0}
+{"task": 19, "frames": 1501, "turns": 1500, "knows_of_more": {"2": 41, "0": 77, "1": 142, "3": 143}, "exactly_four": {}, "exactly_four_and_whole": {}, "false_team_turns": 0}
+{"task": 20, "frames": 1501, "turns": 1500, "knows_of_more": {"0": 13, "2": 15, "1": 48, "3": 72}, "exactly_four": {}, "exactly_four_and_whole": {}, "false_team_turns": 0}

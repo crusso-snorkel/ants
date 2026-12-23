@@ -3,11 +3,10 @@
 #include "route.hpp"
 #include "spots.hpp"
 
-constexpr int MOST_GOALS = 48, MOST_SEARCHES = 1000;
+constexpr int MOST_SEARCHES = 1000;
 static int nowX[MAX_CRATES], nowY[MAX_CRATES];    // corners of the crates while planning
-static int goals[MAX_CRATES][MOST_GOALS][2], goalCount[MAX_CRATES];
+static int goalCount[MAX_CRATES];
 static Route route;                               // the last route found
-static bool goalTaken[S][S];
 
 // Walls, unknown tiles and all crates but one.
 inline void layObstacles(int except) {
