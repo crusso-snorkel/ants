@@ -19,7 +19,7 @@ inline int pushDir(int side) { return (side + 2) & 3; }
 // The places beside a crate from which an ant pushes in direction d, in order along the side, in groups
 // of four neighbours in that order. A place in a gap one tile deep is no use: the crate would run over it.
 inline void findStands(Shape &s) {
-  for (int side = 0; side < 4; side++) {
+  for (int side : upTo{4}) {
     int d = pushDir(side), n = 0, px[MOST_TILES], py[MOST_TILES];
     for (int a = -1; a <= REACH; a++) for (int b = -1; b <= REACH; b++) {
       int u = DX[d] ? b : a, v = DX[d] ? a : b;    // a runs along the side
@@ -28,10 +28,10 @@ inline void findStands(Shape &s) {
     }
     int groups = n < 4 ? 0 : n - 3 < STANDS ? n - 3 : STANDS;
     s.stands[side] = groups;
-    for (int g = 0; g < groups; g++) {
+    for (int g : upTo{groups}) {
       // Middle group first, so that a planner with room for only one takes the balanced one.
       int first = groups == n - 3 ? ((n - 4) / 2 + g) % groups : ((n - 4) * (2 * ((g + 1) % STANDS) + 1)) / (2 * STANDS);
-      for (int i = 0; i < 4; i++) { s.slot[side][g][i][0] = px[first + i]; s.slot[side][g][i][1] = py[first + i]; }
+      for (int i : upTo{4}) { s.slot[side][g][i][0] = px[first + i]; s.slot[side][g][i][1] = py[first + i]; }
     }
   }
 }
@@ -51,7 +51,7 @@ inline bool findCrates(const Rect &b) {
     for (int head = 0; head < tail; head++) {
       int a = part[head] % S, c = part[head] / S;
       r.add(a, c);
-      for (int k = 0; k < 4; k++) {
+      for (int k : upTo{4}) {
         int u = a + DX[k], v = c + DY[k];
         if (!inside(u, v) || !(grid[v][u] & CRATE) || tileCrate[v][u]) continue;
         tileCrate[v][u] = crates + 1; part[tail++] = v * S + u;
@@ -61,7 +61,7 @@ inline bool findCrates(const Rect &b) {
     Shape &s = shapes[crates];
     wipe(s.on);
     s.n = tail; s.w = r.w; s.h = r.h;
-    for (int i = 0; i < tail; i++) {
+    for (int i : upTo{tail}) {
       s.x[i] = part[i] % S - r.x; s.y[i] = part[i] / S - r.y;
       s.on[s.y[i]][s.x[i]] = true;
     }
@@ -72,6 +72,6 @@ inline bool findCrates(const Rect &b) {
 }
 inline bool sameShape(const Shape &a, const Shape &b) {
   if (a.n != b.n || a.w != b.w || a.h != b.h) return false;
-  for (int i = 0; i < a.n; i++) if (!b.on[a.y[i]][a.x[i]]) return false;
+  for (int i : upTo{a.n}) if (!b.on[a.y[i]][a.x[i]]) return false;
   return true;
 }

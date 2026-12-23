@@ -4,18 +4,15 @@
 
 static int places[IDS][2];
 
-inline bool startCrate(int x, int y) { return grid[y][x] & CRATE; }
-
-// Walks towards the nearest floor tile with an unknown neighbour. Returns false if there is none.
-inline bool explore(Action &out) {
-  auto frontier = [](int x, int y) { return edge(grid, x, y); };
-  auto open = [](int x, int y) { return floorAt(x, y) && !startCrate(x, y) && !crateAt(x, y); };
+// Walks towards the nearest floor tile with an unknown neighbour, at most r away from (cx, cy). Returns false if there is none.
+inline bool explore(Action &out, int cx = 0, int cy = 0, int r = S) {
+  auto frontier = [&](int x, int y) { return by(x, y, cx, cy, r) && edge(grid, x, y); };
+  auto open = [](int x, int y) { return freeFloor(x, y) && !crateAt(x, y); };
   int at = -1;
   if (!standsFirm()) at = search(me.x, me.y, [&](int x, int y) { return open(x, y) && !antAt(x, y); }, frontier);
   if (at < 0) at = search(me.x, me.y, open, frontier);
   if (at < 0) return false;
-  int k = way[at / S][at % S];
-  out = k < 4 ? walk(k) : wait();
+  out = towards(at);
   return true;
 }
 
@@ -39,7 +36,7 @@ inline void fillGrid() {
     int tail = 0;
     bool closed = true;
     part[tail++] = y * S + x; seen[y][x] = true;
-    for (int head = 0; head < tail; head++) for (int k = 0; k < 4; k++) {
+    for (int head = 0; head < tail; head++) for (int k : upTo{4}) {
       int u = part[head] % S + DX[k], v = part[head] / S + DY[k];
       if (!b.has(u, v)) { closed = false; continue; }
       if (grid[v][u] & CRATE) continue;
@@ -49,9 +46,9 @@ inline void fillGrid() {
       }
       if (!seen[v][u]) { seen[v][u] = true; part[tail++] = v * S + u; }
     }
-    if (closed) for (int i = 0; i < tail; i++) grid[part[i] / S][part[i] % S] = FLOOR | CRATE;
+    if (closed) for (int i : upTo{tail}) grid[part[i] / S][part[i] % S] = FLOOR | CRATE;
   }
-  search(me.x, me.y, [](int x, int y) { return floorAt(x, y) && !startCrate(x, y); }, nowhere);
+  reach(me.x, me.y, freeFloor);
   Rect r{};
   each([&](int x, int y) { if (!seen[y][x] && !startCrate(x, y)) grid[y][x] = WALL; else r.add(x, y); });
   r = {r.x - 1, r.y - 1, r.w + 2, r.h + 2};
@@ -72,8 +69,8 @@ inline int planHash() {
   const Plan &p = me.plan;
   add(me.hash); add(me.frame); add(me.epoch); add(me.present); add(p.home); add(p.crates); add(p.parks);
   for (int c : p.crew) add(c);
-  for (int i = 0; i < p.crates; i++) { add(p.crate[i]); add(p.goal[i]); }
-  for (int i = 0; i < p.parks; i++) add(p.park[i]);
+  for (int i : upTo{p.crates}) { add(p.crate[i]); add(p.goal[i]); }
+  for (int i : upTo{p.parks}) add(p.park[i]);
   h ^= h >> 15;
   return (h & 0x3fffffff) | 1;  // never zero: zero means no plan
 }
@@ -89,13 +86,13 @@ inline int findPlaces(int n) {
   int found = 0, most = 0, best[IDS][2];
   for (int skip = me.epoch % 4; skip >= 0; skip--) for (int margin = 2, left = skip; margin > 0; margin--) {
     avoidNothing();
-    for (int c = 0; c < crates; c++) for (int i = 0; i < shapes[c].n; i++) avoidTile(homeX[c] + shapes[c].x[i], homeY[c] + shapes[c].y[i], margin);
-    for (int tries = 0; tries < 12; tries++) {
+    for (int c : upTo{crates}) for (int i : upTo{shapes[c].n}) avoidTile(homeX[c] + shapes[c].x[i], homeY[c] + shapes[c].y[i], margin);
+    for (int tries : upTo{12}) {
       found = pick(0, n, true, places);
       if (!found) break;
       if (found == n && left-- <= 0) return n;
       if (found > most) { most = found; copy(best, places); }
-      for (int i = 0; i < found; i++) avoidTile(places[i][0], places[i][1], found == n ? 2 : 0);
+      for (int i : upTo{found}) avoidTile(places[i][0], places[i][1], found == n ? 2 : 0);
     }
   }
   if (most) copy(places, best);  // too cramped for all: a part of the team can still do it
@@ -106,39 +103,42 @@ inline bool makePlan() {
   if (!openMap() || !findCrates(me.box) || !findGoals(me.box)) return false;
   int n = 0, ids[4], from[4][2], legs = 0, found = findPlaces(teamSize());
   for (int i = 0; i < IDS && n < 4; i++) if (me.present >> i & 1) ids[n++] = i;
-  for (int i = 0; i < 4; i++) {
+  for (int i : upTo{4}) {
     from[i][0] = me.x; from[i][1] = me.y;
     if (ids[i] < found) { from[i][0] = places[ids[i]][0]; from[i][1] = places[ids[i]][1]; }
-    for (int j = 0; j < nears; j++) if (near[j].s.id == ids[i]) { from[i][0] = me.x + near[j].u; from[i][1] = me.y + near[j].v; }
+    for (int j : upTo{nears}) if (near[j].s.id == ids[i]) { from[i][0] = me.x + near[j].u; from[i][1] = me.y + near[j].v; }
   }
 #ifdef TEST_NO_ROUTE                               // so many attempts find no plan
   if (me.epoch < TEST_NO_ROUTE) return false;
 #endif
   Plan &p = me.plan;
   if (!planAll(me.box, p, me.x, me.y, count(me.present) - 4, &legs)) return false;
-  for (int i = 0; i < 4; i++) p.crew[i] = ids[i];
+  for (int i : upTo{4}) p.crew[i] = ids[i];
   if (p.crates) {
     int who[4] = {0, 1, 2, 3};
     if (!planStep(me.box, p, 0, me.x, me.y)) return false;
     int c = p.crate[0];
     assignSlots(shapes[c], homeX[c], homeY[c], route.stand[0], from, who);
-    for (int i = 0; i < 4; i++) p.crew[i] = ids[who[i]];
+    for (int i : upTo{4}) p.crew[i] = ids[who[i]];
   }
   // Would a pusher's memory hold all of it?
   static State s;
   s = me; s.phase = CREW; s.act = WALK; s.legs = legs; s.plan.hash = 1;
-  if (stateBits(s) + 8 * me.size > CAPACITY) return false;
+#ifndef TEST_PLAN_BITS
+#define TEST_PLAN_BITS CAPACITY
+#endif
+  if (stateBits(s) + 8 * me.size > TEST_PLAN_BITS) { me.why = MAP_FULL; return false; }  // there is a plan, but not for one memory
   p.hash = planHash();
   me.acks = 1 << me.id; me.last = me.T;
   return true;
 }
 
 // The parking places, and which one an ant that is not in the crew goes to first.
-inline int parkX(int i) { return me.box.x + me.plan.park[i] % me.box.w; }
-inline int parkY(int i) { return me.box.y + me.plan.park[i] / me.box.w; }
+inline int parkX(int i) { return me.box.atX(me.plan.park[i]); }
+inline int parkY(int i) { return me.box.atY(me.plan.park[i]); }
 inline int myPark() {
   int index = 0;
-  for (int i = 0; i < me.id; i++) index += me.present >> i & 1;
+  for (int i : upTo{me.id}) index += me.present >> i & 1;
   for (int c : me.plan.crew) index -= c < me.id;
   return index;
 }
@@ -149,7 +149,7 @@ inline Action agree() {
   int before = me.present;
   Plan &p = me.plan;
   if (!p.hash) me.present |= 1 << me.id;
-  for (int i = 0; i < nears; i++) {
+  for (int i : upTo{nears}) {
     const State &o = near[i].s;
     if (o.phase != EXPLORE || o.frame != me.frame || o.epoch != me.epoch) continue;
     if (!p.hash && !o.plan.hash) me.present |= o.present;
@@ -167,12 +167,16 @@ inline Action agree() {
     int n = count(me.present);
     bool all = me.present == me.roster && n >= 6;
     if (all && openMap() && findCrates(me.box)) all = n >= teamSize();
-    if ((all || (n >= 4 && me.T - me.last > PATIENCE)) && !makePlan()) { me.why = NO_ROUTE; p = Plan{}; }  // asks for a reset, then once more from another gathering place, with the same map
+    if ((all || (n >= 4 && me.T - me.last > PATIENCE)) && !makePlan()) { p = Plan{}; 
+      // No plan: once more from another gathering place, with the same map, and then with a depot, which plans from elsewhere and in parts.
+      if (me.why || me.epoch > 1) enterDepot(); else me.why = NO_ROUTE;
+      return wait();
+    }
   }
   if (p.hash && host && !p.go && (me.acks & me.present) == me.present) p.go = me.T + count(me.present) + 2;  // time for the news to pass along the chain
   if (p.go && me.T >= p.go) {
     me.phase = SPARE; me.slot = myPark();
-    for (int i = 0; i < 4; i++) if (p.crew[i] == me.id) { me.phase = CREW; me.slot = i; }
+    for (int i : upTo{4}) if (p.crew[i] == me.id) { me.phase = CREW; me.slot = i; }
     me.turn = 0; me.legs = me.leg = me.pushed = me.begun = 0; me.last = me.T;
   }
   return wait();
@@ -195,7 +199,7 @@ inline Action gather() {
     seated = seated || (near[i].s.present && near[i].s.frame == me.frame && near[i].s.epoch == me.epoch);
   if (seated) return agree();
   return walkTo(gx, gy, startCrate, [&](int x, int y) {
-    for (int i = 0; i < n; i++) if (places[i][0] == x && places[i][1] == y) return true;
+    for (int i : upTo{n}) if (places[i][0] == x && places[i][1] == y) return true;
     return false;
   });
 }

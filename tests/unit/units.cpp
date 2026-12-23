@@ -103,7 +103,9 @@ static void neighbours() {
     for (int k = 0; k < 3; k++) {
       CHECK(legal(turn(1)));
       State s = load(1);
-      CHECK(s.phase == HALT || (s.size <= MAP_BYTES && s.box.w <= SPAN && s.box.h <= SPAN));
+      // A parked ant holds the depot's parking map as it was shown. openMap() refuses one that is too wide.
+      const bool shown = s.phase == SPARE && !s.plan.crates;
+      CHECK(s.phase == HALT || (s.size <= MAP_BYTES && (shown || (s.box.w <= SPAN && s.box.h <= SPAN))));
       CHECK(bytes(1) <= 1024);
       adopted += s.frame == 0;
     }
@@ -166,6 +168,7 @@ static void stalePaint() {
     clearView(); tiles[0].object = 1; tiles[7].paint = 2;          // crew paint beside the start, too
     State s = fresh(3, MID + 9, MID);
     s.T = 512; s.act = RESET; s.phase = why == NONE ? SPARE : EXPLORE; s.why = why; s.trail = 1; s.last = 1;
+    if (why == NONE) s.plan.hash = s.plan.crates = 1;               // a spare of stage A: without a crate it would be one of the depot's
     clearView(); tiles[3].object = 1; tiles[7].paint = 2;
     store(3, s);
     CHECK(turn(3) == reset());
@@ -175,7 +178,7 @@ static void stalePaint() {
   }
   clearView(); tiles[7].paint = 1;                   // not on a maze, or on one that is given up: paint means nothing
   for (int why : {NONE, NO_ROUTE, CRATE_SHAPE}) {
-    State s = fresh(3, MID, MID); s.T = 5000; s.last = 1; s.why = why; if (!why) s.roster = 15;
+    State s = fresh(3, MID, MID); s.T = 5000; s.born = 5000 / WINDOW; s.last = 1; s.why = why; if (!why) s.roster = 15;
     store(3, s); CHECK(turn(3) != done()); CHECK(load(3).phase == EXPLORE);
   }
   printf("stale paint: cleared by a second reset, never leads to done()\n");

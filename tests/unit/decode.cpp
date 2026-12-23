@@ -36,20 +36,24 @@ int main() {
     State s{};
     Reader<Values> r{m};
     fields(r, s);
+    Extra x{};
+    if (s.phase == DEPOT) extra(r, x);              // stands between the state and the map
     int ox = sx[s.frame < n ? s.frame : 0] - MID, oy = sy[s.frame < n ? s.frame : 0] - MID;
-    std::vector<long> key{s.frame, s.box.x, s.box.y, s.box.w, s.box.h, s.hash, s.size, s.whole};
+    std::vector<long> key{s.plan.pack, s.plan.parks, s.plan.crates, s.frame, s.box.x, s.box.y, s.box.w, s.box.h, s.hash, s.size, s.whole};
     if (key != last[ant]) {
       last[ant] = key; tiles_[ant] = marks[ant] = 0;
       for (int i = 0; i < s.size; i++) { int b; r(b, 8); code[i] = b; }
       codeSize = s.size;
       if (s.box.w) decode(s.box.w, s.box.h);
+      // A map that the depot hands out is cut to what its readers may use: everything else in it is wall. Its floor must be real.
+      const bool cut = s.plan.hash && (s.plan.pack || (s.plan.parks && !s.plan.crates));
       for (int y = 0; y < s.box.h; y++) for (int x = 0; x < s.box.w; x++) {
         int c = cells[y][x], bx = s.box.x + x + ox, by = s.box.y + y + oy, t = real(bx, by);
-        if (!c) continue;
+        if (!c || (cut && (c & 3) == WALL)) continue;
         if ((c & 3) != (t & 3)) tiles_[ant] += !(s.whole && (c & 3) == WALL && !reach[by][bx]);
         else if (c != t && !(s.whole && (c & 3) == WALL)) marks[ant]++;
       }
-      if (s.whole) for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (reach[y][x]) {
+      if (s.whole && !cut) for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (reach[y][x]) {
         int a = x - ox - s.box.x, b = y - oy - s.box.y;
         if (a < 0 || b < 0 || a >= s.box.w || b >= s.box.h || (cells[b][a] & 3) != FLOOR) tiles_[ant]++;
       }

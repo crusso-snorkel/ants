@@ -13,9 +13,13 @@ static bool crateNow[S][S];  // where crates are believed to stand this turn
 
 inline bool inside(int x, int y) { return x >= EDGE && y >= EDGE && x < S - EDGE && y < S - EDGE; }
 inline bool floorAt(int x, int y) { return x >= 0 && y >= 0 && x < S && y < S && (grid[y][x] & 3) == FLOOR; }
+inline bool by(int x, int y, int gx, int gy, int r) { return x - gx <= r && gx - x <= r && y - gy <= r && gy - y <= r; }
+inline bool startCrate(int x, int y) { return grid[y][x] & CRATE; }
+inline bool freeFloor(int x, int y) { return floorAt(x, y) && !startCrate(x, y); }
 inline bool holds(const Rect &r) { return r.x >= EDGE && r.y >= EDGE && r.x + r.w <= S - EDGE && r.y + r.h <= S - EDGE; }
 
-template <class F> void each(F f) { for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) f(x, y); }
+template <class F> void each(F f) { for (int y : upTo{S}) for (int x : upTo{S}) f(x, y); }
+inline int steps(int x, int y) { return (x < 0 ? -x : x) + (y < 0 ? -y : y); }
 inline unsigned roll(int v) { return (unsigned)v * 2654435761u; }  // looks random
 inline unsigned mix(unsigned h, int v) { return (h ^ (unsigned)v) * 16777619u; }  // one step of a hash
 // Does a known tile touch one that is not known?
@@ -27,7 +31,7 @@ inline Rect knownBox() {
 }
 // Codes the part of the grid inside b. codeSize is -1 if it does not fit in an exploring ant's memory.
 inline void encodeGrid(const Rect &b) {
-  for (int y = 0; y < b.h; y++) for (int x = 0; x < b.w; x++) cells[y][x] = grid[b.y + y][b.x + x];
+  for (int y : upTo{b.h}) for (int x : upTo{b.w}) cells[y][x] = grid[b.y + y][b.x + x];
   encode(b.w, b.h);
 }
 // Hash of the tiles themselves and where they lie in the frame, never of the coded bits.
@@ -52,7 +56,7 @@ template <class Open, class Goal> int search(int x, int y, Open open, Goal goal)
   while (head < tail) {
     int at = order[head++], a = at % S, b = at / S;
     if (goal(a, b)) return at;
-    for (int k = 0; k < 4; k++) {
+    for (int k : upTo{4}) {
       int c = a + DX[k], d = b + DY[k];
       if (!inside(c, d) || seen[d][c] || !open(c, d)) continue;
       seen[d][c] = true; dist[d][c] = dist[b][a] + 1; way[d][c] = way[b][a] == 4 ? k : way[b][a];
@@ -62,3 +66,4 @@ template <class Open, class Goal> int search(int x, int y, Open open, Goal goal)
   return -1 - tail;  // not found; -1 - result tiles were reached
 }
 inline bool nowhere(int, int) { return false; }
+template <class Open> int reach(int x, int y, Open open) { return -1 - search(x, y, open, nowhere); }  // all tiles; how many

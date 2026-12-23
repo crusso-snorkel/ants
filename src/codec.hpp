@@ -27,7 +27,7 @@ static union { Counts counts; Search plan; unsigned char steps[49][1024]; } scra
 
 struct Shares {
   unsigned of[MOST + 2];                          // 2^31 / (10 n + 1)
-  constexpr Shares() : of() { for (int n = 0; n < MOST + 2; n++) of[n] = 0x80000000u / (n * 10 + 1); }
+  constexpr Shares() : of() { for (int n : upTo{MOST + 2}) of[n] = 0x80000000u / (n * 10 + 1); }
 };
 static constexpr Shares SHARE;
 
@@ -35,7 +35,7 @@ struct Coder {
   unsigned low = 0, range = ~0u, value = 0;
   int at = 0;
   bool encoding, full = false;
-  explicit Coder(bool e) : encoding(e) { if (!e) for (int i = 0; i < 4; i++) value = value << 8 | next(); }
+  explicit Coder(bool e) : encoding(e) { if (!e) for (int i : upTo{4}) value = value << 8 | next(); }
   unsigned next() { return at < codeSize ? code[at++] : 0; }
   void put(unsigned b) { if (at < MAP_BYTES) code[at++] = b; else full = true; }
   int bit(int b, unsigned one) {                  // one: the chance of a 1, out of 65536
@@ -61,7 +61,7 @@ inline void runCoder(Coder &c, int w, int h) {
   auto thing = [&](int x, int y) { return x < 0 || y < 0 || x >= w ? 0 : cells[y][x] >> 2; };
   for (int y = 0; y < h && !c.full; y++) {
     int left = 0;
-    for (int x = 0; x < w; x++) {
+    for (int x : upTo{w}) {
       // How long the tile above and the tile to the left have been the same: walls repeat.
       if (y > 1) down[x] = get(x, y - 1) == get(x, y - 2) ? down[x] + (down[x] < 7) : 0;
       left = x > 1 && get(x - 1, y) == get(x - 2, y) ? left + (left < 7) : 0;
@@ -69,10 +69,10 @@ inline void runCoder(Coder &c, int w, int h) {
       unsigned char(*use[3])[2] = {n.tile[close], n.tile[NEAR + (close | get(x + 2, y - 1) << 8 | get(x, y - 2) << 10 | get(x - 2, y) << 12)],
                                    n.tile[NEAR + WIDE + (close | left << 8 | down[x] << 11)]};
       int v = c.encoding ? cells[y][x] : 0;
-      for (int q = 0; q < 2; q++) {               // known? then wall?
+      for (int q : upTo{2}) {               // known? then wall?
         unsigned p[3], sum = 0;
         unsigned long long mix = 0;
-        for (int i = 0; i < 3; i++) {
+        for (int i : upTo{3}) {
           unsigned char *k = use[i][q];
           p[i] = (unsigned)((unsigned long long)(k[1] * 20 + 1) * SHARE.of[k[0] + k[1]] >> 16);
           mix += (unsigned long long)p[i] * weight[q][i]; sum += weight[q][i];
@@ -81,7 +81,7 @@ inline void runCoder(Coder &c, int w, int h) {
         one = one < 40 ? 40 : one > 65496 ? 65496 : one;
         int b = c.bit(q ? (v & 3) == WALL : v > 0, one);
         unsigned scale = (1u << 24) / (b ? one : 65536 - one);
-        for (int i = 0; i < 3; i++) {
+        for (int i : upTo{3}) {
           unsigned char *k = use[i][q];
           if (++k[b] + k[!b] > MOST) { k[0] >>= 1; k[1] >>= 1; }
           unsigned long long g = (unsigned long long)weight[q][i] * (b ? p[i] : 65536 - p[i]) * scale >> 24;
@@ -92,7 +92,7 @@ inline void runCoder(Coder &c, int w, int h) {
       }
       if ((v & 3) == FLOOR) {
         int around = thing(x - 1, y) | thing(x, y - 1) << 2 | thing(x - 1, y - 1) << 4 | thing(x + 1, y - 1) << 6;
-        for (int q = 0; q < 2; q++) {
+        for (int q : upTo{2}) {
           unsigned short *k = n.thing[q][around];
           unsigned yes = around ? 2 : 1, no = around ? 2 : 200;  // crates and goals are rare
           unsigned one = ((k[1] * 4 + yes) << 16) / ((k[0] + k[1]) * 4 + yes + no);

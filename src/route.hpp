@@ -17,35 +17,35 @@ inline bool rehearse(const Shape &s, int cx, int cy, const int (*from)[2], const
   };
   bool planned[4] = {}, filled[4] = {};
   int start[4], target[4];
-  for (int i = 0; i < 4; i++) {
+  for (int i : upTo{4}) {
     start[i] = (cy + from[i][1]) * S + cx + from[i][0]; target[i] = (cy + to[i][1]) * S + cx + to[i][0];
     if (!open(start[i] % S, start[i] / S) || !open(target[i] % S, target[i] / S)) return false;
   }
   dance.length = 0;
-  for (int round = 0; round < 4; round++) {
+  for (int round : upTo{4}) {
     // Distances from every free ant, with the other waiting ants in the way.
     int far[4], best = -1, who = -1;
-    for (int j = 0; j < 4; j++) far[j] = 9999;
+    for (int j : upTo{4}) far[j] = 9999;
     int nearest[4] = {-1, -1, -1, -1};
-    for (int i = 0; i < 4; i++) {
+    for (int i : upTo{4}) {
       if (planned[i]) continue;
       search(start[i] % S, start[i] / S, [&](int x, int y) {
-        for (int j = 0; j < 4; j++) if (!planned[j] && start[j] == y * S + x) return false;
+        for (int j : upTo{4}) if (!planned[j] && start[j] == y * S + x) return false;
         return open(x, y);
       }, nowhere);
-      for (int j = 0; j < 4; j++) {
+      for (int j : upTo{4}) {
         if (filled[j] || !seen[target[j] / S][target[j] % S]) continue;
         int d = dist[target[j] / S][target[j] % S];
         if (d < far[j]) { far[j] = d; nearest[j] = i; }
       }
     }
-    for (int j = 0; j < 4; j++) if (!filled[j] && nearest[j] >= 0 && (best < 0 || far[j] > far[best])) best = j;
+    for (int j : upTo{4}) if (!filled[j] && nearest[j] >= 0 && (best < 0 || far[j] > far[best])) best = j;
     if (best < 0) return false;
     who = nearest[best];
     // Search in space and time. No tile may be used within one turn of another ant using it, because
     // an ant cannot enter a tile that was occupied when the turn began.
     auto clash = [&](int tile, int t) {
-      for (int i = 0; i < 4; i++) {
+      for (int i : upTo{4}) {
         if (i == who) continue;
         if (!planned[i]) { if (start[i] == tile) return true; continue; }
         for (int k = t - 1; k <= t + 1; k++) if (dance.at[i][k < 0 ? 0 : k > STEPS ? STEPS : k] == tile) return true;
@@ -65,13 +65,13 @@ inline bool rehearse(const Shape &s, int cx, int cy, const int (*from)[2], const
       for (int i = 0; i < n && end < 0; i++) {
         if (now[i] == target[best] && stays(t)) { end = t; break; }
         if (t == STEPS) continue;
-        for (int k = 0; k < 5; k++) {
+        for (int k : upTo{5}) {
           int x = now[i] % S + (k < 4 ? DX[k] : 0), y = now[i] / S + (k < 4 ? DY[k] : 0);
           if (!open(x, y) || scratch.steps[t + 1][cell(x, y)] != 255 || clash(y * S + x, t + 1)) continue;
           scratch.steps[t + 1][cell(x, y)] = k; next[m++] = y * S + x;
         }
       }
-      for (int i = 0; i < m; i++) now[i] = next[i];
+      for (int i : upTo{m}) now[i] = next[i];
       n = m;
     }
     if (end < 0) return false;
@@ -98,9 +98,9 @@ struct Route { int turns, approach, fill, legs, stand[MAX_LEGS], len[MAX_LEGS]; 
 inline int fillOrder(const Shape &s, int cx, int cy, const int (*slot)[2], int hx, int hy, int &fill) {
   int at[4], most = 0, alone = 0;
   bool open[4] = {};
-  for (int i = 0; i < 4; i++) at[i] = (cy + slot[i][1]) * S + cx + slot[i][0];
+  for (int i : upTo{4}) at[i] = (cy + slot[i][1]) * S + cx + slot[i][0];
   auto blocked = [&](int x, int y) {
-    for (int i = 0; i < 4; i++) if (!open[i] && at[i] == y * S + x) return true;
+    for (int i : upTo{4}) if (!open[i] && at[i] == y * S + x) return true;
     return solid[y][x] || s.has(x - cx, y - cy);
   };
   int tail = -1 - search(hx, hy, [&](int x, int y) { return !blocked(x, y); }, nowhere), head = tail;
@@ -108,10 +108,10 @@ inline int fillOrder(const Shape &s, int cx, int cy, const int (*slot)[2], int h
   // Backwards: the last ant finds the other three places taken, the one before it two, and so on.
   for (int left = 3; left >= 0; left--) {
     int who = -1, far = 0;
-    for (int i = 0; i < 4; i++) {
+    for (int i : upTo{4}) {
       if (open[i]) continue;
       int x = at[i] % S, y = at[i] / S, d = x == hx && y == hy ? 0 : 9999;
-      for (int k = 0; k < 4; k++) if (seen[y + DY[k]][x + DX[k]] && dist[y + DY[k]][x + DX[k]] < d) d = dist[y + DY[k]][x + DX[k]] + 1;
+      for (int k : upTo{4}) if (seen[y + DY[k]][x + DX[k]] && dist[y + DY[k]][x + DX[k]] < d) d = dist[y + DY[k]][x + DX[k]] + 1;
       if (d == 9999) continue;
       if (left == 3) alone++;
       if (who < 0 || d < far) { who = i; far = d; }
@@ -121,7 +121,7 @@ inline int fillOrder(const Shape &s, int cx, int cy, const int (*slot)[2], int h
     if (far > most) most = far;
     open[who] = true;
     if (!seen[at[who] / S][at[who] % S]) { seen[at[who] / S][at[who] % S] = true; dist[at[who] / S][at[who] % S] = far; order[tail++] = at[who]; }
-    for (; head < tail; head++) for (int k = 0; k < 4; k++) {
+    for (; head < tail; head++) for (int k : upTo{4}) {
       int x = order[head] % S + DX[k], y = order[head] / S + DY[k];
       if (!inside(x, y) || seen[y][x] || blocked(x, y)) continue;
       seen[y][x] = true; dist[y][x] = dist[y - DY[k]][x - DX[k]] + 1; order[tail++] = y * S + x;
@@ -142,7 +142,7 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
     if (!inside(x, y) || !inside(x + s.w - 1, y + s.h - 1)) return false;
     if (!fits[y][x]) {
       fits[y][x] = 1;
-      for (int i = 0; i < s.n; i++) if (solid[y + s.y[i]][x + s.x[i]]) { fits[y][x] = 2; break; }
+      for (int i : upTo{s.n}) if (solid[y + s.y[i]][x + s.x[i]]) { fits[y][x] = 2; break; }
     }
     return fits[y][x] == 1;
   };
@@ -158,7 +158,7 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
   auto pushes = [&](int x, int y, int stand) {
     int side = stand / groups, g = stand % groups, d = pushDir(side);
     if (g >= s.stands[side] || !fit(x + DX[d], y + DY[d])) return false;
-    for (int i = 0; i < 4; i++) {
+    for (int i : upTo{4}) {
       int u = x + s.slot[side][g][i][0], v = y + s.slot[side][g][i][1];
       if (!inside(u, v) || solid[v][u]) return false;
     }
@@ -167,7 +167,7 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
   auto id = [&](int x, int y, int stand) { return dist[y][x] * per + stand; };
 
   static int first[4 * STANDS];
-  for (int stand = 0; stand < per; stand++) {
+  for (int stand : upTo{per}) {
     int fill, far = pushes(cx, cy, stand) ? fillOrder(s, cx, cy, s.slot[stand / groups][stand % groups], hx, hy, fill) : -1;
     first[stand] = far < 0 ? NEVER : far + 4;
   }
@@ -177,7 +177,7 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
     int size = 0, tiles = 0;
     search(cx, cy, fit, nowhere);
     each([&](int x, int y) { if (seen[y][x]) { dist[y][x] = tiles; place[tiles++] = y * S + x; } });
-    for (int i = 0; i < n; i++) { m.cost[i] = NEVER; m.back[i] = NEVER; m.where[i] = NEVER; }
+    for (int i : upTo{n}) { m.cost[i] = NEVER; m.back[i] = NEVER; m.where[i] = NEVER; }
     auto put = [&](int i, int v) { m.heap[i] = v; m.where[v] = i; };
     auto less = [&](int a, int c) { return m.cost[a] < m.cost[c] || (m.cost[a] == m.cost[c] && a < c); };
     auto relax = [&](int v, int c, int from) {
@@ -187,7 +187,7 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
       for (; i && less(v, m.heap[(i - 1) / 2]); i = (i - 1) / 2) put(i, m.heap[(i - 1) / 2]);
       put(i, v);
     };
-    for (int stand = 0; stand < per; stand++) if (first[stand] < NEVER) relax(id(cx, cy, stand), first[stand], NEVER);
+    for (int stand : upTo{per}) if (first[stand] < NEVER) relax(id(cx, cy, stand), first[stand], NEVER);
     int goal = -1;
     while (size) {
       int at = m.heap[0], last = m.heap[--size];
@@ -203,7 +203,7 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
         put(i, last);
       }
       int stand = at % per, x = place[at / per] % S, y = place[at / per] / S;
-      for (int i = 0; i < count; i++) if (x == goals[i][0] && y == goals[i][1]) goal = at;
+      for (int i : upTo{count}) if (x == goals[i][0] && y == goals[i][1]) goal = at;
       if (goal >= 0) break;
       int side = stand / groups, d = pushDir(side), c = m.cost[at];
       if (c > 60000) return false;
@@ -213,10 +213,10 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
       if (m.back[at] == NEVER || m.back[at] / per == at / per) continue;
       // Other places that can push from here. The ants stand beside the crate now, so a small search will do.
       int other[4 * STANDS], others = 0;
-      for (int t = 0; t < per; t++) {
+      for (int t : upTo{per}) {
         if (t == stand || !pushes(x, y, t)) continue;
         bool no = false;
-        for (int i = 0; i < banned; i++) no |= bans[i].state == at && bans[i].stand == t;
+        for (int i : upTo{banned}) no |= bans[i].state == at && bans[i].stand == t;
         if (!no) other[others++] = t;
       }
       if (!others) continue;
@@ -229,16 +229,16 @@ inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int
       while (head < tail) {
         int q = queue[head++], u = q % FIELD, v = q / FIELD;
         if (far[q] >= STEPS) break;               // too far to rehearse; and 255 means not reached
-        for (int k = 0; k < 4; k++) {
+        for (int k : upTo{4}) {
           int a = u + DX[k], e = v + DY[k];
           if (a < 0 || e < 0 || a >= w || e >= h || far[e * FIELD + a] != 255 || !inside(ox + a, oy + e)) continue;
           if (solid[oy + e][ox + a] || s.has(a - PAD, e - PAD)) continue;
           far[e * FIELD + a] = far[q] + 1; queue[tail++] = e * FIELD + a;
         }
       }
-      for (int i = 0; i < others; i++) {
+      for (int i : upTo{others}) {
         int most = 0;
-        for (int j = 0; j < 4; j++) {
+        for (int j : upTo{4}) {
           const int *q = s.slot[other[i] / groups][other[i] % groups][j];
           int f = far[(q[1] + PAD) * FIELD + q[0] + PAD];
           if (f > most) most = f;

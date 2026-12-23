@@ -12,11 +12,11 @@ static bool goalTaken[S][S];
 // Walls, unknown tiles and all crates but one.
 inline void layObstacles(int except) {
   each([](int x, int y) { solid[y][x] = !floorAt(x, y); });
-  for (int c = 0; c < crates; c++) if (c != except)
-    for (int i = 0; i < shapes[c].n; i++) solid[nowY[c] + shapes[c].y[i]][nowX[c] + shapes[c].x[i]] = true;
+  for (int c : upTo{crates}) if (c != except)
+    for (int i : upTo{shapes[c].n}) solid[nowY[c] + shapes[c].y[i]][nowX[c] + shapes[c].x[i]] = true;
 }
 inline void layParked(const Rect &b, const Plan &p) {
-  for (int i = 0; i < p.parks; i++) solid[b.y + p.park[i] / b.w][b.x + p.park[i] % b.w] = true;
+  for (int i : upTo{p.parks}) solid[b.y + p.park[i] / b.w][b.x + p.park[i] % b.w] = true;
 }
 
 // Every place where all tiles of a crate would lie on goal tiles. Goal areas that touch each other can
@@ -24,7 +24,7 @@ inline void layParked(const Rect &b, const Plan &p) {
 inline bool findGoals(const Rect &b) {
   int tiles = 0, needed = 0;
   for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) tiles += (grid[y][x] & GOAL) != 0;
-  for (int c = 0; c < crates; c++) {
+  for (int c : upTo{crates}) {
     const Shape &s = shapes[c];
     needed += s.n; goalCount[c] = 0;
     for (int y = b.y; y + s.h <= b.y + b.h; y++) for (int x = b.x; x + s.w <= b.x + b.w; x++) {
@@ -39,7 +39,7 @@ inline bool findGoals(const Rect &b) {
   return needed == tiles;
 }
 inline void takeGoal(int c, int x, int y, bool on) {
-  for (int i = 0; i < shapes[c].n; i++) goalTaken[y + shapes[c].y[i]][x + shapes[c].x[i]] = on;
+  for (int i : upTo{shapes[c].n}) goalTaken[y + shapes[c].y[i]][x + shapes[c].x[i]] = on;
 }
 
 // Depth-first search over the order, nearest crate first. All other crates are obstacles.
@@ -52,23 +52,23 @@ struct Order {
   bool go(int hx, int hy, int left) {
     if (!left) return true;
     layObstacles(-1);
-    int reached = -1 - search(hx, hy, [&](int x, int y) { return !solid[y][x]; }, nowhere);
+    int reached = reach(hx, hy, [&](int x, int y) { return !solid[y][x]; });
     // Only the arrangement matters, not how it came about. Crates of one shape are interchangeable. The
     // crew counts by the area it can walk in: a crate may close a passage behind it or ahead of it.
     unsigned h = S * S;
-    for (int i = 0; i < reached; i++) if (order[i] < h) h = order[i];
-    for (int c = 0; c < crates; c++) {
+    for (int i : upTo{reached}) if (order[i] < h) h = order[i];
+    for (int c : upTo{crates}) {
       int kind = 0;
       while (!sameShape(shapes[kind], shapes[c])) kind++;
       unsigned one = 2166136261u;
       for (int v : {nowX[c], nowY[c], left >> c & 1, kind}) one = mix(one, v);
       h += one ^ one >> 15;
     }
-    for (int i = 0; i < known; i++) if (dead[i] == h) return false;
+    for (int i : upTo{known}) if (dead[i] == h) return false;
     int far[MAX_CRATES];
-    for (int c = 0; c < crates; c++) {
+    for (int c : upTo{crates}) {
       far[c] = 9999;
-      if (left >> c & 1) for (int i = 0; i < shapes[c].n; i++) for (int k = 0; k < 4; k++) {
+      if (left >> c & 1) for (int i : upTo{shapes[c].n}) for (int k : upTo{4}) {
         int x = nowX[c] + shapes[c].x[i] + DX[k], y = nowY[c] + shapes[c].y[i] + DY[k];
         if (seen[y][x] && dist[y][x] < far[c]) far[c] = dist[y][x];
       }
@@ -76,13 +76,13 @@ struct Order {
     int tried = 0;
     while (true) {
       int c = -1;
-      for (int i = 0; i < crates; i++) if (!(tried >> i & 1) && far[i] < 9999 && (c < 0 || far[i] < far[c])) c = i;
+      for (int i : upTo{crates}) if (!(tried >> i & 1) && far[i] < 9999 && (c < 0 || far[i] < far[c])) c = i;
       if (c < 0) break;
       tried |= 1 << c;
       int open[MOST_GOALS][2], count = 0;
-      for (int g = 0; g < goalCount[c]; g++) {
+      for (int g : upTo{goalCount[c]}) {
         bool clear = true;
-        for (int i = 0; i < shapes[c].n; i++) clear = clear && !goalTaken[goals[c][g][1] + shapes[c].y[i]][goals[c][g][0] + shapes[c].x[i]];
+        for (int i : upTo{shapes[c].n}) clear = clear && !goalTaken[goals[c][g][1] + shapes[c].y[i]][goals[c][g][0] + shapes[c].x[i]];
         if (clear) { open[count][0] = goals[c][g][0]; open[count++][1] = goals[c][g][1]; }
       }
       while (count) {
@@ -108,8 +108,8 @@ struct Order {
 // The route for step k of a plan, with all crates and parked ants where they will be by then.
 // The crew comes from (hx, hy). Every pusher works this out for itself, and gets the same answer.
 inline bool planStep(const Rect &b, const Plan &p, int k, int hx, int hy) {
-  for (int c = 0; c < crates; c++) { nowX[c] = homeX[c]; nowY[c] = homeY[c]; }
-  for (int i = 0; i < k; i++) { nowX[p.crate[i]] = b.x + p.goal[i] % b.w; nowY[p.crate[i]] = b.y + p.goal[i] / b.w; }
+  for (int c : upTo{crates}) { nowX[c] = homeX[c]; nowY[c] = homeY[c]; }
+  for (int i : upTo{k}) { nowX[p.crate[i]] = b.x + p.goal[i] % b.w; nowY[p.crate[i]] = b.y + p.goal[i] / b.w; }
   int c = p.crate[k], goal[1][2] = {{b.x + p.goal[k] % b.w, b.y + p.goal[k] / b.w}};
   layObstacles(c);
   layParked(b, p);
@@ -120,17 +120,17 @@ inline bool planStep(const Rect &b, const Plan &p, int k, int hx, int hy) {
 // from: tiles where they stand. who[slot] = index into from.
 inline void assignSlots(const Shape &s, int cx, int cy, int stand, const int (*from)[2], int *who) {
   int walk[4][4], best = 1 << 30;
-  for (int i = 0; i < 4; i++) {
-    search(from[i][0], from[i][1], [&](int x, int y) { return !solid[y][x] && !s.has(x - cx, y - cy); }, nowhere);
-    for (int j = 0; j < 4; j++) {
+  for (int i : upTo{4}) {
+    reach(from[i][0], from[i][1], [&](int x, int y) { return !solid[y][x] && !s.has(x - cx, y - cy); });
+    for (int j : upTo{4}) {
       const int *q = s.slot[stand / 4][stand % 4][j];
       walk[i][j] = seen[cy + q[1]][cx + q[0]] ? dist[cy + q[1]][cx + q[0]] : 999;
     }
   }
-  for (int code = 0; code < 256; code++) {
+  for (int code : upTo{256}) {
     int r[4] = {code & 3, code >> 2 & 3, code >> 4 & 3, code >> 6}, used = 0, sum = 0;
-    for (int i = 0; i < 4; i++) { used |= 1 << r[i]; sum += walk[i][r[i]] * walk[i][r[i]]; }  // squares favour equal walks
-    if (used == 15 && sum < best) { best = sum; for (int i = 0; i < 4; i++) who[r[i]] = i; }
+    for (int i : upTo{4}) { used |= 1 << r[i]; sum += walk[i][r[i]] * walk[i][r[i]]; }  // squares favour equal walks
+    if (used == 15 && sum < best) { best = sum; for (int i : upTo{4}) who[r[i]] = i; }
   }
 }
 
@@ -140,9 +140,9 @@ inline bool planAll(const Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
   p.home = (hy - b.y) * b.w + hx - b.x;
   wipe(goalTaken);
   int left = (1 << crates) - 1;
-  for (int c = 0; c < crates; c++) {
+  for (int c : upTo{crates}) {
     nowX[c] = homeX[c]; nowY[c] = homeY[c];
-    for (int g = 0; g < goalCount[c]; g++) if (goals[c][g][0] == homeX[c] && goals[c][g][1] == homeY[c]) {
+    for (int g : upTo{goalCount[c]}) if (goals[c][g][0] == homeX[c] && goals[c][g][1] == homeY[c]) {
       left &= ~(1 << c); takeGoal(c, homeX[c], homeY[c], true); break;
     }
   }
@@ -152,19 +152,19 @@ inline bool planAll(const Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
     avoidNothing();
     p.parks = 0; *legs = 0;
     int x0 = hx, y0 = hy;
-    for (int k = 0; k < p.crates; k++) {
+    for (int k : upTo{p.crates}) {
       const Shape &s = shapes[p.crate[k]];
       if (!planStep(b, p, k, x0, y0)) return false;
       if (route.legs > *legs) *legs = route.legs;
       int x = nowX[p.crate[k]], y = nowY[p.crate[k]];
-      auto sweep = [&] { for (int i = 0; i < s.n; i++) avoidTile(x + s.x[i], y + s.y[i], margin); };
+      auto sweep = [&] { for (int i : upTo{s.n}) avoidTile(x + s.x[i], y + s.y[i], margin); };
       auto places = [&](int stand) { return s.slot[stand / 4][stand % 4]; };
       sweep();
-      for (int l = 0; l < route.legs; l++) {
+      for (int l : upTo{route.legs}) {
         int d = pushDir(route.stand[l] / 4);
         if (l && route.stand[l] != route.stand[l - 1] && rehearse(s, x, y, places(route.stand[l - 1]), places(route.stand[l])))
-          for (int i = 0; i < 4; i++) for (int t = 0; t <= dance.length; t++) avoidTile(dance.at[i][t] % S, dance.at[i][t] / S, 0);
-        for (int j = 0; j < route.len[l]; j++) { x += DX[d]; y += DY[d]; sweep(); }
+          for (int i : upTo{4}) for (int t = 0; t <= dance.length; t++) avoidTile(dance.at[i][t] % S, dance.at[i][t] / S, 0);
+        for (int j : upTo{route.len[l]}) { x += DX[d]; y += DY[d]; sweep(); }
       }
       const int *end = places(route.stand[route.legs - 1])[1];
       x0 = x + end[0]; y0 = y + end[1];
@@ -173,7 +173,7 @@ inline bool planAll(const Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
     // Best where nobody has to cross the crew's way to get there: two streams in a narrow lane would jam.
     const int from[2] = {hx, hy};
     if (pick(p.crate[0], n, false, place, from) < n && pick(p.crate[0], n, false, place) < n) return false;
-    for (int i = 0; i < n; i++) p.park[i] = (place[i][1] - b.y) * b.w + place[i][0] - b.x;
+    for (int i : upTo{n}) p.park[i] = (place[i][1] - b.y) * b.w + place[i][0] - b.x;
     p.parks = n;
     // Parked ants must not cut anything off, also once the crates have moved.
     bool good = true;

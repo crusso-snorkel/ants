@@ -10,7 +10,11 @@ template <class A, class B> void copy(A &to, const B &from) {
   __builtin_memcpy(&to, &from, sizeof to);
 }
 
-enum Phase { EXPLORE, CREW, SPARE, LATE, HALT, LOST };
+// for (int i : upTo{n}): 0 .. n-1. n is looked at once, so it must not change on the way.
+struct Up { int i; constexpr int operator*() const { return i; } constexpr void operator++() { i++; } constexpr bool operator!=(Up o) const { return i < o.i; } };
+struct upTo { int n; constexpr Up begin() const { return {0}; } constexpr Up end() const { return {n}; } };
+
+enum Phase { EXPLORE, CREW, SPARE, LATE, HALT, LOST, DEPOT };
 enum Act { STAY, WALK, PUSH, RESET };
 enum Family { UNKNOWN, SOLIDS, PIANO, ARC };
 enum Why { NONE, NOT_MAZE, MAP_FULL, CRATE_SHAPE, NO_ROUTE, CONFLICT };
@@ -27,6 +31,9 @@ static_assert(2 + VALUES * 15 - 1 <= 1024, "memory limit");
 
 struct Rect {
   int x, y, w, h;  // w == 0: nothing yet
+  int atX(int i) const { return x + i % w; }        // the tile with this number, counted row by row
+  int atY(int i) const { return y + i / w; }
+  int number(int a, int b) const { return (b - y) * w + a - x; }
   bool has(int a, int b) const { return a >= x && a < x + w && b >= y && b < y + h; }
   void add(int a, int b) {
     if (!w) { x = a; y = b; w = h = 1; return; }
@@ -45,6 +52,7 @@ struct Plan {
   int hash, go, home, crew[4];                     // home: where the route search started. crew[slot] = ID
   int crates, crate[MAX_CRATES], goal[MAX_CRATES]; // which crate next, and where its corner belongs
   int parks, park[IDS];                            // one place for each ant that is not in the crew
+  int pack, packs, meet;                           // stage B: this is part pack of packs; where the next part is met
 };
 struct State {
   int T, x, y, frame, id;          // turn, position at the start of the turn, frame ID, ant ID
@@ -56,6 +64,8 @@ struct State {
   int tried;                       // hashes of maps that did not fit
   int roster, present, acks;       // ID sets: heard of, at their spots, holding the same plan
   int high;                        // heard of, IDs from 30 up: only where the family's limit is higher
+  int moves;                       // twice the depots that failed under me as their host; a crew that failed counts half
+  int born;                        // the reset window in which this attempt, or its depot, began
   int last, abort, trail;          // turn of the last progress; trouble; crew paint was seen
   Plan plan;
   int turn, cx, cy, slot, begun, fill;  // which crate of the plan, its corner now, my place at it, side change since
@@ -94,7 +104,7 @@ template <class IO> constexpr void fields(IO &io, State &s) {
   io(s.errors, 2);
   io(s.roster, IDS);
   io(s.last, 15);
-  io(s.trail, 1);
+  io(s.trail, 1); io(s.moves, 3); io(s.born, 7);
   io(s.abort, 1);
   io(s.box.w, 8);
   if (s.box.w) {
@@ -117,10 +127,13 @@ template <class IO> constexpr void fields(IO &io, State &s) {
     io(p.go, 15);
     io(s.acks, IDS);
     io(p.home, 15);
-    for (int i = 0; i < 4; i++) io(p.crew[i], 5);
+    for (int i : upTo{4}) io(p.crew[i], 5);
     io(p.crates, 4);
     for (int i = 0; i < p.crates && i < MAX_CRATES; i++) { io(p.crate[i], 4); io(p.goal[i], 15); }
-    io(p.parks, 5);
+    int form = p.pack ? 31 : p.parks;             // 31 parked ants do not exist: a pack
+    io(form, 5);
+    if (form == 31) { io(p.pack, 4); io(p.packs, 4); io(p.meet, 15); form = 0; }
+    p.parks = form;
     for (int i = 0; i < p.parks && i < IDS; i++) io(p.park[i], 15);
   }
   if (s.phase == SPARE) io(s.slot, 5);             // its parking place
