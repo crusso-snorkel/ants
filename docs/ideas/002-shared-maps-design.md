@@ -1,6 +1,6 @@
 # 002: Larger mazes: code the map first, share it only when it no longer fits
 
-Status: design, Dec 22, 2026. Nothing here is built. Not reviewed. Builds on `001-maze-design.md` and replaces the shared-map outline in its section 7.
+Status, Dec 22, 2026: **stage A is built and solves mazes 1, 3, 4, 8, 9 and 10**. Stage B is still only a design. The design was reviewed by Codex, agy and Grok; the stage A code has not been reviewed. Where stage A differs from sections 2, 3 and 5, the section "Result: stage A" at the end is right. Builds on `001-maze-design.md` and replaces the shared-map outline in its section 7.
 
 ## Summary
 
@@ -235,6 +235,62 @@ Its two uses stay: checking pushes and noticing resets. A third is held back in 
 2. Is a 1,300-bit district the right size, or should ants keep more free room?
 3. For stage B, is "home is the frame's origin" better than meeting at the first crate seen?
 
-## Result
+## Result: stage A
 
-Not built.
+Built Dec 22, 2026. No kill rule was hit. Numbers are in `experiments/007-stage-a/`.
+
+| Maze | Result | Turns | Peak memory, bytes of 1,024 | Peak map, bits of 1,800 | Seconds | Wrong positions or map tiles |
+|---|---|---|---|---|---|---|
+| 1 | solved | 495 | 376 | 424 | 0.3 | 0 |
+| 3 | solved | 1,079 | 455 | 544 | 0.7 | 0 |
+| 4 | solved | 861 | 472 | 728 | 0.7 | 0 |
+| 8 | solved | 2,181 | 685 | 1,232 | 4.2 | 0 |
+| 9 | solved | 3,019 | 782 | 1,352 | 6.1 | 0 |
+| 10 | solved | 3,013 | **862** | 1,320 | 7.3 | 0 |
+
+Real engine, mazes played one after another, twice, with the same turns both times.
+
+### The four blockers from the reviews
+
+1. **Static memory.** The coder's counts were 384 KB, as the reviewers said. They now take 132 KB: one-byte counts, and 256 entries instead of 16,384 for the smallest context.
+   The planner shares that memory, because the two never run at the same time. Totals: 104,480 bytes of WASM (limit 2 MiB), 16 pages or 1 MiB at the start (limit 16 MiB),
+   and 4.9 KB of the 64 KiB stack, measured natively. The slowest single call takes about 0.1 second natively. **16 pages is exactly the kit's limit for its fast path, so new tables will lose it.**
+2. **Planner.** A heap replaces the slow scan, and the 2,048-tile cap is gone. All 14 development mazes plan in under half a second with sanitizers on, and every push of every plan was replayed.
+3. **Reset colours are gone.** An ant remembers which of the 25 tiles around its start are walls. Before a reset it walks to a place that looks different. If the view then looks like the start,
+   the reset happened. This needs no paint and nothing about other ants, so it holds at any team size. An ant that finds no such place does not call `reset()`, which blocks it for everyone.
+4. **Maze 10 peaks at 862 bytes** in the real engine, and 868 with forced failures. It stays in stage A.
+
+### What else differs from the design
+
+- **Memory.** State and map are one stream of bits. Fields are stored only in the phases that need them. An exploring ant has 225 bytes for its map. The longest possible memory is 1,021 bytes.
+- **Overflow.** A merge that does not fit is left out, and the ant goes on exploring. If its own view does not fit, it stands still and never paints. That is what happens on mazes 12 to 20.
+- **Finished maps are put in one form:** whatever nobody can walk to is wall. So equal boards give equal maps and plans.
+- **Odd crates came along with several crates**, because both need the same planner. On each side the planner may choose among up to four groups of four places.
+- **Side changes** are rehearsed step by step for all four ants, and a change that does not work is ruled out.
+- **Order.** The host searches the order and the goals of all crates, then publishes order, goals and parking places. Each pusher works out the route for its next crate itself. The crew goes from crate to crate without returning.
+- **After a failed attempt the team gathers in another place**, because the same game would fail the same way.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| Made-up mazes on seeds not used while fixing: 1 to 5 crates, square and odd, 22x22 to 46x46 | 270 of 270 solved |
+| Made-up mazes with a late ant, a map conflict, an abort or stubborn spares | 160 of 160 solved. The old build failed 11 of 60 with a late ant |
+| Forced failures on maze 1 (19) and mazes 8, 9 and 10 (6) | 25 of 25 solved |
+| Boards that cannot be solved, 15,000 turns | 3 of 3 left alone: no paint, no `done()` |
+| Mazes 12 to 20, Sokoban, Piano Movers: 30 development tasks, 20,000 turns | No errors, paint, `done()` or resets. At most 971 bytes |
+| ARC: 443 development tasks, 1,000 turns | No errors. Paint and `done()` were not checked, only the end of the game |
+| Unit checks, plans and 14 whole games under sanitizers | Pass |
+
+About 1,000 more made-up games were played while fixing. They exposed nine problems, all fixed: mostly ants blocking each other in narrow places, and one map kept in the wrong place after a conflict.
+
+### Known limits
+
+1. **Each crate is moved once, all the way.** If two crates block each other, the ants stop and wait. One made-up maze of 300 (seed 32, 4 odd crates) was left unsolved: its crates can go home one by one by a looser check, but the planner found no order.
+2. **Ragged walls.** A map over 1,800 bits needs stage B. A small hidden maze with ragged walls would fail.
+3. **Made-up mazes are friendlier than real ones** in one way: their corridors are at least six tiles wide.
+4. Ants with an ID of 30 or more give up, so such a team cannot finish.
+
+## Result: stage B
+
+Not built. The reviews ask for a protocol experiment first: two or more separate groups, a keeper that refuses, a change of host, and resets halfway through a handover.

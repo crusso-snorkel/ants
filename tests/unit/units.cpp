@@ -2,146 +2,149 @@
 #include "fake_engine.hpp"
 #include "ants.hpp"
 #include "../../src/main.cpp"
-#include <fstream>
-#include <vector>
+#include <random>
 #define CHECK(x) do { if (!(x)) { printf("FAILED line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
+static std::mt19937 rng(1);
+static int pick(int n) { return (int)(rng() % (unsigned)n); }
 
-static void clearView() { for (auto &t : tiles) t = FakeTile{}; }
-static State read(int ant) { int was = current; current = ant; State s; load(memory, s); current = was; return s; }
-static void write(int ant, State &s) { int was = current; current = ant; save(s); current = was; }
+// Every turn starts with fresh C++ state in the engine.
+static void forget() { me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0; codeSize = 0; __builtin_memset(grid, 0, sizeof grid); }
+static Action turn(int ant) { forget(); current = ant; return step(); }
+static void clearView() { for (auto &t : tiles) t = FakeTile{}; tiles[12].object = 4; }
 static void put(int ant, int dx, int dy) { tiles[12 + 5 * dy + dx].object = 4; tiles[12 + 5 * dy + dx].ant = ant; }
+static void store(int ant, State s) {
+  Writer w; fields(w, s);
+  for (int i = 0; i < s.size; i++) { int b = raw[i]; w(b, 8); }
+  memories[ant].clear();
+  for (int i = 0; i * 31 < w.at && i < VALUES; i++) memories[ant][std::string(1, KEYS[i])] = (int)outgoing[i];
+}
+static State load(int ant) { State s{}; int was = current; current = ant; Reader<ants::Memory> r{memory}; fields(r, s); current = was; return s; }
+static int bytes(int ant) { int n = 1; for (auto &[k, v] : memories[ant]) n += 5 + (int)std::to_string(v).size(); return n; }  // {"A":1,"B":2}
+static bool legal(Action a) { return (unsigned)a <= (unsigned)paint(3) + 64; }
 static State fresh(int id, int x, int y) {
   State s{};
-  s.T = 10; s.x = x; s.y = y; s.sx = s.sy = MID; s.frame = s.id = id; s.family = SOLIDS;
+  s.T = 10; s.x = x; s.y = y; s.sx = s.sy = MID; s.frame = s.id = id; s.family = SOLIDS; s.roster = 63;
   return s;
 }
 
-// Fix 1: boxes that leave the grid, both in a neighbour's memory and after our own frame change.
-static void bounds() {
-  int cases = 0, halts = 0;
-  for (int x : {0, 3, 4, 100, 135, 150, 200, 255}) for (int y : {0, 3, 80, 140, 255}) for (int w : {0, 1, 3, 29, 60, 127}) {
-    clearView(); memories[0].clear(); memories[1].clear();
-    State other = fresh(0, 80, 80), mine = fresh(1, 80, 80);
-    other.box = {x, y, w, 14}; other.crate = {x, y, 4, 4}; other.goal = {y, x, 4, 4};
-    write(0, other); write(1, mine); put(0, 1, 0); current = 1;
-    step();
-    State s = read(1); cases++;
-    CHECK(s.phase == HALT || s.box.w == 0 || validBox(s.box));
-  }
-  // Our own box is fine, but the frame to adopt moves its far corner, or its near corner, off the grid.
-  for (int shift : {-120, -76, -73, -40, 0, 40, 60, 70, 76, 120}) for (int axis : {0, 1}) {
-    clearView(); memories[0].clear(); memories[1].clear();
-    State mine = fresh(1, 80, 80);
-    write(1, mine); current = 1;
-    step();                                         // stores the 5x5 view as a 7x7 box
-    State other = fresh(0, 81 + (axis ? 0 : shift), 80 + (axis ? shift : 0));
-    other.T = 11;
-    if (other.x < 0 || other.x > 255 || other.y < 0 || other.y > 255) continue;
-    write(0, other); put(0, 1, 0);
-    step();
-    State s = read(1); cases++;
-    CHECK(s.phase == HALT || (s.frame == 0 && validBox(s.box) && s.x == 80 + (axis ? 0 : shift)));
-    halts += s.phase == HALT;
-    // The low edge must not be refused when it is legal: floor may start exactly at EDGE.
-    if (shift == -73) CHECK(s.phase != HALT);
-    if (shift == -76) CHECK(s.phase == HALT);
-  }
-  CHECK(halts >= 4);
-  printf("bounds: %d cases, %d refused frame changes\n", cases, halts);
-}
-
-// Fix 2: a crate with holes must never look like a crate that a crew has moved.
-static void shapes() {
-  const char *odd[][4] = {{"####", "####", "##..", "##.."}, {"####", "#..#", "#..#", "#..#"}, {".##.", "####", "####", ".##."}, {"#...", "#...", "#...", "####"}, {"####", "####", "####", "####"}};
-  for (int c = 0; c < 5; c++) {
-    clearView(); memories[0].clear(); current = 0;
-    bool late = false;
-    State s = fresh(0, 0, 0);
-    s.roster = 63; s.sx = 70;
-    // Teleport all round the crate, looking from every free tile within two of it.
-    for (int round = 0; round < 2; round++) for (int y = 77; y <= 85; y++) for (int x = 77; x <= 85; x++) {
-      auto crate = [&](int a, int b) { return a >= 80 && b >= 80 && a < 84 && b < 84 && odd[c][b - 80][a - 80] == '#'; };
-      if (crate(x, y)) continue;
-      s.x = x; s.y = y; s.act = STAY; s.T = 11;
-      write(0, s);
-      for (int v = -2; v <= 2; v++) for (int u = -2; u <= 2; u++) tiles[12 + 5 * v + u] = FakeTile{0, crate(x + u, y + v) ? 2 : 0};
-      tiles[12].object = 4;
-      step(); s = read(0);
-      late |= s.phase == LATE;
-      CHECK(s.phase != HALT);
+static void codec() {
+  int kept = 0, full = 0;
+  static unsigned char was[S][S];
+  for (int n = 0; n < 1500; n++) {
+    int w = 1 + pick(n % 3 ? 45 : SPAN), h = 1 + pick(n % 3 ? 45 : SPAN), noise = n % 5 ? pick(12) : pick(1000), kind = pick(4);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+      int v = kind == 0 ? pick(16) : (x % 7 && y % 7) || (x * 7 + y * 3) % 11 == 0 ? 1 : 2;
+      if (kind == 1 && (x + y) / 20 % 3 == 0) v = 0;
+      if (kind == 2 && v == 1 && x % 13 < 4 && y % 17 < 4) v |= CRATE;
+      if (pick(1000) < noise) v = pick(3);
+      if ((v & 3) != FLOOR) v = (v & 3) == 3 ? WALL : v & 3;
+      was[y][x] = cells[y][x] = v;
     }
-    CHECK(!late);
-    if (c < 4) CHECK(s.why == CRATE_SHAPE);
-    if (c == 4) {                                   // solid: once it has moved, the ant is late
-      CHECK(!s.why && (s.solid & RIM) == RIM);
-      s.x = 79; s.y = 81; write(0, s); clearView(); tiles[12].object = 4;
-      step(); CHECK(read(0).phase == LATE);
+    encode(w, h);
+    if (codeSize < 0) { full++; continue; }
+    CHECK(codeSize <= MAP_BYTES); kept++;
+    __builtin_memset(cells, 0, sizeof cells);
+    decode(w, h);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) CHECK(cells[y][x] == was[y][x]);
+  }
+  CHECK(kept > 300 && full > 300);
+  for (int n = 0; n < 1500; n++) {                 // any bytes must decode to something harmless
+    codeSize = pick(MAP_BYTES + 1);
+    for (int i = 0; i < codeSize; i++) code[i] = pick(256);
+    int w = 1 + pick(S), h = 1 + pick(S);
+    decode(w, h);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) CHECK((cells[y][x] & 3) < 3 && ((cells[y][x] & 3) == FLOOR || cells[y][x] < 3));
+  }
+  printf("codec: %d maps came back equal, %d refused as too big, 1500 corrupt ones read\n", kept, full);
+}
+
+// The fullest memory the solver can write stays under the limit, and everything comes back.
+static void storage() {
+  State s = fresh(29, 1000, 1000);
+  s.phase = CREW; s.T = 20000; s.box = {300, 300, 154, 154}; s.present = s.roster = (1 << IDS) - 1; s.act = WALK; s.rivals = 0xffffff;
+  s.plan.hash = 0x3fffffff; s.plan.crates = 5; s.plan.parks = 10; s.legs = 20; s.size = 0; s.home = 0x1ffffff;
+  for (int i = 0; i < 10; i++) s.plan.park[i] = 32767 - i;
+  for (int i = 0; i < 20; i++) { s.stand[i] = 15 - i % 3; s.len[i] = 63 - i; }
+  s.size = (CAPACITY - stateBits(s)) / 8;
+  if (s.size > MAP_BYTES) s.size = MAP_BYTES;
+  for (int i = 0; i < s.size; i++) raw[i] = 255;
+  store(29, s);
+  State t = load(29);
+  CHECK(t.T == s.T && t.id == 29 && t.present == s.present && t.plan.hash == s.plan.hash && t.legs == 20 && t.home == s.home);
+  for (int i = 0; i < 10; i++) CHECK(t.plan.park[i] == s.plan.park[i]);
+  for (int i = 0; i < 20; i++) CHECK(t.stand[i] == s.stand[i] && t.len[i] == s.len[i]);
+  int most = 1; for (int i = 0; i < VALUES; i++) most += 5 + 10;
+  CHECK(most <= 1024 && bytes(29) <= most);
+  printf("storage: at most %d bytes for %d values, map budget %d bytes\n", most, VALUES, MAP_BYTES);
+}
+
+// Whatever a neighbour's memory says, the ant acts legally and keeps a sound memory of its own.
+static void neighbours() {
+  int adopted = 0;
+  for (int n = 0; n < 20000; n++) {
+    clearView(); memories[0].clear(); memories[1].clear();
+    for (int v = -2; v <= 2; v++) for (int u = -2; u <= 2; u++) if (u || v) tiles[12 + 5 * v + u].object = pick(6) ? 0 : 1 + pick(2);
+    State mine = fresh(1, MID + pick(300) - 150, MID + pick(300) - 150), other = fresh(0, pick(1024), pick(1024));
+    if (n % 4) { other.x = mine.x + 1 + pick(200) - 100; other.y = mine.y + pick(200) - 100; }
+    mine.T = 2 + pick(20000);
+    store(1, mine);
+    if (n % 2) turn(1);                             // now it has a map of its own
+    other.phase = pick(6); other.act = pick(3) ? STAY : pick(4); other.frame = pick(3); other.why = pick(6);
+    other.box = {pick(1024), pick(1024), pick(256), pick(256)};
+    if (n % 3) other.box = {other.x - pick(150), other.y - pick(150), 3 + pick(150), 3 + pick(150)};
+    other.whole = pick(2); other.size = pick(n % 5 ? MAP_BYTES + 1 : 512); other.hash = pick(1 << 20);
+    if (other.size > MAP_BYTES) other.size = 0;
+    for (int i = 0; i < other.size; i++) raw[i] = n % 7 ? pick(256) : pick(4);
+    if (!pick(3)) { other.present = pick(1 << 30); other.plan.hash = pick(1 << 30); other.plan.crates = pick(16); other.plan.parks = pick(32); for (int &p : other.plan.park) p = pick(1 << 15); }
+    if (n % 11 == 0) { for (int i = 0; i < VALUES; i++) memories[0][std::string(1, KEYS[i])] = pick(1 << 30) * 2 + pick(2); }
+    else store(0, other);
+    put(0, 1, 0);
+    for (int k = 0; k < 3; k++) {
+      CHECK(legal(turn(1)));
+      State s = load(1);
+      CHECK(s.phase == HALT || (s.size <= MAP_BYTES && s.box.w <= SPAN && s.box.h <= SPAN));
+      CHECK(bytes(1) <= 1024);
+      adopted += s.frame == 0;
     }
   }
-  printf("shapes: 4 odd crates never late, 1 solid crate late after it moved\n");
+  CHECK(adopted > 1000);
+  printf("neighbours: 20000 odd neighbours, %d turns in their frame\n", adopted);
 }
 
-// Fix 3: an ant with a conflict still answers resets, and starts afresh after one.
-static void conflict() {
-  clearView(); memories[0].clear(); current = 0;
-  State s = fresh(0, 90, 90);
-  s.T = 100; s.errors = 1; s.roster = 63; s.frame = 0;
-  write(0, s); tiles[12].object = 4;
-  CHECK(step() == wait()); CHECK(read(0).phase == LOST);
-  s = read(0); s.T = 254; write(0, s);
-  CHECK(step() == paint(3)); tiles[12].paint = 3;
-  CHECK(step() == reset()); tiles[12].paint = -1;
-  step(); s = read(0);
-  CHECK(s.phase == EXPLORE && s.epoch == 1 && !s.errors && !s.why);
-  printf("conflict: lost, resets, explores again\n");
-}
-
-// Fix 4: no paint and no reset at any window once the board is known to be unsupported.
-static void windows() {
-  for (int why : {NONE, CRATE_SHAPE, NO_ROUTE}) for (int T : {8190, 8191, 14334, 14335, 254, 255}) {
-    clearView(); memories[0].clear(); current = 0;
-    State s = fresh(0, 90, 90);
-    s.T = T; s.roster = 63; s.why = why;
-    write(0, s); tiles[12].object = 4; tiles[12].paint = T % 2 ? 3 : -1;
-    Action a = step();
-    if (why || T < 8000) CHECK(a != reset() && a < paint(0));
-    else CHECK(a == (T % 2 ? reset() : paint(3)));
+// The view after a reset window tells every ant whether the reset happened, whatever its team size.
+static void resets() {
+  for (int happens : {0, 1}) for (int ids : {4, 8, 14, 29}) {
+    clearView(); tiles[0].object = 1; tiles[4].object = 1;       // walls that the start does not have
+    State s = fresh(ids, MID + 9, MID);
+    s.T = 14335; s.home = 1 << 3; s.roster = (1 << (ids + 1)) - 1; s.errors = 0; s.phase = LATE; s.trail = 1; s.epoch = 2;
+    store(ids, s);
+    CHECK(turn(ids) == reset());
+    if (happens) { clearView(); tiles[3].object = 1; }
+    turn(ids); s = load(ids);
+    CHECK(s.epoch == 2 + happens && (s.phase == EXPLORE) == happens && s.x == (happens ? MID : MID + 9));
   }
-  printf("windows: only supported boards use the fallback\n");
-}
-
-// Fix 5: a route that needs more than 15 legs, on a board given as text. Replays the legs.
-static void route(const char *file) {
-  std::ifstream in(file);
-  std::vector<std::string> rows; std::string line;
-  while (std::getline(in, line)) rows.push_back(line);
-  me = State{};
-  for (auto &row : grid) for (auto &t : row) t = 0;
-  for (int y = 0; y < (int)rows.size(); y++) for (int x = 0; x < (int)rows[y].size(); x++) {
-    char c = rows[y][x];
-    grid[y + 20][x + 20] = c == '#' ? 2 : 1;
-    if (c == '$') me.crate.add(x + 20, y + 20);
-    if (c == '.') me.goal.add(x + 20, y + 20);
+  clearView();                                       // at a look-alike place it must not call reset()
+  State s = fresh(3, MID + 9, MID);
+  s.T = 14335; s.home = 0; s.phase = LATE; s.trail = 1; store(3, s);
+  CHECK(turn(3) == wait());
+  for (int why : {NONE, CRATE_SHAPE, NO_ROUTE, MAP_FULL}) {      // a board that is not supported is left alone
+    clearView(); tiles[0].object = 1;
+    s = fresh(3, MID + 9, MID); s.T = 14335; s.why = why; store(3, s);
+    CHECK((turn(3) == reset()) == (why == NONE));
   }
-  me.box = floorBox();
-  int hx = 0, hy = 0;                               // any floor tile clear of the crate
-  for (int y = 20; y < 140 && !hx; y++) for (int x = 20; x < 140 && !hx; x++)
-    if (floorAt(x, y) && (abs(x - me.crate.x) > 7 || abs(y - me.crate.y) > 7)) { hx = x; hy = y; }
-  CHECK(planRoute(me, hx, hy));
-  int x = me.crate.x, y = me.crate.y, pushes = 0;
-  alongRoute(me, [&](int a, int b) {
-    x = a; y = b; pushes++;
-    for (int i = 0; i < 16; i++) CHECK(floorAt(a + i % 4, b + i / 4));
-  });
-  CHECK(x == me.goal.x && y == me.goal.y);
-  State keep = me; current = 0; write(0, keep); State back_ = read(0);
-  CHECK(back_.legs == keep.legs);
-  for (int i = 0; i < keep.legs; i++) CHECK(back_.side[i] == keep.side[i] && back_.len[i] == keep.len[i]);
-  printf("route %s: %d legs, %d pushes\n", file, me.legs, pushes - 1);
+  printf("resets: told apart for teams of 5 to 30, never called at a look-alike place\n");
 }
 
-int main(int argc, char **argv) {
-  bounds(); shapes(); conflict(); windows();
-  for (int i = 1; i < argc; i++) route(argv[i]);
-  puts("ok");
+// A crate that comes or goes shows that a crew exists, but done() waits for a real sign of one.
+static void late() {
+  clearView(); tiles[14].object = 2;
+  State s = fresh(2, MID, MID); store(2, s); turn(2);
+  tiles[14].object = 0;
+  turn(2); CHECK(load(2).phase == LATE);
+  CHECK(turn(2) == wait());
+  tiles[7].paint = 1;
+  CHECK(turn(2) == done());
+  printf("late: waits, then agrees to done() after seeing crew paint\n");
 }
+
+int main() { codec(); storage(); neighbours(); resets(); late(); puts("ok"); }

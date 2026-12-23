@@ -1,0 +1,6 @@
+{"made_up": "201 4 TEST_LATE=1200", "mazes": 30, "ok": 30, "turns_median": 1353, "turns_max": 1997}
+{"made_up": "202 4 TEST_LATE=1350", "mazes": 30, "ok": 30, "turns_median": 1444, "turns_max": 1987}
+{"made_up": "203 4 TEST_CONFLICT=60", "mazes": 30, "ok": 30, "turns_median": 2173, "turns_max": 2651}
+{"made_up": "204 4 TEST_ABORT=300", "mazes": 30, "ok": 30, "turns_median": 651, "turns_max": 821}
+{"made_up": "205 5 crates=3 TEST_LATE=1400", "mazes": 20, "ok": 20, "turns_median": 2053, "turns_max": 3549}
+{"made_up": "206 5 crates=3 TEST_STUBBORN", "mazes": 20, "ok": 20, "turns_median": 955, "turns_max": 1515}

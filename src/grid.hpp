@@ -1,54 +1,37 @@
-// The ant's map: 0 unknown, 1 floor (also under crates), 2 wall. Stored as a dense box around the
-// known floor plus one tile, 18 base-3 digits per value, so a value has at most 9 decimal digits.
+// The working map and searches on it. The grid is a window on the shared frame: every turn it is laid
+// so that the map box is in the middle. Positions in memory count in the frame, positions in the code
+// count in the grid.
 #pragma once
-#include <initializer_list>
-#include "state.hpp"
+#include "codec.hpp"
 
 constexpr int DX[4] = {0, 1, 0, -1}, DY[4] = {-1, 0, 1, 0};  // N E S W
-constexpr int S = 160, MID = 80, EDGE = 4;
-constexpr int SLOTS = 47, PER_SLOT = 18;
-static const char MAP_KEYS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstu";
-static_assert(sizeof MAP_KEYS == SLOTS + 1, "one key per slot");
-// { } + map entries "A":999999999, + reserved entries "0":2147483647, less the last comma.
-static_assert(2 + SLOTS * 14 + META_KEYS * 15 - 1 <= 1024, "memory limit");
+constexpr int MID = 512, EDGE = 3, SPAN = S - 2 * EDGE;       // an ant starts at (MID, MID) in its own frame
 
 // Large arrays are static: they live in linear memory, not on the 64 KiB stack.
-static unsigned char grid[S][S], other[S][S];
+static unsigned char grid[S][S], spare_[S][S];
+static bool crateNow[S][S];  // where crates are believed to stand this turn
 
 inline bool inside(int x, int y) { return x >= EDGE && y >= EDGE && x < S - EDGE && y < S - EDGE; }
-inline bool floorAt(int x, int y) { return x >= 0 && y >= 0 && x < S && y < S && grid[y][x] == 1; }
-// Is the whole rectangle, with this many tiles around it, where floor may be stored?
-inline bool holds(const Rect &r, int margin) {
-  return r.x - margin >= EDGE && r.y - margin >= EDGE && r.x + r.w + margin <= S - EDGE && r.y + r.h + margin <= S - EDGE;
-}
+inline bool floorAt(int x, int y) { return x >= 0 && y >= 0 && x < S && y < S && (grid[y][x] & 3) == FLOOR; }
+inline bool holds(const Rect &r) { return r.x >= EDGE && r.y >= EDGE && r.x + r.w <= S - EDGE && r.y + r.h <= S - EDGE; }
 
-template <class M> void unpack(const M &m, const Rect &b, unsigned char (*g)[S]) {
-  int n = 0, v = 0;
-  for (int y = b.y; y < b.y + b.h; y++)
-    for (int x = b.x; x < b.x + b.w; x++, n++) {
-      if (n % PER_SLOT == 0) { char k[2] = {MAP_KEYS[n / PER_SLOT], 0}; v = m[k]; }
-      if (x >= 0 && y >= 0 && x < S && y < S) g[y][x] = v % 3;
-      v /= 3;
-    }
-}
-inline Rect floorBox() {
+inline Rect knownBox() {
   Rect r{};
-  for (int y = 1; y < S - 1; y++)
-    for (int x = 1; x < S - 1; x++)
-      if (grid[y][x] == 1) r.add(x, y);
-  return r.w ? Rect{r.x - 1, r.y - 1, r.w + 2, r.h + 2} : r;
+  for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) if (grid[y][x]) r.add(x, y);
+  return r;
 }
-inline bool fits(const Rect &b) { return b.w < 128 && b.h < 128 && b.w * b.h <= SLOTS * PER_SLOT; }
-// A map box reaches one tile past the floor on every side, so both of its corners are checked.
-inline bool validBox(const Rect &b) { return b.w >= 3 && b.h >= 3 && fits(b) && holds(b, -1); }
-inline void pack(const Rect &b) {
-  int size = b.w * b.h;
-  for (int n = 0; n < size; n += PER_SLOT) {
-    int v = 0;
-    for (int i = n + PER_SLOT - 1; i >= n; i--) v = v * 3 + (i < size ? grid[b.y + i / b.w][b.x + i % b.w] : 0);
-    char k[2] = {MAP_KEYS[n / PER_SLOT], 0};
-    memory[k] = v;
-  }
+// Codes the part of the grid inside b. codeSize is -1 if it does not fit in an exploring ant's memory.
+inline void encodeGrid(const Rect &b) {
+  for (int y = 0; y < b.h; y++) for (int x = 0; x < b.w; x++) cells[y][x] = grid[b.y + y][b.x + x];
+  encode(b.w, b.h);
+}
+// Hash of the tiles themselves and where they lie in the frame, never of the coded bits.
+inline int hashGrid(const Rect &b, int baseX, int baseY) {
+  unsigned h = 2166136261u;
+  for (int v : {b.x + baseX, b.y + baseY, b.w, b.h}) h = (h ^ (unsigned)v) * 16777619u;
+  for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) h = (h ^ grid[y][x]) * 16777619u;
+  h ^= h >> 15;
+  return (h & 0xFFFFF) | 1;
 }
 
 // Breadth-first search from one tile. After it, seen[y][x] is true for reached tiles, order[] holds
@@ -56,9 +39,9 @@ inline void pack(const Rect &b) {
 static bool seen[S][S];
 static short dist[S][S];
 static unsigned char way[S][S];
-static int order[S * S];
+static unsigned short order[S * S];
 template <class Open, class Goal> int search(int x, int y, Open open, Goal goal) {
-  for (auto &row : seen) for (bool &b : row) b = false;
+  __builtin_memset(seen, 0, sizeof seen);
   int head = 0, tail = 0;
   order[tail++] = y * S + x; seen[y][x] = true; dist[y][x] = 0; way[y][x] = 4;
   while (head < tail) {
@@ -73,3 +56,4 @@ template <class Open, class Goal> int search(int x, int y, Open open, Goal goal)
   }
   return -1 - tail;  // not found; -1 - result tiles were reached
 }
+inline bool nowhere(int, int) { return false; }

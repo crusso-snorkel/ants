@@ -348,3 +348,5 @@ Reserved values take 20 entries again, so the limit is 959 bytes.
 
 **Known weakness.** If the team leaves without a missing ant, that ant may see the crate in two places and give up on the board without knowing that a crew exists.
 Then no reset works. That is the 11 of 60 above. It needs an ant to be missing for over 1,000 turns, which never happened without forcing it.
+
+**Update, Dec 22, 2026.** Stage A in `002-shared-maps-design.md` replaced the map format, reset colours, planner and crate handling described here. The weakness above no longer shows: 80 of 80 made-up mazes with a late ant were solved.

@@ -176,7 +176,16 @@ def main():
     a.out.mkdir(parents=True, exist_ok=True)
     if a.replay:
         a.replay.mkdir(parents=True, exist_ok=True)
-    detail = a.out / f"{run_id}.jsonl"
+    # Runs that start in the same second must not share a file, so the first one to create it owns it.
+    base, n = run_id, 1
+    while True:
+        detail = a.out / f"{run_id}.jsonl"
+        try:
+            detail.touch(exist_ok=False)
+            break
+        except FileExistsError:
+            n += 1
+            run_id = f"{base}-{n}"
     results, stopped, began = [], None, time.monotonic()
     print(f"{'task':>4}  {'family':<8}{'result':<8}{'turns':>7}{'seconds':>10}  reason", flush=True)
     with detail.open("w") as out:

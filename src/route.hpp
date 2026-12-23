@@ -1,117 +1,269 @@
-// The ring of 20 tiles around a 4x4 crate, and the shortest pushing route.
-// Ring tiles are numbered clockwise from the top-left corner. Side s (N E S W) has tiles 5s+1..5s+4.
-// Changing side moves all four pushers the same number of ring steps, so they never pass each other.
+// The shortest way to push one crate somewhere, with everything else in the way standing still.
 #pragma once
-#include "grid.hpp"
+#include "shapes.hpp"
 
-constexpr int SIDE = 4, RING = 20;
-inline void ringTile(int i, int cx, int cy, int &x, int &y) {
-  i = (i % RING + RING) % RING;
-  int s = i / 5, k = i % 5 - 1;  // k == -1: the corner before side s
-  if (s == 0) { x = cx + k; y = cy - 1; }
-  else if (s == 1) { x = cx + SIDE; y = cy + k; }
-  else if (s == 2) { x = cx + SIDE - 1 - k; y = cy + SIDE; }
-  else { x = cx - 1; y = cy + SIDE - 1 - k; }
-}
-inline int ringIndex(int x, int y, int cx, int cy) {
-  for (int i = 0; i < RING; i++) { int a, b; ringTile(i, cx, cy, a, b); if (a == x && b == y) return i; }
-  return -1;
-}
-inline bool ringFree(int from, int to, int cx, int cy) {
-  for (int i = from; i <= to; i++) { int x, y; ringTile(i, cx, cy, x, y); if (!floorAt(x, y)) return false; }
-  return true;
-}
-inline int pushDir(int side) { return (side + 2) & 3; }
+static bool solid[S][S];                          // walls, unknown tiles, other crates, parked ants
 
-constexpr int PLAN_TILES = 2048;  // independent of how much map one ant can store
-constexpr int STATES = PLAN_TILES * 4;
-static int cost[STATES], back[STATES];
-static bool closed[STATES];
-static int trail[STATES];
+// ---- Changing sides: four ants walk from one group of places to another, rehearsed step by step ----
+constexpr int FIELD = 32, PAD = 4, STEPS = 48;    // a window around the crate
+static struct { int length, to[4], arrive[4]; unsigned short at[4][STEPS + 1]; } dance;  // tiles as y * S + x
 
-// Dijkstra over (crate corner, pushing side). hx, hy: where the crew starts from. Fills the legs.
-inline bool planRoute(State &s, int hx, int hy) {
-  const Rect &b = s.box;
-  auto id = [&](int x, int y, int side) { return ((y - b.y) * b.w + x - b.x) * 4 + side; };
-  auto fit = [&](int x, int y) {
-    for (int v = 0; v < SIDE; v++) for (int u = 0; u < SIDE; u++) if (!floorAt(x + u, y + v)) return false;
-    return true;
+// Fills dance. Ants are interchangeable, so the farthest free place is filled first, by the nearest ant.
+inline bool rehearse(const Shape &s, int cx, int cy, const int (*from)[2], const int (*to)[2]) {
+  int ox = cx - PAD, oy = cy - PAD;
+  auto cell = [&](int x, int y) { return (y - oy) * FIELD + x - ox; };
+  auto open = [&](int x, int y) {
+    return x >= ox && y >= oy && x < ox + FIELD && y < oy + FIELD && inside(x, y) && !solid[y][x] && !s.has(x - cx, y - cy);
   };
-  int n = b.w * b.h * 4;
-  if (n > STATES) return false;
-  for (int i = 0; i < n; i++) { cost[i] = 1 << 28; back[i] = -1; closed[i] = false; }
-  s.legs = 0;
-  if (s.crate.x == s.goal.x && s.crate.y == s.goal.y) return true;
-  // First side: every slot must be reachable while the other three are taken.
-  for (int side = 0; side < 4; side++) {
-    if (!ringFree(5 * side + 1, 5 * side + 4, s.crate.x, s.crate.y)) continue;
-    int far = 0;
-    for (int i = 0; i < 4 && far >= 0; i++) {
-      int gx, gy;
-      ringTile(5 * side + 1 + i, s.crate.x, s.crate.y, gx, gy);
-      int at = search(hx, hy, [&](int x, int y) {
-        if (x == gx && y == gy) return true;
-        if (!floorAt(x, y) || s.crate.has(x, y)) return false;
-        int r = ringIndex(x, y, s.crate.x, s.crate.y);
-        return !(r > 5 * side && r < 5 * side + 5);
-      }, [&](int x, int y) { return x == gx && y == gy; });
-      if (at < 0) far = -1;
-      else if (dist[gy][gx] > far) far = dist[gy][gx];
-    }
-    if (far >= 0) cost[id(s.crate.x, s.crate.y, side)] = far + 4;
+  bool planned[4] = {}, filled[4] = {};
+  int start[4], target[4];
+  for (int i = 0; i < 4; i++) {
+    start[i] = (cy + from[i][1]) * S + cx + from[i][0]; target[i] = (cy + to[i][1]) * S + cx + to[i][0];
+    if (!open(start[i] % S, start[i] / S) || !open(target[i] % S, target[i] / S)) return false;
   }
-  int goal = -1;
-  while (true) {
-    int at = -1;
-    for (int i = 0; i < n; i++) if (!closed[i] && cost[i] < 1 << 28 && (at < 0 || cost[i] < cost[at])) at = i;
-    if (at < 0) return false;
-    closed[at] = true;
-    int side = at & 3, x = b.x + (at >> 2) % b.w, y = b.y + (at >> 2) / b.w;
-    if (x == s.goal.x && y == s.goal.y) { goal = at; break; }
-    auto relax = [&](int to, int c) { if (cost[at] + c < cost[to]) { cost[to] = cost[at] + c; back[to] = at; } };
-    int d = pushDir(side), nx = x + DX[d], ny = y + DY[d];
-    if (fit(nx, ny)) relax(id(nx, ny, side), 2);
-    for (int k = 1; k < 4; k++) {
-      if (ringFree(5 * side + 1, 5 * (side + k) + 4, x, y)) relax(id(x, y, (side + k) & 3), 5 * k + 4);
-      if (ringFree(5 * (side - k) + 1, 5 * side + 4, x, y)) relax(id(x, y, (side - k) & 3), 5 * k + 4);
-    }
-  }
-  int m = 0;
-  for (int at = goal; at >= 0; at = back[at]) trail[m++] = at;
-  for (int i = m - 1, prev = -1; i >= 0; prev = trail[i--]) {
-    int side = trail[i] & 3;
-    bool turned = prev < 0 || side != (prev & 3);
-    if (turned || s.len[s.legs - 1] == 63) {
-      if (s.legs == MAX_LEGS) return false;
-      int l = s.legs++;
-      s.side[l] = side; s.len[l] = 0; s.ccw[l] = 0;
-      if (prev >= 0 && turned) {
-        int from = prev & 3, k = (side - from) & 3, x = b.x + (prev >> 2) % b.w, y = b.y + (prev >> 2) / b.w;
-        bool cw = ringFree(5 * from + 1, 5 * (from + k) + 4, x, y);
-        bool cc = ringFree(5 * (from - (4 - k)) + 1, 5 * from + 4, x, y);
-        s.ccw[l] = cc && (!cw || 4 - k < k);
+  dance.length = 0;
+  for (int round = 0; round < 4; round++) {
+    // Distances from every free ant, with the other waiting ants in the way.
+    int far[4], best = -1, who = -1;
+    for (int j = 0; j < 4; j++) far[j] = 9999;
+    int nearest[4] = {-1, -1, -1, -1};
+    for (int i = 0; i < 4; i++) {
+      if (planned[i]) continue;
+      search(start[i] % S, start[i] / S, [&](int x, int y) {
+        for (int j = 0; j < 4; j++) if (!planned[j] && start[j] == y * S + x) return false;
+        return open(x, y);
+      }, nowhere);
+      for (int j = 0; j < 4; j++) {
+        if (filled[j] || !seen[target[j] / S][target[j] % S]) continue;
+        int d = dist[target[j] / S][target[j] % S];
+        if (d < far[j]) { far[j] = d; nearest[j] = i; }
       }
     }
-    if (prev >= 0 && !turned) s.len[s.legs - 1]++;
+    for (int j = 0; j < 4; j++) if (!filled[j] && nearest[j] >= 0 && (best < 0 || far[j] > far[best])) best = j;
+    if (best < 0) return false;
+    who = nearest[best];
+    // Search in space and time. No tile may be used within one turn of another ant using it, because
+    // an ant cannot enter a tile that was occupied when the turn began.
+    auto clash = [&](int tile, int t) {
+      for (int i = 0; i < 4; i++) {
+        if (i == who) continue;
+        if (!planned[i]) { if (start[i] == tile) return true; continue; }
+        for (int k = t - 1; k <= t + 1; k++) if (dance.at[i][k < 0 ? 0 : k > STEPS ? STEPS : k] == tile) return true;
+      }
+      return false;
+    };
+    auto stays = [&](int t) {
+      for (int k = t; k <= STEPS; k++) if (clash(target[best], k)) return false;
+      return true;
+    };
+    __builtin_memset(scratch.steps, 255, sizeof scratch.steps);
+    static unsigned short now[FIELD * FIELD], next[FIELD * FIELD];
+    int n = 1, end = -1;
+    now[0] = start[who]; scratch.steps[0][cell(start[who] % S, start[who] / S)] = 4;
+    for (int t = 0; t <= STEPS && end < 0; t++) {
+      int m = 0;
+      for (int i = 0; i < n && end < 0; i++) {
+        if (now[i] == target[best] && stays(t)) { end = t; break; }
+        if (t == STEPS) continue;
+        for (int k = 0; k < 5; k++) {
+          int x = now[i] % S + (k < 4 ? DX[k] : 0), y = now[i] / S + (k < 4 ? DY[k] : 0);
+          if (!open(x, y) || scratch.steps[t + 1][cell(x, y)] != 255 || clash(y * S + x, t + 1)) continue;
+          scratch.steps[t + 1][cell(x, y)] = k; next[m++] = y * S + x;
+        }
+      }
+      for (int i = 0; i < m; i++) now[i] = next[i];
+      n = m;
+    }
+    if (end < 0) return false;
+    int at = target[best];
+    for (int t = STEPS; t > end; t--) dance.at[who][t] = at;
+    for (int t = end; t >= 0; t--) {
+      dance.at[who][t] = at;
+      int k = scratch.steps[t][cell(at % S, at / S)];
+      if (k < 4) at -= DY[k] * S + DX[k];
+    }
+    dance.to[who] = best; dance.arrive[who] = end;
+    if (end > dance.length) dance.length = end;
+    planned[who] = filled[best] = true;
   }
   return true;
 }
-// Calls visit(x, y) for every crate position along the route.
-template <class V> void alongRoute(const State &s, V visit) {
-  int x = s.crate.x, y = s.crate.y;
-  visit(x, y);
-  for (int i = 0; i < s.legs; i++)
-    for (int j = 0; j < s.len[i]; j++) { int d = pushDir(s.side[i]); x += DX[d]; y += DY[d]; visit(x, y); }
+
+// ---- The route ----
+struct Route { int turns, approach, fill, legs, stand[MAX_LEGS], len[MAX_LEGS]; int endX, endY; };  // stand = 4 * side + group
+
+// In what order can ants that come from (hx, hy) take four places beside a crate? In a gap one tile wide
+// the deepest must be first. fill: the places, deepest first, two bits each; bit 8: any order will do.
+// Returns the longest walk, or -1 if some place cannot be reached.
+inline int fillOrder(const Shape &s, int cx, int cy, const int (*slot)[2], int hx, int hy, int &fill) {
+  int at[4], most = 0, alone = 0;
+  bool open[4] = {};
+  for (int i = 0; i < 4; i++) at[i] = (cy + slot[i][1]) * S + cx + slot[i][0];
+  auto blocked = [&](int x, int y) {
+    for (int i = 0; i < 4; i++) if (!open[i] && at[i] == y * S + x) return true;
+    return solid[y][x] || s.has(x - cx, y - cy);
+  };
+  int tail = -1 - search(hx, hy, [&](int x, int y) { return !blocked(x, y); }, nowhere), head = tail;
+  fill = 0;
+  // Backwards: the last ant finds the other three places taken, the one before it two, and so on.
+  for (int left = 3; left >= 0; left--) {
+    int who = -1, far = 0;
+    for (int i = 0; i < 4; i++) {
+      if (open[i]) continue;
+      int x = at[i] % S, y = at[i] / S, d = x == hx && y == hy ? 0 : 9999;
+      for (int k = 0; k < 4; k++) if (seen[y + DY[k]][x + DX[k]] && dist[y + DY[k]][x + DX[k]] < d) d = dist[y + DY[k]][x + DX[k]] + 1;
+      if (d == 9999) continue;
+      if (left == 3) alone++;
+      if (who < 0 || d < far) { who = i; far = d; }
+    }
+    if (who < 0) return -1;
+    fill |= who << (2 * left);
+    if (far > most) most = far;
+    open[who] = true;
+    if (!seen[at[who] / S][at[who] % S]) { seen[at[who] / S][at[who] % S] = true; dist[at[who] / S][at[who] % S] = far; order[tail++] = at[who]; }
+    for (; head < tail; head++) for (int k = 0; k < 4; k++) {
+      int x = order[head] % S + DX[k], y = order[head] / S + DY[k];
+      if (!inside(x, y) || seen[y][x] || blocked(x, y)) continue;
+      seen[y][x] = true; dist[y][x] = dist[y - DY[k]][x - DX[k]] + 1; order[tail++] = y * S + x;
+    }
+  }
+  if (alone == 4) fill |= 256;
+  return most;
 }
-// Hash of everything the crew must agree on. Uses unpacked tiles, never the JSON text.
-inline int planHash(const State &s) {
-  unsigned h = 2166136261u;
-  auto add = [&](int v) { h = (h ^ (unsigned)v) * 16777619u; };
-  for (const Rect *r : {&s.box, &s.crate, &s.goal}) { add(r->x); add(r->y); add(r->w); add(r->h); }
-  for (int y = s.box.y; y < s.box.y + s.box.h; y++) for (int x = s.box.x; x < s.box.x + s.box.w; x++) add(floorAt(x, y));
-  for (int c : s.crew) add(c);
-  add(s.legs); add(s.present); add(s.epoch); add(s.frame);
-  for (int i = 0; i < s.legs; i++) { add(s.side[i]); add(s.len[i]); add(s.ccw[i]); }
-  h ^= h >> 15;
-  return (h & 0x3fffffff) | 1;  // never zero: zero means no plan
+
+// Moves the crate from (cx, cy) to one of the goals (corners), for a crew that comes from (hx, hy).
+// Each leg is a group of places and a number of pushes.
+inline bool planRoute(const Shape &s, int cx, int cy, const int (*goals)[2], int count, int hx, int hy, const Rect &b, Route &out) {
+  int wide = b.w * b.h, groups = PLAN_STATES / (wide * 4);
+  if (!groups) return false;
+  if (groups > STANDS) groups = STANDS;
+  int per = groups * 4, n = wide * per;
+  Search &m = scratch.plan;
+  constexpr int NEVER = 65535, MOST_BANS = 24;
+  static unsigned char fits[S][S];                // 0: not checked, 1: yes, 2: no
+  __builtin_memset(fits, 0, sizeof fits);
+  auto fit = [&](int x, int y) {
+    if (!inside(x, y) || !inside(x + s.w - 1, y + s.h - 1)) return false;
+    if (!fits[y][x]) {
+      fits[y][x] = 1;
+      for (int i = 0; i < s.n; i++) if (solid[y + s.y[i]][x + s.x[i]]) { fits[y][x] = 2; break; }
+    }
+    return fits[y][x] == 1;
+  };
+  // Can four ants stand there and push the crate one tile?
+  auto pushes = [&](int x, int y, int stand) {
+    int side = stand / groups, g = stand % groups, d = pushDir(side);
+    if (g >= s.stands[side] || !fit(x + DX[d], y + DY[d])) return false;
+    for (int i = 0; i < 4; i++) {
+      int u = x + s.slot[side][g][i][0], v = y + s.slot[side][g][i][1];
+      if (!inside(u, v) || solid[v][u]) return false;
+    }
+    return true;
+  };
+  auto id = [&](int x, int y, int stand) { return ((y - b.y) * b.w + x - b.x) * per + stand; };
+
+  static int first[4 * STANDS];
+  for (int stand = 0; stand < per; stand++) {
+    int fill, far = pushes(cx, cy, stand) ? fillOrder(s, cx, cy, s.slot[stand / groups][stand % groups], hx, hy, fill) : -1;
+    first[stand] = far < 0 ? NEVER : far + 4;
+  }
+
+  static struct { int state, stand; } bans[MOST_BANS];  // side changes that failed the rehearsal
+  for (int banned = 0; banned < MOST_BANS;) {
+    int size = 0;
+    for (int i = 0; i < n; i++) { m.cost[i] = NEVER; m.back[i] = NEVER; m.where[i] = NEVER; }
+    auto put = [&](int i, int v) { m.heap[i] = v; m.where[v] = i; };
+    auto less = [&](int a, int c) { return m.cost[a] < m.cost[c] || (m.cost[a] == m.cost[c] && a < c); };
+    auto relax = [&](int v, int c, int from) {
+      if (c >= m.cost[v]) return;
+      m.cost[v] = c; m.back[v] = from;
+      int i = m.where[v] == NEVER ? size++ : m.where[v];
+      for (; i && less(v, m.heap[(i - 1) / 2]); i = (i - 1) / 2) put(i, m.heap[(i - 1) / 2]);
+      put(i, v);
+    };
+    for (int stand = 0; stand < per; stand++) if (first[stand] < NEVER) relax(id(cx, cy, stand), first[stand], NEVER);
+    int goal = -1;
+    while (size) {
+      int at = m.heap[0], last = m.heap[--size];
+      if (size) {
+        int i = 0;
+        while (true) {
+          int c = 2 * i + 1;
+          if (c >= size) break;
+          if (c + 1 < size && less(m.heap[c + 1], m.heap[c])) c++;
+          if (!less(m.heap[c], last)) break;
+          put(i, m.heap[c]); i = c;
+        }
+        put(i, last);
+      }
+      int stand = at % per, x = b.x + at / per % b.w, y = b.y + at / per / b.w;
+      for (int i = 0; i < count; i++) if (x == goals[i][0] && y == goals[i][1]) goal = at;
+      if (goal >= 0) break;
+      int side = stand / groups, d = pushDir(side), c = m.cost[at];
+      if (c > 60000) return false;
+      if (pushes(x, y, stand)) relax(id(x + DX[d], y + DY[d], stand), c + 2, at);
+      // A first leg without a push would leave nobody sure that all four have arrived.
+      if (m.back[at] == NEVER) continue;
+      // Other places that can push from here. The ants stand beside the crate now, so a small search will do.
+      int other[4 * STANDS], others = 0;
+      for (int t = 0; t < per; t++) {
+        if (t == stand || !pushes(x, y, t)) continue;
+        bool no = false;
+        for (int i = 0; i < banned; i++) no |= bans[i].state == at && bans[i].stand == t;
+        if (!no) other[others++] = t;
+      }
+      if (!others) continue;
+      static unsigned short queue[FIELD * FIELD];
+      static unsigned char far[FIELD * FIELD];
+      __builtin_memset(far, 255, sizeof far);
+      int ox = x - PAD, oy = y - PAD, head = 0, tail = 0, w = s.w + 2 * PAD, h = s.h + 2 * PAD;
+      const int *mine = s.slot[side][stand % groups][1];
+      queue[tail++] = (mine[1] + PAD) * FIELD + mine[0] + PAD; far[queue[0]] = 0;
+      while (head < tail) {
+        int q = queue[head++], u = q % FIELD, v = q / FIELD;
+        for (int k = 0; k < 4; k++) {
+          int a = u + DX[k], e = v + DY[k];
+          if (a < 0 || e < 0 || a >= w || e >= h || far[e * FIELD + a] != 255 || !inside(ox + a, oy + e)) continue;
+          if (solid[oy + e][ox + a] || s.has(a - PAD, e - PAD)) continue;
+          far[e * FIELD + a] = far[q] + 1; queue[tail++] = e * FIELD + a;
+        }
+      }
+      for (int i = 0; i < others; i++) {
+        int most = 0;
+        for (int j = 0; j < 4; j++) {
+          const int *q = s.slot[other[i] / groups][other[i] % groups][j];
+          int f = far[(q[1] + PAD) * FIELD + q[0] + PAD];
+          if (f > most) most = f;
+        }
+        if (most < 255) relax(at - stand + other[i], c + most + 5, at);
+      }
+    }
+    if (goal < 0) return false;
+    // Turn the chain of states into legs, last state first.
+    static unsigned short chain[4096];
+    int steps = 0;
+    out.turns = m.cost[goal];
+    for (int at = goal; at != NEVER; at = m.back[at]) { if (steps == 4096) return false; chain[steps++] = at; }
+    out.legs = 0; out.endX = b.x + goal / per % b.w; out.endY = b.y + goal / per / b.w;
+    bool good = true;
+    for (int i = steps - 1; i >= 0; i--) {
+      int stand = chain[i] % per, before = i + 1 < steps ? chain[i + 1] % per : -1;
+      bool turned = stand != before;
+      if (turned || out.len[out.legs - 1] == 63) {
+        if (out.legs == MAX_LEGS) return false;
+        out.stand[out.legs] = 4 * (stand / groups) + stand % groups; out.len[out.legs++] = 0;
+      }
+      if (before >= 0 && !turned) out.len[out.legs - 1]++;
+      if (before >= 0 && turned) {
+        int x = b.x + chain[i] / per % b.w, y = b.y + chain[i] / per / b.w;
+        // The rehearsal overwrites the search tables, which are no longer needed.
+        if (!rehearse(s, x, y, s.slot[before / groups][before % groups], s.slot[stand / groups][stand % groups])) {
+          bans[banned].state = chain[i + 1]; bans[banned++].stand = stand;
+          good = false; break;
+        }
+      }
+    }
+    if (good) { out.approach = first[out.stand[0] / 4 * groups + out.stand[0] % 4]; fillOrder(s, cx, cy, s.slot[out.stand[0] / 4][out.stand[0] % 4], hx, hy, out.fill); return true; }
+  }
+  return false;
 }

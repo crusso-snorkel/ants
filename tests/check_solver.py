@@ -3,8 +3,8 @@
 
   check_solver.py maze            maze 1: solved, every belief right, memory under the limit
   check_solver.py faults          maze 1 with failures forced on purpose; it must still be solved
-  check_solver.py random [N] [SEED] [CELLS] [TEST_X=V]   N made-up mazes of 4x4 cells (29x29 tiles) with random starts;
-                                  replays of failures go to scratch/
+  check_solver.py random [N] [SEED] [CELLS] [crates=2] [odd=1] [pitch=9] [rough=0.1] [TEST_X=V]
+                                  N made-up mazes of CELLS x CELLS cells with random starts; failures go to scratch/
   check_solver.py unsupported [SEED]          made-up mazes with two crates or an odd crate: no paint, no done()
   check_solver.py safety TASK...  development tasks: no error, no done(), no paint
 
@@ -47,14 +47,64 @@ def faults(part=0, parts=1):
     cases.update({f"ant 5 sleeps until turn {t}": [f"TEST_LATE={t}"] for t in range(1240, 1540, 25)})
     return all([report(name, play(KIT, 1, d), board(1)) for name, d in list(cases.items())[int(part)::int(parts)]])
 
-def make_maze(rng, cells=4, odd=None):
-    """Corridors six wide between one-tile walls, a few walls knocked out, one crate, one goal, six ants."""
-    size = 7 * cells + 1
-    wall = {(x, y) for x in range(size) for y in range(size) if x % 7 == 0 or y % 7 == 0}
+def odd_shape(rng, most):
+    """Two or three overlapping rectangles in a box of at most `most` tiles, no holes."""
+    while True:
+        cells = set()
+        for _ in range(rng.choice((2, 3))):
+            w, h = rng.randint(2, most), rng.randint(2, most)
+            x, y = rng.randint(0, most - w), rng.randint(0, most - h)
+            cells |= {(x + u, y + v) for u in range(w) for v in range(h)}
+        x0, y0 = min(x for x, _ in cells), min(y for _, y in cells)
+        cells = {(x - x0, y - y0) for x, y in cells}
+        w, h = max(x for x, _ in cells) + 1, max(y for _, y in cells) + 1
+        rows = ["".join("#" if (x, y) in cells else "." for x in range(w)) for y in range(h)]
+        part, outside = {next(iter(cells))}, {(-1, -1)}
+        for grown, inside in ((part, lambda p: p in cells), (outside, lambda p: p not in cells and -1 <= p[0] <= w and -1 <= p[1] <= h)):
+            todo = list(grown)
+            while todo:
+                x, y = todo.pop()
+                for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                    if q not in grown and inside(q): grown.add(q); todo.append(q)
+        # A side less than four tiles long has no room for four pushers.
+        if min(w, h) >= 4 and len(part) == len(cells) and len(outside) + len(cells) == (w + 2) * (h + 2): return rows
+
+def one_by_one(wall, loads):
+    """Can the crates go home one after another, each in one go? Looser than the solver's planner: it only
+    asks for four free tiles beside the crate at each push, not whether the ants can get there."""
+    parts = [[(x, y) for y, r in enumerate(l["shape"]) for x, c in enumerate(r) if c == "#"] for l in loads]
+    starts, ends = [tuple(l["start"]) for l in loads], [tuple(l["target"]) for l in loads]
+    at = lambda part, p: {(p[0] + x, p[1] + y) for x, y in part}
+    same = lambda i, j: parts[i] == parts[j]
+    def reach(i, solid):
+        goals = {ends[j] for j in range(len(loads)) if same(i, j)}
+        todo, seen, found = [starts[i]], {starts[i]}, set()
+        while todo:
+            p = todo.pop(); body = at(parts[i], p)
+            if p in goals: found.add(p)
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                q = (p[0] + dx, p[1] + dy)
+                pushers = {(x - dx, y - dy) for x, y in body} - body - solid
+                if q not in seen and len(pushers) >= 4 and not at(parts[i], q) & solid: seen.add(q); todo.append(q)
+        return found
+    def go(left, solid, used):
+        if not left: return True
+        for i in left:
+            rest = left - {i}; blocked = solid.union(*(at(parts[j], starts[j]) for j in rest))
+            for g in reach(i, blocked) - used:
+                if go(rest, solid | at(parts[i], g), used | {g}): return True
+        return False
+    return go(frozenset(range(len(loads))), frozenset(wall), frozenset())
+
+def make_maze(rng, cells=4, loads=1, odd=False, pitch=7, shapes=None, rough=0, solvable=True):
+    """Corridors between one-tile walls on a grid, a few walls knocked out, crates, goals, 4 ants + 2 per crate.
+    rough: share of wall tiles that get a bump beside them."""
+    P, size = pitch, pitch * cells + 1
+    wall = {(x, y) for x in range(size) for y in range(size) if x % P == 0 or y % P == 0}
     def knock(a, b):
         (x, y), (u, v) = min(a, b), max(a, b)
-        if x != u: wall.difference_update((7 * u, 7 * y + k) for k in range(1, 7))
-        else: wall.difference_update((7 * x + k, 7 * v) for k in range(1, 7))
+        if x != u: wall.difference_update((P * u, P * y + k) for k in range(1, P))
+        else: wall.difference_update((P * x + k, P * v) for k in range(1, P))
     todo, seen = [(rng.randrange(cells), rng.randrange(cells))], set()
     seen.add(todo[0])
     while todo:
@@ -66,38 +116,56 @@ def make_maze(rng, cells=4, odd=None):
         x, y = rng.randrange(cells), rng.randrange(cells)
         a, b = rng.choice(((0, 1), (1, 0)))
         if x + a < cells and y + b < cells: knock((x, y), (x + a, y + b))
-    for x in range(7, size - 1, 7):         # posts with no wall left
-        for y in range(7, size - 1, 7):
+    for x in range(P, size - 1, P):         # posts with no wall left
+        for y in range(P, size - 1, P):
             if not {(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)} & wall: wall.discard((x, y))
-    square = [(u, v) for u in range(4) for v in range(4)]
-    centre = lambda c: (7 * c[0] + 2, 7 * c[1] + 2)
-    crate = centre((rng.randrange(cells), rng.randrange(cells)))
-    roomy = [(x, y) for x in range(2, size - 5) for y in range(2, size - 5) if (x % 7 == 2 or y % 7 == 2)
-             and not any((x + u, y + v) in wall for u in range(-1, 5) for v in range(-1, 5)) and abs(x - crate[0]) + abs(y - crate[1]) > 6]
-    goal = rng.choice(roomy)
-    loads, ants = [{"shape": odd if odd and odd != "two" else ["####"] * 4, "start": list(crate), "target": list(goal)}], 6
-    if odd == "two":
-        ants, other = 8, next(c for c in (centre((x, y)) for x in range(cells) for y in range(cells)) if c != crate)
-        spare = rng.choice([p for p in roomy if abs(p[0] - goal[0]) > 4 or abs(p[1] - goal[1]) > 4])
-        loads.append({"shape": ["####"] * 4, "start": list(other), "target": list(spare)})
-    filled = {(l["start"][0] + u, l["start"][1] + v) for l in loads for u, v in square}
-    free = [(x, y) for x in range(size) for y in range(size) if (x, y) not in wall and (x, y) not in filled]
+    for x, y in sorted(wall):
+        if rng.random() < rough:
+            q = rng.choice(((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))
+            if 0 < q[0] < size - 1 and 0 < q[1] < size - 1: wall.add(q)
+    shapes = shapes or [odd_shape(rng, P - 3) if odd else ["####"] * 4 for _ in range(loads)]
+    tiles = lambda shape, at: {(at[0] + x, at[1] + y) for y, r in enumerate(shape) for x, c in enumerate(r) if c == "#"}
+    ring = lambda ts: {(x + u, y + v) for x, y in ts for u in (-1, 0, 1) for v in (-1, 0, 1)}
+    def put(shape, taken):
+        """A place clear of walls and of everything in taken, by one tile."""
+        for _ in range(5000):
+            at = (rng.randrange(1, size - 5), rng.randrange(1, size - 5)); t = tiles(shape, at)
+            if max(max(p) for p in t) < size - 1 and not ring(t) & (wall | taken): return at, t
+        return None
+    starts, ends, loads = set(), set(), []
+    for shape in shapes:
+        a = put(shape, starts); b = put(shape, ends | (a[1] if a else set()))
+        if not a or not b: return make_maze(rng, cells, len(shapes), odd, pitch, shapes, rough, solvable)
+        starts |= a[1]; ends |= b[1]; loads.append({"shape": shape, "start": list(a[0]), "target": list(b[0])})
+    if solvable and not one_by_one(wall, loads): return make_maze(rng, cells, len(shapes), odd, pitch, None, rough)
+    free = [(x, y) for x in range(size) for y in range(size) if (x, y) not in wall | starts]
+    reach, todo = {free[0]}, [free[0]]; free_ = set(free)
+    while todo:
+        x, y = todo.pop()
+        for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if q in free_ and q not in reach: reach.add(q); todo.append(q)
+    if len(reach) < 0.9 * len(free) or not all(any((x + a, y + b) in reach for a, b in ((0, 1), (1, 0), (0, -1), (-1, 0))) for x, y in ends): return make_maze(rng, cells, len(shapes), odd, pitch, shapes, rough, solvable)
+    ants = 4 + 2 * len(shapes)
     rows = ["".join("#" if (x, y) in wall else " " for x in range(size)) for y in range(size)]
-    return {"id": "made-up", "family": "maze", "map": rows, "mapScale": 1, "antCount": ants, "fixedStarts": [list(p) for p in rng.sample(free, ants)],
+    return {"id": "made-up", "family": "maze", "map": rows, "mapScale": 1, "antCount": ants, "fixedStarts": [list(p) for p in rng.sample(sorted(reach), ants)],
             "mazeLoads": loads}
 
-ODD = ["two", ["####", "####", "##..", "##.."], ["####", "#..#", "#..#", "#..#"], [".##.", "####", "####", ".##."]]
-def unsupported(seed=1):
+def made_up(n=40, seed=1, cells=4, *more):
+    """more: crates=2 odd=1 pitch=9 rough=0.1 turns=5000, and TEST_X=V for the solver."""
+    options = {"crates": 1, "odd": 0, "pitch": 7, "rough": 0.0, "turns": 3000}
+    defines = [m for m in more if m.startswith("TEST_")]
+    for m in more:
+        if m not in defines: k, v = m.split("="); options[k] = type(options[k])(v)
     rng = random.Random(int(seed))
-    return made_up(4, int(seed), 4, [make_maze(rng, 4, odd) for odd in ODD])      # past both fallback windows
+    tasks = [make_maze(rng, int(cells), options["crates"], bool(options["odd"]), options["pitch"], None, options["rough"]) for _ in range(int(n))]
+    return play_made_up(" ".join([str(seed), str(cells), *more]), tasks, max(options["turns"], 9500 if defines else 0), defines)
 
-def made_up(n=40, seed=1, cells=4, odd=None, defines=()):
-    rng, good, turns = random.Random(seed), [], []
-    tasks = odd or [make_maze(rng, cells) for _ in range(n)]
+def play_made_up(name, tasks, turns, defines=(), want_solved=True):
+    good, took = [], []
     with tempfile.TemporaryDirectory(dir=HERE.parent / "scratch") as tmp:
         folder = pathlib.Path(tmp) / "practice"; folder.mkdir()
         for i, t in enumerate(tasks): (folder / f"m{i}.json").write_text(json.dumps(t))
-        (folder / "order.txt").write_text("".join(f"m{i}\n" for i in range(n)))
+        (folder / "order.txt").write_text("".join(f"m{i}\n" for i in range(len(tasks))))
         pathlib.Path(tmp).chmod(0o755)
         box = subprocess.run(["docker", "run", "-d", "--rm", "-p", "127.0.0.1::8080", "-e", "TASKS=/probe", "-v", f"{tmp}:/probe:ro",
                               "kit_ants_v0150-engine"], capture_output=True, text=True, check=True).stdout.strip()
@@ -106,18 +174,34 @@ def made_up(n=40, seed=1, cells=4, odd=None, defines=()):
             engine = f"http://127.0.0.1:{port}"
             assert wait_healthy(engine, 60), "engine did not start"
             for i, t in enumerate(tasks):
-                run = play(engine, i + 1, defines, turns=15000 if odd else 9500 if defines else 3000)
-                good.append(report(f"seed {seed} maze {i}", run, t, not odd))
-                if not good[-1]: (HERE.parent / f"scratch/failed-{cells}-{seed}-{i}.json").write_text(json.dumps(run))
-                turns.append(run["ticks"])
+                run = play(engine, i + 1, defines, turns=turns)
+                good.append(report(f"{name}: maze {i}", run, t, want_solved))
+                if not good[-1]: (HERE.parent / f"scratch/failed-{name.replace(' ', '-')}-{i}.json").write_text(json.dumps({"task": t, "run": run}))
+                took.append(run["ticks"])
         finally: subprocess.run(["docker", "stop", box], capture_output=True)
-    solved = sorted(t for t, g in zip(turns, good) if g)
-    print(json.dumps({"seed": seed, "mazes": n, "ok": sum(good), "turns_median": solved and solved[len(solved) // 2], "turns_max": solved and solved[-1]}))
+    solved = sorted(t for t, g in zip(took, good) if g)
+    print(json.dumps({"made_up": name, "mazes": len(tasks), "ok": sum(good), "turns_median": solved and solved[len(solved) // 2], "turns_max": solved and solved[-1]}))
     return all(good)
+
+def touching(rng):
+    """Two crates side by side look like one crate that fits no goal."""
+    while True:
+        b = make_maze(rng, 4, 2); (x, y), size = b["mazeLoads"][0]["start"], len(b["map"])
+        taken = {(u, v) for v, r in enumerate(b["map"]) for u, c in enumerate(r) if c == "#"} | set(map(tuple, b["fixedStarts"]))
+        for dx, dy in ((4, 0), (-4, 0), (0, 4), (0, -4)):
+            tiles = {(x + dx + u, y + dy + v) for u in range(4) for v in range(4)}
+            if not tiles & taken and all(0 < a < size - 1 and 0 < c < size - 1 for a, c in tiles):
+                b["mazeLoads"][1]["start"] = [x + dx, y + dy]; return b
+
+def unsupported(seed=1):
+    """Boards that the solver must leave alone: two crates that touch, and crates with no room for four pushers."""
+    rng = random.Random(int(seed))
+    narrow = [make_maze(rng, 4, 1, False, 7, [shape], 0, False) for shape in (["###"] * 3, ["##", "##"])]
+    return play_made_up(f"unsupported {seed}", [touching(rng), *narrow], 15000, (), False)
 
 def safety(*tasks): return all([report(f"task {t}", play(KIT, t), board(t), want_solved=False) for t in map(int, tasks)])
 
 if __name__ == "__main__":
     name, *args = sys.argv[1:] or ["maze"]
-    ok = {"maze": maze, "faults": faults, "safety": safety, "unsupported": unsupported}[name](*args) if name != "random" else made_up(*map(int, args[:3]), defines=args[3:])
+    ok = {"maze": maze, "faults": faults, "safety": safety, "unsupported": unsupported}[name](*args) if name != "random" else made_up(*args)
     sys.exit(0 if ok else 1)

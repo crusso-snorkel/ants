@@ -1,9 +1,8 @@
 // Standing places that never get in the way. The same map gives every ant the same list.
 #pragma once
-#include "grid.hpp"
+#include "shapes.hpp"
 
 static bool avoid[S][S], open_[S][S];
-static int ranked[S * S];
 
 // Would taking this tile keep its free neighbours joined within the 3x3 around it?
 inline bool keepsFloor(int x, int y) {
@@ -26,22 +25,21 @@ inline bool keepsFloor(int x, int y) {
   return runs == 1;
 }
 
-// Fills out[] with up to n places near the crate, outside avoid[][]. chain: each in sight of another.
-// The first `taken` entries of out[] are already in use: the new places must not cut those off either.
+// Fills out[] with up to n places near crate c, outside avoid[][]. chain: each in sight of another.
 // Returns how many it filled. The list for a smaller n is a prefix of the list for a larger one.
-inline int pick(const Rect &crate, int n, bool chain, int (*out)[2], int taken = 0) {
-  int found = taken, fx = -1, fy = -1;
-  for (int y = crate.y - 1; y <= crate.y + crate.h && fx < 0; y++)
-    for (int x = crate.x - 1; x <= crate.x + crate.w && fx < 0; x++) {
-      bool beside = (x >= crate.x && x < crate.x + crate.w) != (y >= crate.y && y < crate.y + crate.h);
-      if (beside && floorAt(x, y)) { fx = x; fy = y; }
+// from: a tile from which to go there without crossing avoid[][], nearest first; or else null.
+inline int pick(int c, int n, bool chain, int (*out)[2], const int *from = nullptr) {
+  int found = 0, start = -1;
+  for (int i = 0; i < shapes[c].n && start < 0; i++)
+    for (int k = 0; k < 4 && start < 0; k++) {
+      int x = homeX[c] + shapes[c].x[i] + DX[k], y = homeY[c] + shapes[c].y[i] + DY[k];
+      if (floorAt(x, y) && !(grid[y][x] & CRATE)) start = y * S + x;
     }
-  if (fx < 0) return 0;
-  int reached = -1 - search(fx, fy, [&](int x, int y) { return floorAt(x, y) && !crate.has(x, y); },
-                            [](int, int) { return false; });
-  for (auto &row : open_) for (bool &b : row) b = false;
-  for (int i = 0; i < reached; i++) { ranked[i] = order[i]; open_[order[i] / S][order[i] % S] = true; }
-  for (int i = 0; i < taken; i++) open_[out[i][1]][out[i][0]] = false;
+  if (start < 0) return 0;
+  int reached = -1 - search(start % S, start / S, [&](int x, int y) { return floorAt(x, y) && !(grid[y][x] & CRATE); }, nowhere);
+  __builtin_memset(open_, 0, sizeof open_);
+  for (int i = 0; i < reached; i++) open_[order[i] / S][order[i] % S] = true;
+  if (from) reached = -1 - search(from[0], from[1], [&](int x, int y) { return open_[y][x] && !avoid[y][x]; }, nowhere);
   auto free = [&](int x, int y) {
     for (int k = 0; k < 4; k++) if (open_[y + DY[k]][x + DX[k]]) return true;
     return false;
@@ -49,7 +47,7 @@ inline int pick(const Rect &crate, int n, bool chain, int (*out)[2], int taken =
   while (found < n) {
     int i = 0;
     for (; i < reached; i++) {
-      int x = ranked[i] % S, y = ranked[i] / S;
+      int x = order[i] % S, y = order[i] / S;
       if (avoid[y][x] || !open_[y][x] || !keepsFloor(x, y)) continue;
       if (chain && found) {
         bool near = false;
@@ -66,9 +64,8 @@ inline int pick(const Rect &crate, int n, bool chain, int (*out)[2], int taken =
   }
   return found;
 }
-inline void avoidAround(const Rect &r, int margin) {
-  for (int y = r.y - margin; y < r.y + r.h + margin; y++)
-    for (int x = r.x - margin; x < r.x + r.w + margin; x++)
-      if (y >= 0 && x >= 0 && y < S && x < S) avoid[y][x] = true;
+inline void avoidTile(int x, int y, int margin) {
+  for (int v = y - margin; v <= y + margin; v++) for (int u = x - margin; u <= x + margin; u++)
+    if (v >= 0 && u >= 0 && v < S && u < S) avoid[v][u] = true;
 }
-inline void avoidNothing() { for (auto &row : avoid) for (bool &b : row) b = false; }
+inline void avoidNothing() { __builtin_memset(avoid, 0, sizeof avoid); }

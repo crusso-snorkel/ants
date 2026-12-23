@@ -1,0 +1,9 @@
+{"made_up": "101 4", "mazes": 40, "ok": 40, "turns_median": 339, "turns_max": 489}
+{"made_up": "102 3", "mazes": 40, "ok": 40, "turns_median": 215, "turns_max": 341}
+{"made_up": "103 5 crates=2 turns=6000", "mazes": 25, "ok": 25, "turns_median": 513, "turns_max": 1039}
+{"made_up": "104 6 crates=3 turns=6000", "mazes": 25, "ok": 25, "turns_median": 945, "turns_max": 1413}
+{"made_up": "105 5 crates=5 turns=6000", "mazes": 25, "ok": 25, "turns_median": 931, "turns_max": 1321}
+{"made_up": "106 4 odd=1 turns=6000", "mazes": 40, "ok": 40, "turns_median": 313, "turns_max": 463}
+{"made_up": "107 5 odd=1 crates=2 pitch=8 turns=6000", "mazes": 25, "ok": 25, "turns_median": 747, "turns_max": 1297}
+{"made_up": "108 5 odd=1 crates=4 pitch=9 turns=6000", "mazes": 25, "ok": 25, "turns_median": 1181, "turns_max": 1671}
+{"made_up": "109 4 rough=0.04 turns=6000", "mazes": 25, "ok": 25, "turns_median": 325, "turns_max": 443}

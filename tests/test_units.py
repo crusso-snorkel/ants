@@ -1,20 +1,63 @@
 #!/usr/bin/env python3
-"""Compiles tests/unit/units.cpp with sanitizers and runs it, with development maze 3 for the route check."""
-import json, pathlib, subprocess, sys, tempfile
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-KIT = ROOT / "kit_ants_v0.15.0"
-TASKS = [1, 3]
-splits = json.loads((ROOT / "experiments/splits.json").read_text())["families"]["maze"]["development"]
-assert set(TASKS) <= set(splits)
-with tempfile.TemporaryDirectory() as tmp:
-    tmp = pathlib.Path(tmp); boards = []
-    for t in TASKS:
-        d = json.loads((KIT / f"environment/tasks/train/{t:03}.json").read_text())
-        rows = [list(r) for r in d["map"]]
-        for x, y in d["targets"]: rows[y][x] = "."
-        for b in d["blocks"]:
-            for x, y in b["tiles"]: rows[y][x] = "$"
-        boards.append(tmp / f"maze{t}.txt"); boards[-1].write_text("\n".join(map("".join, rows)) + "\n")
-    subprocess.run(["clang++", "-std=c++17", "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                    "-Wno-unknown-attributes", "-Wno-ignored-attributes", "-I", KIT / "services/engine/engine/cpp", ROOT / "tests/unit/units.cpp", "-o", tmp / "units"], check=True)
-    sys.exit(subprocess.run([tmp / "units", *boards]).returncode)
+"""Runs the solver's own code natively under address and undefined-behaviour sanitizers. No engine needed.
+
+units  the map coder, the memory, odd neighbours, resets, late ants
+plan   plans every development maze and replays each push
+game   whole games: development mazes, big teams, made-up mazes, and noise that no memory can hold
+"""
+import concurrent.futures, json, pathlib, random, subprocess, sys, tempfile
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE)]
+import replay
+from check_solver import DEVELOPMENT, SPLITS, board, make_maze
+MAZES = SPLITS["maze"]["development"]
+SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
+
+def lines(name, b, *more):
+    g = replay.tiles(b); starts = b["fixedStarts"]
+    return [" ".join(map(str, (name, len(g[0]), len(g), len(starts), *more))), *("".join(chr(97 + v) for v in r) for r in g), *(f"{x} {y}" for x, y in starts)]
+
+def noise(seed, size):
+    """Floor with random wall tiles: too much detail for 1,024 bytes."""
+    rng = random.Random(seed); b = make_maze(rng, 6)
+    rows = [list(r) for r in b["map"]]
+    keep = {(x + u, y + v) for l in b["mazeLoads"] for x, y in (l["start"], l["target"]) for u in range(-2, 7) for v in range(-2, 7)} | set(map(tuple, b["fixedStarts"]))
+    for y in range(1, len(rows) - 1):
+        for x in range(1, len(rows) - 1):
+            if (x, y) not in keep and rng.random() < 0.2: rows[y][x] = "#"
+    b["map"] = ["".join(r) for r in rows]; return b
+
+def games():
+    """(name, board, turns, must it be left alone? None: it cannot be finished, but the others may try)"""
+    rng = random.Random(77)
+    for t in (1, 3, 4): yield f"maze{t}", board(t), 6000, False
+    yield "two", make_maze(rng, 4, 2, True), 6000, False
+    yield "three", make_maze(rng, 4, 3), 6000, False
+    for team in (4, 5, 11, 20, 30, 34):             # 4 looks like Sokoban; IDs from 30 up give up at once
+        b = make_maze(rng, 4); free = [[x, y] for y, r in enumerate(b["map"]) for x, c in enumerate(r) if c == " "
+                                       and all(not (0 <= x - l["start"][0] < 4 and 0 <= y - l["start"][1] < 4) for l in b["mazeLoads"])]
+        b["fixedStarts"] = rng.sample(free, team); yield f"team{team}", b, 4000, team == 4 or None if team in (4, 34) else False
+    for seed in (1, 2, 3): yield f"noise{seed}", noise(seed, 6), 2500, True
+
+def run(job):
+    kind, tool, text = job
+    r = subprocess.run([tool], input=text, text=True, capture_output=True)
+    return kind, r.returncode, r.stdout, r.stderr
+
+if __name__ == "__main__":
+    assert set(MAZES) <= DEVELOPMENT
+    with tempfile.TemporaryDirectory() as tmp, concurrent.futures.ThreadPoolExecutor(6) as pool:
+        tools = {n: f"{tmp}/{n}" for n in ("units", "plan", "game")}
+        list(pool.map(lambda n: replay.compile_unit(n, tools[n], *SANITIZE), tools))
+        cases = list(games())
+        jobs = [("units", tools["units"], ""), ("plan", tools["plan"], "\n".join([str(len(MAZES))] + [l for t in MAZES for l in lines(f"maze{t}", board(t))]) + "\n")]
+        jobs += [("game", tools["game"], "\n".join(["1"] + lines(n, b, turns)) + "\n") for n, b, turns, _ in cases]
+        bad = 0; alone = {n: l for n, _, _, l in cases}
+        for kind, code, out, err in pool.map(run, jobs):
+            print(out, end="")
+            wrong = code != 0
+            if kind == "game" and not wrong:
+                name, solved, turns, peak, paints, dones, *_ = out.split()
+                wrong = {True: (solved, paints, dones) != ("0", "0", "0"), False: solved != "1", None: solved == "1"}[alone[name]]
+            if wrong: bad += 1; print(f"FAILED {kind}: {out[-300:]} {err[-1500:]}")
+        print("ok" if not bad else f"{bad} failed"); sys.exit(bool(bad))
