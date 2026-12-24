@@ -1,19 +1,17 @@
 # Status
 
-Updated Dec 23, 2026.
+Updated Dec 24, 2026.
 
-**Stage B is in `src/`: the locked depot plus two review fixes.** `build/program.cpp` is 63,779 minified bytes (36,221 left), stage B share 28,380 of 29,000, 12 start pages (limit 13), 188,586 bytes of WASM, SHA-256 `568ae7220be4d3a53f0a75f0a6df0ec8d1002074c089402451e7d0a26209d5a4`. The fixes have not been reviewed. Nothing of the integration is committed, packaged or uploaded. Do not tune the depot. The locked build stays unchanged in `experiments/013-stage-b-final/results/locked/`.
+**Stage C Sokoban is in `src/`: the generalization fixes, the keyword `#define` aliases and the fixes from the code reviews.** `build/program.cpp` is 71,544 minified bytes (2,235 under the 73,779 cap), 231,137 bytes of WASM, 12 start pages, SHA-256 `01e7ce502bea2f9bc078a179182cfbdcf0cb6064933ce48850d2aefabdf7b97b`.
 
-- **The two fixes**, from `docs/reviews/2026-12-23-codex-stage-b-code.md` and `docs/reviews/2026-12-23-agy-stage-b-code.md`: a late ant changes to frame zero before it takes a parking map (`src/packs.hpp`), and `halve()` no longer reads before its array when a cell has no tiles (`src/depot.hpp`). The other agy findings are open: checks in `take()`, family gating, `nextPack()`, and `forget()` in the unit tests.
-- **All 14 development mazes are solved in the engine**, 14 of 14, in the same turns as the locked build. Turns: 1: 495, 3: 1079, 4: 861, 8: 2181, 9: 3113, 10: 2837, 12: 2562, 13: 3953, 15: 5005, 16: 5253, 17: 6061, 18: 6223, 19: 6451, 20: 6891. The slowest took 22 seconds.
-- **Checks on this build:** unit tests pass, and 21 of 21 forced failures on maze 1 recover. Tasks 21, 24, 36, 41, 51 and 60 ended at the turn limit without errors, paint or `done()` before the two fixes and were not run again. The other development tasks have not been run with stage B in `src/`.
-- **The tests changed with the integration:** the replay decoder reads the depot's extra fields and accepts its clipped hand-out maps, and three unit checks were updated for depot ants.
-- **`chuck1` is uploaded (score `1,139,640`, 11 hidden tasks solved in a row).** Packaged at `submissions/20261222_2019_chuck1/submission.json` from commit `a711adb` (Stage A + review fixes, `60,371` source bytes; `11 * 100,001 + (100,000 - 60,371) = 1,139,640`). It has no depot.
-- **New walls are the weakest point:** the locked build solved 34 of 40 unseen made-up mazes that need the depot (set e; version 4: 35), and 9 of 12 with many crates. Not to be chased now.
-- **Natively solved is not enough.** The first frozen build of version 4 read outside an array, and only the engine showed it. Run the sanitizers before every freeze. The locked build passed 244 of 244 games.
-- Sokoban, Piano Movers and ARC are not solved yet. Their ants wait or walk about until the turn limit.
+- **Generalization:** goal-shape templates cut touching irregular crates, solid 5x5 and 8x4 crates, and most boards where crates and goals both touch. Hidden crate tiles count as goals. The search tries weight 20 before 3 after a reset, counts fixed crates in `far` and leaves them out of stored states. A joint reset waits 8 turns, varies the split and keeps walls and goals every other reset. Plans are capped at 24, and `SOLVED` and full-map exploring ants can vote for a reset.
+- **Keyword aliases:** `tools/build.py` renames frequent keywords to short names with `#define` lines placed after the includes. On `e87768e` this cut 73,736 bytes to 67,982 with the same WASM. Source files still may not contain `#`. The build now enforces 73,779 bytes and 12 start pages.
+- **Review fixes:** the shape-kind check is back in `add()`, so two shapes that share a bounding-box corner cannot corrupt a reconstructed push. A Sokoban ant whose map no longer fits, or that has met nobody for a long time, votes for a reset. The final push is checked against what the ants see before `SOLVED`. The search stops when its budget runs out, `addPairs()` filters shifts first, and a cut is reused while pushing. `Parts` is a real member of the scratch union. `tellApart()` handles a failed `findCrates()` and oversized touching clusters. The start position is restored before `openMap()`. Details are in `docs/reviews/2026-12-23-{codex,agy,grok}-sokoban-gen.md`.
+- **Development checks on this build:** all 11 development Sokoban boards are solved in the engine (21: 1712, 22: 3524, 23: 2373, 24: 2853, 26: 1916, 27: 5128, 28: 3086, 30: 4445, 31: 1620, 32: 2344, 34: 2929). All 14 development mazes are solved in the same turns as before. `tests/warehouses.py` solves 62 of 64 synthetic boards and 10 of 10 named boards. The ASan+UBSan unit and whole-game tests pass in all 4 parts, `faults` passes 21 of 21, `safety 36 41 51 60` passes 4 of 4, and random starts on the development Sokoban boards pass 226 of 226 with no resets.
+- **Open:** the two synthetic boards that fail have touching crates and touching goals. On boards the solver cannot finish, the worst-case run time for 20,000 turns is about the same as before the review fixes. Board 30 takes about 20 seconds and board 34 about 12 seconds in the engine.
+- **`chuck1` is uploaded (score `1,139,640`, 11 hidden tasks solved in a row).** Packaged at `submissions/20261222_2019_chuck1/submission.json` from commit `a711adb` (Stage A + review fixes, `60,371` source bytes). It has no depot.
+- Piano Movers and ARC are not solved yet.
 - `experiments/splits.json` is fixed: 479 development and 204 held-out tasks.
-- Held-out tasks played so far: 1. Task 2 was run once by mistake, because `ants train` without task numbers plays the whole catalog. It hit the turn limit. The board was not studied.
 - Deadline: Sat Jan 2, 2027 at 1:53 PM ET (18:53 UTC), from the session page.
 - Uploads used: 1 of 50 (`chuck1`: `1,139,640`, 11 solved).
 
@@ -23,6 +21,7 @@ Updated Dec 23, 2026.
 cd kit_ants_v0.15.0 && docker compose up -d engine && cd ..
 tools/build.py                                                     # src/ -> build/program.cpp
 python3 tests/test_units.py                                        # needs clang, not the engine
+python3 tests/warehouses.py                                        # synthetic Sokoban boards
 python3 tests/check_solver.py maze       # also: faults, unsupported SEED, safety TASK...
 python3 tests/check_solver.py random 30 SEED CELLS crates=2 odd=1  # add TEST_LATE=1200 or similar to force a failure
 tools/run_tasks.py PROGRAM.cpp 1 3 --change "what this tests"      # logs itself
@@ -38,7 +37,7 @@ python3 experiments/006-map-coding/run.py                          # map sizes, 
 
 Never run `ants train` without task numbers: it goes on into held-out tasks. The runner refuses held-out tasks without `--allow-held-out`. Per-task results go to `build/runs/`, which is not in git. Runs at the same time no longer overwrite each other there.
 
-The solver starts with 12 memory pages of 64 KiB. `tools/build.py` refuses more than 13. Check that after adding a table.
+The solver starts with 12 memory pages of 64 KiB. `tools/build.py` refuses more than 12 for mazes and Sokoban. Check that after adding a table.
 
 ## Defaults chosen without asking
 
@@ -49,6 +48,5 @@ The solver starts with 12 memory pages of 64 KiB. `tools/build.py` refuses more 
 
 ## Next
 
-1. Have the two fixes reviewed. Then Chuck decides on commit, package and upload.
-2. Set up the union of the families' arrays and the dispatch before the first Sokoban code.
-3. Before the final submission, confirm that all 683 practice tasks run with no invalid actions, memory overflows or runtime errors. That counts as one held-out use.
+1. Chuck decides on the next blind check, package and upload.
+2. Before the final submission, confirm that all 683 practice tasks run with no invalid actions, memory overflows or runtime errors. That counts as one held-out use.

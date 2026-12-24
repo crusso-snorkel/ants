@@ -56,6 +56,9 @@ inline void look() {
 
 // Position rules: did last turn's action move us?
 constexpr int WINDOW = 256, VOTE = 9;             // turns from one vote to the next; the colour that marks a voter's place
+inline bool openMap();
+inline void unlay();
+inline bool keepMap(int limit = CAPACITY);
 inline void settle() {
   int act = me.act, k = me.dir;
   wasReset = unsure = false;
@@ -81,17 +84,25 @@ inline void settle() {
     // After a conflict nothing learnt can be trusted. Start over: an ant's own start is always MID in
     // the frame that carries its ID, so its new map agrees with anyone still using that frame.
     // An ant without a plan may have seen a crate only where a crew had pushed it. Neither keeps its map.
-    bool drop = me.errors || me.phase >= LATE || (me.phase == EXPLORE && !me.plan.hash && !(me.whole && me.why == NO_ROUTE));  // no crew, no crate moved
+    // Sokoban, every other time: walls and goals stay where they are, also those that nobody can see before a push. The rest is seen again.
+    bool known = me.phase == SOKO && !isMaze() && !me.errors && me.frame < 32 && me.sx >= 8 && !(me.epoch & 1);
+    if (known) { me.x = me.sx; me.y = me.sy; known = openMap(); }
+    if (known) {
+      each([](int x, int y) { auto &t = grid[y][x]; t = t == WALL ? t : t & GOAL ? FLOOR | GOAL : 0; });
+      known = keepMap();
+      unlay();
+    }
+    bool drop = me.errors || (me.phase >= LATE && !known) || (me.phase == EXPLORE && !me.plan.hash && !(me.whole && me.why == NO_ROUTE));  // no crew, no crate moved
     // What stage B split up is gone for good. Its ants begin again at once, those who know their start in the shared frame there.
     bool shared = me.phase == DEPOT || me.plan.pack || (me.phase == SPARE && !me.plan.crates);
     drop |= shared;
     if (shared && !me.id) me.moves = (me.moves + (me.phase == DEPOT ? 2 : 1)) & 7;  // elsewhere next time, at once if the depot failed
     if (me.errors || me.frame >= 32 || me.sx < 8) { me.sx = me.sy = MID; me.frame = me.id; me.errors = 0; }
     if (drop) { me.box = Rect{}; me.hash = me.whole = me.size = 0; }
-    me.x = me.sx; me.y = me.sy; me.epoch = (me.epoch + 1) & 15;
+    me.x = me.sx; me.y = me.sy; me.epoch = me.epoch == 15 && me.roster == 15 ? 8 : (me.epoch + 1) & 15;  // Sokoban: never as patient again as at first
     me.phase = EXPLORE; me.why = NONE; me.last = me.T; me.born = me.T / WINDOW;
     me.trail = me.present = me.acks = me.abort = 0;
-    me.plan = Plan{};
+    me.plan = Plan{}; soko = Soko{};
     if (shared) { me.phase = DEPOT; ex = Extra{}; ex.role = me.frame ? WANDER : HOME; ex.since = me.T; }
   }
 }
@@ -163,7 +174,7 @@ inline void adoptCode(const Rect &b) {              // the map coded last is min
   me.size = codeSize; me.box = b; me.hash = hashGrid(b, baseX, baseY);
 }
 // Codes the grid as my map. Returns false, and keeps the old map, if it does not fit.
-inline bool keepMap(int limit = CAPACITY) {
+inline bool keepMap(int limit) {
   Rect b = knownBox();
   if (!holds(b)) return false;
   encodeGrid(b);
@@ -177,8 +188,10 @@ inline void mark(int x, int y, int v) {
   unsigned char &g = grid[y][x];
   if (!v || g == v) return;
   if (!g) { g = v; changed = true; return; }
-  if (me.phase == SOKO && me.trail) {              // some walls are only a guess after a failed push; see warehouse(). And a tile of a
-    v = v == WALL ? g : g == WALL ? v : g | v;    // crate that nobody could see has come along with the others
+  // Sokoban, after a push or a reset, which keeps walls and goals: some walls are only a guess after a failed push; see warehouse().
+  // And a tile of a crate that nobody could see has come along with the others.
+  if ((me.phase == SOKO && me.trail) || (me.epoch && me.roster == 15)) {
+    v = v == WALL ? g : g == WALL ? v : g | v;
     changed |= v != g;
     g = v;
     return;

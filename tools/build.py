@@ -8,12 +8,13 @@ the memory pages that the program starts with, compiled by the kit's own compile
 More than MOST_PAGES pages, or a program that does not compile, is an error and writes nothing.
 
 The short form drops comments and spaces and renames everything that is not part of C++ or of ants.hpp. Two names may get
-the same short name if they never occur in the same top-level declaration and are not both global. --readable keeps the names.
+the same short name if they never occur in the same top-level declaration and are not both global. Frequent keywords get
+short names, too, by the only #define lines that it writes; see ALIASES. --readable keeps the names.
 --define is for the failure tests in tests/check_solver.py; the default build has none, and TEST_ blocks are left out of it.
 """
 import argparse, collections, json, pathlib, re, string, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-LIMIT, MOST_PAGES = 100_000, 13                    # beyond 16 pages the kit's engine leaves its fast path; 13 leaves room for the families to come
+LIMIT, BUDGET, MOST_PAGES = 100_000, 73_779, 12    # the kit's; ours for mazes and Sokoban, to be raised for the next family. Beyond 16 pages the kit's engine leaves its fast path
 CPP, IMAGE = ROOT / "kit_ants_v0.15.0/services/engine/engine/cpp", "kit_ants_v0150-engine"
 TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_]\w*|\.?\d(?:[\w.\']|(?<=[eEpP])[+-])*|\s+|<<=|>>=|\+\+|--|&&|\|\||->|::|[-+*/%&|^<>=!]=|<<|>>|.', re.S)
 FIXED = set("""alignas alignof auto bool break case char class const constexpr continue default delete do double else enum explicit extern false float for friend goto if inline int long mutable namespace new nullptr
@@ -21,6 +22,8 @@ FIXED = set("""alignas alignof auto bool break case char class const constexpr c
     compl asm register noexcept decltype std initializer_list main begin end size offsetof step player_id""".split())
 API = set(re.findall(r"[A-Za-z_]\w*", re.sub(r"//.*", "", (CPP / "ants.hpp").read_text())))
 WORD = re.compile(r"[A-Za-z_]\w*$")
+# Long words of C++ that the short form gives a short name with #define, if that saves bytes. The compiled program stays the same.
+ALIASES = ("return", "unsigned char", "unsigned", "static", "const", "constexpr", "continue", "template", "struct", "bool", "break", "while", "short", "auto", "void", "else", "class")
 
 
 def inline(path, done):
@@ -105,7 +108,7 @@ def joined(tokens):
         s += t; last = t
     return s
 
-def shorten(source=ROOT / "src", defines=()):       # the short program, and {module: bytes}. shorten.names: what became of every name
+def shorten(source=ROOT / "src", defines=(), aliases=True):       # the short program, and {module: bytes}. shorten.names: what became of every name
     text = "".join(f"#define {d.partition('=')[0]} {d.partition('=')[2] or 1}\n" for d in defines); names = [d.partition("=")[0] for d in defines]
     for name, lines in modules(source): text += f"struct Module_{name};\n" + "\n".join(clean([l for l in lines if not l.startswith("#include")], names)) + "\n"
     text = subprocess.run(["clang++", "-E", "-P", "-x", "c++", "-"], input=text, text=True, capture_output=True, check=True).stdout
@@ -114,31 +117,42 @@ def shorten(source=ROOT / "src", defines=()):       # the short program, and {mo
         if c[0] == "struct" and c[1].startswith("Module_"): module = c[1][7:]; continue
         # One translation unit: the word does nothing, except before a static member of a struct.
         parts.append((module, [t for i, t in enumerate(c) if t != "inline" or c[i + 1:i + 2] == ["static"] or c[i - 1:i] == ["static"]]))
-    kept = FIXED | API
+    if aliases:                                    # from here on a keyword with an alias is a name like any other
+        for _, c in parts:
+            for i in range(len(c) - 2, -1, -1):
+                if f"{c[i]} {c[i + 1]}" in ALIASES: c[i:i + 2] = [f"{c[i]} {c[i + 1]}"]
+        seen = collections.Counter(t for _, c in parts for t in c)
+        aliases = {t for t in ALIASES if seen[t] * (len(t) - 2) > len(t) + 12}
+    else: aliases = set()
+    kept = (FIXED | API) - set(aliases)
     count, where, world = collections.Counter(), collections.defaultdict(set), set()
     for i, (_, c) in enumerate(parts):
         for t in c:
-            if WORD.match(t) and t not in kept and not t.startswith("__"): count[t] += 1; where[t].add(i)
+            if t in aliases or (WORD.match(t) and t not in kept and not t.startswith("__")): count[t] += 1; where[t].add(i)
         world |= globals_of(c)
+    world |= aliases
+    for t in aliases: where[t] = set(range(len(parts)))  # a macro holds everywhere, so no local name may be the same
     single = {t for t in FIXED | {t for _, c in parts for t in c if t in API} if len(t) == 1}
     fresh = [a for a in string.ascii_letters + "_" if a not in single]
     fresh += [b for a in string.ascii_letters for b in (a + c for c in string.ascii_letters + string.digits + "_") if b not in kept and b not in ("do", "if", "or")]
     users, owner, new = collections.defaultdict(set), {}, {}
     for t, _ in count.most_common():
         for f in fresh:
-            if users[f] & where[t] or (t in world and f in owner): continue
+            if users[f] & where[t] or (t in world and f in owner) or (t in aliases and f == "_"): continue
             break
         else: raise SystemExit("out of names")
         users[f] |= where[t]; new[t] = f
         if t in world: owner[f] = t
     sizes, out = collections.OrderedDict(), []
     s = "#include <initializer_list>\n"; sizes["include"] = len(s)
-    before = s[-1]
     for name, c in parts:
         q = joined([new.get(t, t) for t in c for t in ({"true": ("!", "0"), "false": ("!", "1")}.get(t, (t,)))]); out.append(q); sizes[name] = sizes.get(name, 0) + len(q.encode())
-    whole = s + "".join(out) + "\n"
+    whole = s + "".join(out) + "\n"               # without the aliases: nothing in the sources may bring a directive here
     bare = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', "''", whole.split("\n", 1)[1])
     assert "/*" not in bare and "//" not in bare and "#" not in bare
+    lines = [f"#define {new[t]} {t}\n" for t in ALIASES if t in aliases]
+    assert all(re.fullmatch(r"#define \w{1,2} [a-z]+( [a-z]+)?\n", l) for l in lines)
+    sizes["aliases"] = len("".join(lines)); whole = s + "".join(lines) + whole[len(s):]
     assert sum(sizes.values()) + 1 == len(whole.encode())
     shorten.names = new
     return whole, dict(sizes)
@@ -162,7 +176,7 @@ if __name__ == "__main__":
     text, sizes = shorten(a.source, a.define)
     if a.readable: text = build(a.define, a.source)
     size = len(text.encode())
-    if size > LIMIT: sys.exit(f"Error: {size} bytes, over the {LIMIT} limit")
+    if size > (LIMIT if a.readable else BUDGET): sys.exit(f"Error: {size} bytes, over the {LIMIT if a.readable else BUDGET} limit")
     wasm, pages = (None, None) if a.no_pages else compiled(text)
     if pages and pages > MOST_PAGES: sys.exit(f"Error: starts with {pages} pages, over the limit of {MOST_PAGES}")
     a.out.parent.mkdir(parents=True, exist_ok=True)

@@ -19,11 +19,23 @@ struct Counts {
 #ifndef PLAN_STATES
 #define PLAN_STATES 24576                         // tiles that a crate's corner can reach, times 4 to 16 ways to stand
 #endif
+constexpr int MOST_TILES = 100, REACH = 24;       // largest crate, in tiles and across
+constexpr int STANDS = 4;                         // different groups of four places on one side
+struct Shape {
+  int n, w, h, x[MOST_TILES], y[MOST_TILES];      // tiles, from the corner of the bounding box
+  bool on[REACH][REACH];
+  int stands[4], slot[4][STANDS][4][2];           // side, group, place: from the corner
+  auto &group(int stand) const { return slot[stand / 4][stand % 4]; }  // stand = 4 * side + group
+  bool has(int u, int v) const { return u >= 0 && v >= 0 && u < w && v < h && on[v][u]; }
+};
+// Sokoban: what a crate can look like; tiles of the patch of crate at this place. See sokosearch.hpp.
+constexpr int MOST_FORMS = 60;
+struct Parts { Shape form[MOST_FORMS]; unsigned char size[S][S]; short steps[4 * REACH * REACH], fits[4 * REACH * REACH]; };
 // The planner and the coder never run at the same time.
 struct Search {
   unsigned short cost[PLAN_STATES], back[PLAN_STATES], heap[PLAN_STATES], where[PLAN_STATES];
 };
-alignas(8) static union { Counts counts; Search plan; unsigned char steps[49][1024]; } scratch;
+alignas(8) static union { Counts counts; Search plan; unsigned char steps[49][1024]; Parts parts; } scratch;
 
 struct Shares {
   unsigned of[MOST + 2];                          // 2^31 / (10 n + 1)

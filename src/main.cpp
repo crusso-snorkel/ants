@@ -138,8 +138,9 @@ Action step() {
     if (me.errors) return lost();
     if (!fits && (!me.why || me.why == MAP_FULL)) {
       if (isMaze()) { enterDepot(); return finish(wait()); }
-      if (me.family <= SOLIDS && opened && !me.why && me.id) { makeRoom(); fits = true; }
+      if (me.family <= SOLIDS && me.phase != SOKO && opened && !me.why && me.id) { makeRoom(); fits = true; }
     }
+    if (!fits && me.phase == SOKO) { soko.job = REST; return finish(wait()); }  // and asks for a reset from now on
     if (!fits) me.why = me.why ? me.why : MAP_FULL;
     if (moved) {                                  // only on mazes: a crew has pushed a crate
       tooLate();

@@ -68,14 +68,17 @@ template <class B, class R> Action walkTo(int gx, int gy, B blocked, R taken, bo
 // Nobody takes part on a board the solver does not support.
 constexpr int SETUP = 4;                          // windows that a new depot has before anyone may ask for a reset because there is none
 constexpr int FALLBACK1 = 8192, FALLBACK2 = 14336;
+constexpr int SLOW = 4000;                        // turns for a map of a Sokoban board
 inline int windowEnd() { return (me.T + WINDOW - 1) / WINDOW * WINDOW; }
 inline bool joinsWindow() {
   int end = windowEnd();
   if (end - me.T > 1) return false;
   // Stage B: whoever is not at a healthy depot asks. A crew at work does not take part, and that is enough to stop it.
   if (me.phase == DEPOT) return ex.role == CARRY ? ex.at == ex.legs || waited() > 200 : (end >= (me.epoch ? 0 : STALL_FROM) && end >= (me.born + SETUP) * WINDOW && !healthy()) || me.why;
-  // Sokoban: no plan, or four that have not come to agree for a long time, because one of them is lost. They do not know why.
-  if (me.phase == SOKO) return me.family == SOLIDS && (soko.job == REST || (!soko.job && me.T - soko.since < 3 && me.T - me.last > 1200));
+  // Sokoban: no plan, or four that have not come to agree for a long time, because one of them is lost. They do not know why. The same
+  // if only some think that all is done, or if one cannot finish its map, also after a push: a reset takes all four.
+  if (me.phase == SOKO) return me.family == SOLIDS && (soko.job == REST || (!soko.job && (me.T - soko.since < 3 || me.T - soko.since > FIFTH + 200) && me.T - me.last > (me.trail || me.epoch ? 700 : 1200)) || (soko.job == SOLVED && me.T - me.last > 600));
+  if (me.phase == EXPLORE && me.family == SOLIDS && me.roster == 15 && me.T - me.born * WINDOW > SLOW) return true;
   // A plan that someone never confirms, because they got lost, would hold the whole team for good.
   bool stalled = me.phase == EXPLORE && me.plan.hash && !me.plan.go && me.T - me.last > (me.plan.pack ? 800 : 64);
   // Only a crew that has moved a crate lately holds a reset up. Whatever else goes wrong with one, it ends here.

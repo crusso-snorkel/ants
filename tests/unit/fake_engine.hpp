@@ -6,9 +6,9 @@
 #include <string>
 struct FakeTile { int role = 0, object = 0, paint = -1, ant = -1; };
 // Memory that the program adds while it runs: thrown away after each call, as the engine does. Tests set grownMost to refuse some.
-static int grownPages = 0, grownMost = 192;
+static int grownPages = 0, grownMost = 224;
 static long growMemory(int pages) {
-  static char *all = (char *)aligned_alloc(65536, 192 << 16);
+  static char *all = (char *)aligned_alloc(65536, 224 << 16);
   if (grownPages + pages > grownMost) return -1;
   long at = ((long)all >> 16) + grownPages;
   grownPages += pages;

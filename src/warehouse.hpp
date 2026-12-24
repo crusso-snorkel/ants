@@ -3,17 +3,28 @@
 #pragma once
 #include "sokosearch.hpp"
 
-constexpr int FIFTH = 1000;                       // turns together without a sign of a fifth ant. Longest error on a maze: 698
+constexpr int MOST_PLANS = 24;                    // in one attempt. Whoever needs more goes round in circles
 
 // Plans from here, for four of whom one is at (hx, hy). All four get the same legs. What does not fit is planned later. If it is not
 // clear yet what goes where, or there is no way as far as anyone can see, they look for more first.
 inline bool planLegs(int hx, int hy) {
   const int most = (CAPACITY - SOKO_BITS - 8 * me.size) / legBits(crates), all = (1 << crates) - 1;
   copy(startX, homeX); copy(startY, homeY);
-  wipe(goalTaken); wipe(group);
-  me.legs = tries = 0;
+  wipe(group);
+  me.legs = 0;
   int x = hx, y = hy;
-  if (!(cutGoals(0) && solve(x, y, all, false) && (solveGroups(all, x, y) || (group[0] != all && solve(x, y, all, false)))) && !solve(x, y, all, true)) return false;
+  // How patient? Half as much after every second reset: a board that cannot be solved must not use up the time of all the others.
+  auto with = [&](int share) { tries = 0; budget = MOST_OPENED / share >> me.epoch / 2; return true; };
+  if (++soko.plans > MOST_PLANS) return false;
+  // First one crate after the other, which costs little; then in groups; then all at once; and then a look for more.
+  auto plan = [&] {
+    if (!findHomes() || !with(8)) return false;
+    for (int c : upTo{crates}) group[c] = 1 << c;
+    if (solveGroups(all, x, y)) return true;
+    wipe(group);
+    return with(1) && solve(x, y, all, false) && (solveGroups(all, x, y) || (group[0] != all && with(1) && solve(x, y, all, false)));
+  };
+  if (!plan() && !(with(1) && solve(x, y, all, true))) return false;
   if (me.legs > most) me.legs = most;
   if (!me.legs) return false;
   copy(nowX, homeX); copy(nowY, homeY);
@@ -48,10 +59,11 @@ inline Action meet() {
     agree++; me.trail |= o.trail;                 // or some would wait longer than others
     if (!o.id) { hx += near[i].u; hy += near[i].v; }  // all count from ant 0
     if (nearSoko[i].since > soko.since) soko.since = nearSoko[i].since;
+    if (nearSoko[i].plans > soko.plans) soko.plans = nearSoko[i].plans;
   }
   if (agree != 4) soko.since = me.T;
-  if (me.T - soko.since >= (me.trail ? 8 : FIFTH)) {  // the wait is over once and for all when a crate has moved
-    if (allHome()) soko.job = SOLVED;
+  if (me.T - soko.since >= (me.trail || me.epoch ? 8 : FIFTH)) {  // over for good when a crate has moved, or after a reset: that took all the ants there are
+    if (allHome()) { soko.job = SOLVED; me.last = me.T; }
     else if (!tellApart() || !planLegs(hx, hy)) soko.job = REST;
     return wait();
   }
@@ -71,8 +83,11 @@ inline Action meet() {
 
 // After the first plan: the legs one after the other, exactly as planned.
 inline Action warehouse() {
-  if (soko.job == SOLVED) return done();            // whoever has not seen it yet will; nothing moves any more
-  if (soko.job != PUSHING || !openMap() || !tellApart()) return wait();
+  // All four come to think so in the same turn. If one of them has seen something else, it is not true, and nobody waits any longer.
+  if (soko.job == SOLVED) for (int i : upTo{nears}) if (nearSoko[i].job != SOLVED) soko.job = REST;
+  if (soko.job == SOLVED) return done();
+  if (soko.job == PUSHING && (!openMap() || !tellApart())) soko.job = REST;
+  if (soko.job != PUSHING) return wait();
   const bool next = me.pushed >= soko.len[me.leg];
   if (next) { me.pushed = 0; me.leg++; }
   // Where the crates are now follows from the legs behind us.
@@ -87,13 +102,14 @@ inline Action warehouse() {
   }
   layCrateNow();
   tooLong = false;
+  const bool known = asExpected();
   if (me.leg < me.legs) {
     layObstacles(c);
     me.cx = nowX[c]; me.cy = nowY[c];
     for (auto &q : from) { q[0] -= me.cx; q[1] -= me.cy; }
     if (next && soko.stand[me.leg] != soko.stand[me.leg - 1]) me.begun = me.T;  // and they set off together
-    bool together = asExpected();
-    for (int i : upTo{nears}) together *= nearSoko[i].job;  // one has given up: so do all
+    bool together = known;
+    for (int i : upTo{nears}) together &= nearSoko[i].job == PUSHING;  // one has given up: so do all
     Action out = together ? carry(shapes[c], stand, from, !me.leg && !me.pushed) : giveUp();
     if (!me.abort) return out;
     for (auto &q : shapes[c].group(stand)) if (const int x = me.cx + q[0], y = me.cy + q[1]; inView(x, y) && !antAt(x, y)) tooLong = false;
@@ -109,9 +125,11 @@ inline Action warehouse() {
     t &= ~CRATE;
     if (t && crateNow[y][x]) t |= CRATE;
   });
-  me.trail = 1; me.abort = 0; soko.since = me.T;
+  // The last push moved more or less than planned: some crate is not what it seemed. Only another attempt can tell.
+  const bool wrong = me.leg == me.legs && !known;
+  me.trail = 1; me.abort = 0; soko.since = me.last = me.T;
   // All four know that the last push worked, so they are done together. But first they explore what has come into reach, meet, and
   // plan again if there is anything to do.
-  soko.job = !keepMap() ? REST : allHome() && search(me.x, me.y, freeFloor, [](int x, int y) { return edge(grid, x, y); }) < 0 ? SOLVED : MEET;
+  soko.job = !keepMap() || wrong ? REST : allHome() && search(me.x, me.y, freeFloor, [](int x, int y) { return edge(grid, x, y); }) < 0 ? SOLVED : MEET;
   return wait();
 }

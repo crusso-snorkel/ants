@@ -3,15 +3,6 @@
 #include "grid.hpp"
 #include "soko.hpp"
 
-constexpr int MOST_TILES = 100, REACH = 24;       // largest crate, in tiles and across
-constexpr int STANDS = 4;                         // different groups of four places on one side
-struct Shape {
-  int n, w, h, x[MOST_TILES], y[MOST_TILES];      // tiles, from the corner of the bounding box
-  bool on[REACH][REACH];
-  int stands[4], slot[4][STANDS][4][2];           // side, group, place: from the corner
-  auto &group(int stand) const { return slot[stand / 4][stand % 4]; }  // stand = 4 * side + group
-  bool has(int u, int v) const { return u >= 0 && v >= 0 && u < w && v < h && on[v][u]; }
-};
 // Large tables for mazes and Sokoban. Another family can lay its own over them. look() runs before the family is known and touches none.
 constexpr int MOST_GOALS = 48;
 static union {
@@ -58,11 +49,13 @@ inline void findStands(Shape &s) {
 
 // Reads the crates from the grid. Returns false if there is something the solver cannot handle.
 // b: map box. The order is the reading order of the map, so equal maps give equal numbers.
-inline bool findCrates(const Rect &b) {
-  crates = 0;
+// For Sokoban: patches of any mark, behind the first shapes, which stay. One that is too large is left out.
+inline bool findCrates(const Rect &b, int bit = CRATE, int first = 0) {
+  crates = first;
+  bool good = true;
   wipe(tileCrate);
   for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) {
-    if (!(grid[y][x] & CRATE) || tileCrate[y][x]) continue;
+    if (!(grid[y][x] & bit) || tileCrate[y][x]) continue;
     if (crates == MAX_CRATES) return false;
     Rect r{};
     int tail = 0;
@@ -73,11 +66,11 @@ inline bool findCrates(const Rect &b) {
       r.add(a, c);
       for (int k : upTo{4}) {
         int u = a + DX[k], v = c + DY[k];
-        if (!inside(u, v) || !(grid[v][u] & CRATE) || tileCrate[v][u]) continue;
+        if (!inside(u, v) || !(grid[v][u] & bit) || tileCrate[v][u]) continue;
         tileCrate[v][u] = crates + 1; part[tail++] = v * S + u;
       }
     }
-    if (tail > MOST_TILES || r.w > REACH || r.h > REACH) return false;
+    if (tail > MOST_TILES || r.w > REACH || r.h > REACH) { good = false; continue; }
     Shape &s = shapes[crates];
     wipe(s.on);
     s.n = tail; s.w = r.w; s.h = r.h;
@@ -88,7 +81,7 @@ inline bool findCrates(const Rect &b) {
     findStands(s);
     homeX[crates] = r.x; homeY[crates++] = r.y;
   }
-  return crates > 0;
+  return good && crates;
 }
 inline bool sameShape(const Shape &a, const Shape &b) {
   if (a.n != b.n || a.w != b.w || a.h != b.h) return false;

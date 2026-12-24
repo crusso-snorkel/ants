@@ -3,12 +3,14 @@
 
 units  the map coder, the memory, odd neighbours, resets, late ants
 plan   plans every development maze and replays each push
-game   whole games: development mazes, big teams, made-up mazes, and noise that no memory can hold
+game   whole games: development mazes, big teams, made-up mazes, made-up Sokoban boards, and noise that no memory can hold
+
+  python3 tests/test_units.py [PART PARTS]          every PARTS-th job, so that parts can run at the same time
 """
 import concurrent.futures, json, pathlib, random, subprocess, sys, tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE)]
-import replay
+import replay, warehouses
 from check_solver import DEVELOPMENT, SPLITS, board, make_maze
 MAZES = SPLITS["maze"]["development"]
 SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
@@ -60,11 +62,20 @@ def games():
     b = board(26); b["fixedStarts"] = [[13, 22], [15, 20], [16, 20], [16, 24]]  # one of them could shut another out of the meeting
     yield "shutout26", b, 3000, False
     yield "sealed26", start(26), 2500, None        # from the other side of a crate it cannot be done
+    for name, b in warehouses.NAMED.items(): yield name, b, 6000, False
+    # Crates apart and touching, squares and other shapes, 3 to 7 of them. All of these can be solved, see warehouses.py.
+    for seed, *how in MADE_UP:
+        made = warehouses.random_board(seed, *how); assert made, f"the generator has no board {seed} {how}"
+        yield "-".join(map(str, how + [seed])), made[0], 8000, False
     for seed in (1, 2, 3): yield f"noise{seed}", noise(seed, 6), 2500, None  # they may ask for resets, but never end it together
+
+MADE_UP = [(200, "irr", "hall", 24, 3), (202, "tight", "hall", 24, 3), (30, "tight", "hall", 20, 2), (1, "irr", "hall", 22, 3), (11, "irr", "hall", 22, 3), (15, "tight", "hall", 26, 4),
+           (203, "irr", "hall", 28, 4), (202, "far", "cave", 40, 5), (200, "sq", "cave", 44, 5), (0, "sq", "hall", 34, 6), (5, "irr", "hall", 34, 7)]
 
 def run(job):
     kind, tool, text = job
-    r = subprocess.run([tool], input=text, text=True, capture_output=True)
+    try: r = subprocess.run([tool], input=text, text=True, capture_output=True, timeout=1500)
+    except subprocess.TimeoutExpired: return kind, -1, "", f"no end after 1500 seconds: {text[:60]!r}"
     return kind, r.returncode, r.stdout, r.stderr
 
 if __name__ == "__main__":
@@ -75,6 +86,7 @@ if __name__ == "__main__":
         cases = list(games())
         jobs = [("units", tools["units"], ""), ("plan", tools["plan"], "\n".join([str(len(MAZES))] + [l for t in MAZES for l in lines(f"maze{t}", board(t))]) + "\n")]
         jobs += [("game", tools["game"], "\n".join(["1"] + lines(n, b, turns)) + "\n") for n, b, turns, _ in cases]
+        part, parts = map(int, sys.argv[1:3]) if len(sys.argv) > 1 else (0, 1); jobs = jobs[part::parts]
         bad = 0; alone = {n: l for n, _, _, l in cases}
         for kind, code, out, err in pool.map(run, jobs):
             print(out, end="")
