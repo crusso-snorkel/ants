@@ -12,7 +12,7 @@ static int banned[64], bans;                      // moves that they could not g
 // The best places for move m, into to[], and in me.fill which way they push. The last search says where the ants can go, and how far that is. Two for a turn, clear of all
 // that it runs over. all: also the places for the other two, or for four that look.
 inline int takePlaces(int pose, int m, bool all) {
-  int best = m == LOOK ? 0 : NONE_BEST, n, pick[4], tile[MOST_AREA];
+  int best = m == LOOK ? 0 : NONE_BEST, n, pick[4], spot[MOST_AREA];
   const bool slides = m < TURN, turns = !slides && m < LOOK;
   const int need = slides ? 4 : 2, at = pose / ANGLES;
   const Mask &over = pathOf(pose, m), &now = maskOf(pose);  // first, for it may need ran, too
@@ -25,18 +25,18 @@ inline int takePlaces(int pose, int m, bool all) {
       const int q = at + now.at[i] - stepTo(d);
       // Not in a gap that the piece would run over.
       if (on(crateNow, q) || !on(seen, q) || on(ran, q) || (slides && on(crateNow, q - stepTo(d)))) continue;
-      tile[n++] = q;
+      spot[n++] = q;
     }
     auto take = [&](auto &self, int left, int next, int lever, int cost) -> void {
       if (cost >= best) return;
       if (left) {
-        for (int i = next; i < n; i++) { pick[left - 1] = tile[i]; self(self, left - 1, i + 1, lever + leverOf(at, tile[i], d), cost + on(dist, tile[i])); }
+        for (int i = next; i < n; i++) { pick[left - 1] = spot[i]; self(self, left - 1, i + 1, lever + leverOf(at, spot[i], d), cost + on(dist, spot[i])); }
         return;
       }
       if (spinOf(lever, need) != spinFor(m)) return;
       // As far from the limit as can be, in case that the pivot is one tile off.
-      const int size = lever < 0 ? -lever : lever;
-      cost += slides ? 2 * size : size < 5 ? 8 : 0;
+      const int off = lever < 0 ? -lever : lever;
+      cost += slides ? 2 * off : off < 5 ? 8 : 0;
       if (cost < best) { best = cost; me.fill = d; for (int i : upTo{need}) to[i] = pick[i]; }
     };
     take(take, need, 0, 0, 0);
@@ -46,9 +46,9 @@ inline int takePlaces(int pose, int m, bool all) {
   wipe(news);
   for (int i : upTo{now.n}) on(news, at + now.at[i]) = true;
   if (turns) { auto &next = maskOf(turned(pose, m)); for (int i : upTo{next.n}) on(news, at + next.at[i]) ^= true; }
-  auto sees = [&](int q, bool clear) {
+  auto sees = [&](int q, bool erase) {
     int all = 0;
-    for (int i : upTo{25}) { bool &t = news[q / S - 2 + i / 5][q % S - 2 + i % 5]; all += t; if (clear) t = false; }
+    for (int i : upTo{25}) { bool &t = news[q / S - 2 + i / 5][q % S - 2 + i % 5]; all += t; if (erase) t = false; }
     return all;
   };
   bool look = !turns || !(sees(to[0], false) + sees(to[1], false));

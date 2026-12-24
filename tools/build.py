@@ -23,7 +23,7 @@ FIXED = set("""alignas alignof auto bool break case char class const constexpr c
 API = set(re.findall(r"[A-Za-z_]\w*", re.sub(r"//.*", "", (CPP / "ants.hpp").read_text())))
 WORD = re.compile(r"[A-Za-z_]\w*$")
 # Long words of C++ that the short form gives a short name with #define, if that saves bytes. The compiled program stays the same.
-ALIASES = ("return", "unsigned char", "unsigned", "static", "const", "constexpr", "continue", "template", "struct", "bool", "break", "while", "short", "auto", "void", "else", "class")
+ALIASES = ("return", "unsigned char", "unsigned", "static", "const", "constexpr", "continue", "template", "struct", "bool", "break", "while", "short", "auto", "void", "else", "class", "int", "for", "const int")
 
 
 def inline(path, done):

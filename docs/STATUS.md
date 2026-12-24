@@ -2,7 +2,7 @@
 
 Updated Dec 24, 2026.
 
-**Stage D Piano Movers Phase 1+2 is in `src/`: integer geometry, candidate-pose perception, turn and slide execution, and the single-piece solver for development boards 36 and 37. It sits on top of Stage C Sokoban: the generalization fixes, the keyword `#define` aliases, the review fixes, the outlier fixes, any-4 contact-tile stands with step-by-step delivery, the review fixes for those two, dead-end recovery, and odd-attempt helper reachability with dead-end retention.** `build/program.cpp` is 81,026 minified bytes (7,753 under the 88,779 byte Piano budget), 262,120 bytes of WASM, 12 start pages, SHA-256 `201495908797699e28b4ae023d978ef3720032741b464142d63f5b4dd18c5b25`.
+**Stage D Piano Movers Phase 1+2 is in `src/`: integer geometry, candidate-pose perception, turn and slide execution, and the single-piece solver for development boards 36 and 37. It sits on top of Stage C Sokoban: the generalization fixes, the keyword `#define` aliases, the review fixes, the outlier fixes, any-4 contact-tile stands with step-by-step delivery, the review fixes for those two, dead-end recovery, and odd-attempt helper reachability with dead-end retention.** `build/program.cpp` is 77,338 minified bytes (11,441 under the 88,779 byte Piano budget), 262,120 bytes of WASM, 12 start pages, SHA-256 `ebab5cc1ab30fecd241c3185ebc2e8d2b55b142ee42afbb7932a8d5b589df752`.
 
 - **Generalization:** goal-shape templates cut touching irregular crates, solid 5x5 and 8x4 crates, and most boards where crates and goals both touch. Hidden crate tiles count as goals. The search tries weight 20 before 3 after a reset, counts fixed crates in `far` and leaves them out of stored states. A joint reset waits 8 turns, varies the split and keeps walls and goals every other reset. Plans are capped at 24, and `SOLVED` and full-map exploring ants can vote for a reset.
 - **Keyword aliases:** `tools/build.py` renames frequent keywords to short names with `#define` lines placed after the includes. On `e87768e` this cut 73,736 bytes to 67,982 with the same WASM. Source files still may not contain `#`. The build now enforces 73,779 bytes and 12 start pages.
@@ -45,9 +45,9 @@ Updated Dec 24, 2026.
 - **Stage D Piano Movers Phase 1+2:**
   - `chuck2` was packaged from `a94d02f` at `submissions/20261224_1521_chuck2/` and committed as `05ef2af`. It is not uploaded.
   - `src/piano.hpp` holds the integer geometry, the 15 degree swept masks, the contact chains and the candidate poses. `src/haul.hpp` holds perception, the 2-ant turn and 4-ant slide execution, turn confirmation and the single-piece solver. The dispatch in `src/main.cpp`, `src/gather.hpp` and the other shared files sends Piano boards there and leaves mazes and Sokoban as they were. `tools/build.py` now allows 88,779 bytes.
-  - `build/program.cpp` is 81,026 minified bytes, 7,266 more than `a94d02f`, with 7,753 bytes left under the 88,779 byte Piano budget. It is 262,120 bytes of WASM and 12 start pages.
+  - Adding `int`, `for` and `const int` keyword aliases in `tools/build.py` plus `COS`/`SIN` factoring and local variable trims in `src/piano.hpp` and `src/haul.hpp` cut `build/program.cpp` by 3,688 bytes from 81,026 (`9cdaa0f`) to 77,338 minified bytes, leaving 11,441 bytes under the 88,779 byte Piano budget. The compiled WASM is byte-identical to `9cdaa0f` (262,120 bytes, 12 start pages, SHA-256 `2ad6cc69...a5f3`).
   - Development checks: the unit tests and the ASan+UBSan tests pass, including the new Piano geometry, sweep and lever tests against `tests/piano_reference.mjs`. Development Piano boards 36 (215 turns) and 37 (780 turns) are solved. The other 9 development Piano boards (40, 41 and 44 to 50) halt safely, 9 of 9. All 14 development mazes and all 12 development Sokoban boards are solved in exactly the same turns as `a94d02f`.
-  - Open: Phase 1+2 is 266 bytes over the soft 7,000 byte target, so Phases 3 to 5 share 7,753 bytes.
+  - Open: Phases 3 to 5 share 11,441 bytes under the 88,779 byte Piano budget.
 - **`chuck1` is uploaded (score `1,139,640`, 11 hidden tasks solved in a row).** Packaged at `submissions/20261222_2019_chuck1/submission.json` from commit `a711adb` (Stage A + review fixes, `60,371` source bytes). It has no depot.
 - Piano Movers solves development boards 36 and 37 so far. ARC is not solved yet.
 - `experiments/splits.json` has 480 development and 203 held-out tasks after moving Sokoban board 35 to development.
@@ -87,5 +87,5 @@ The solver starts with 12 memory pages of 64 KiB. `tools/build.py` refuses more 
 
 ## Next
 
-1. Review Phase 1+2 and plan Phase 3 (development Piano boards 40, 41 and 44) within the 7,753 bytes left.
+1. Implement Phase 3 (development Piano boards 40, 41 and 44) within the 11,441 bytes left.
 2. Before the final submission, confirm that all 683 practice tasks run with no invalid actions, memory overflows or runtime errors. That counts as one held-out use.

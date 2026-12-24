@@ -8,11 +8,12 @@
 struct Sines {
   int of[91];                                     // 0 to 90 degrees, in millionths
   constexpr Sines() : of() {
+    constexpr double COS = .9998476951563913, SIN = .01745240643728351;  // of one degree
     double s = 0, c = 1;
     for (int i : upTo{91}) {
       of[i] = (int)(s * 1e6 + .5);
-      const double t = c * .9998476951563913 - s * .01745240643728351;
-      s = s * .9998476951563913 + c * .01745240643728351; c = t;
+      const double t = c * COS - s * SIN;
+      s = s * COS + c * SIN; c = t;
     }
   }
 };
@@ -35,7 +36,7 @@ template <class F> void footprint(int degrees, F f) {
   for (int y = -r; y <= r; y++) for (int x = -r; x <= r; x++)
     if (const int at = spotOf(x, y, degrees); at >= 0 && body.on[at]) f(y * S + x);
 }
-template <class T> T &on(T (&map)[S][S], int tile) { return map[tile / S][tile % S]; }
+template <class T> T &on(T (&map)[S][S], int spot) { return map[spot / S][spot % S]; }
 // What a turn from this angle to the next one runs over: all that the piece covers at each degree on the way.
 inline const Mask &sweepOf(int angle) {
   Mask &m = swept[angle];
@@ -52,7 +53,7 @@ inline const Mask &sweepOf(int angle) {
 // ---- Pushing ----
 // n ants that push in direction d turn the piece if they stand off its middle: 1 clockwise, -1 the other way. 0: they do not, and four of
 // them move it. A pinned piece has no band.
-inline int leverOf(int pivot, int tile, int d) { return (tile % S - pivot % S) * DY[d] - (tile / S - pivot / S) * DX[d]; }
+inline int leverOf(int pivot, int spot, int d) { return (spot % S - pivot % S) * DY[d] - (spot / S - pivot / S) * DX[d]; }
 inline int spinOf(int lever, int n, int band = 1) { return lever > band * n ? 1 : lever < -band * n ? -1 : 0; }
 
 // What a piece does: 0 to 3 a slide in that direction, then the turns. LOOK: nothing, the ants look at it.
