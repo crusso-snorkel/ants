@@ -1,6 +1,8 @@
 // Plays whole games natively, so that all of the solver's code runs under sanitizers.
 // stdin: number of games; per game "name W H N TURNS", H rows of tiles, N starts. Tiles: a + code of src/codec.hpp,
 // but for crate number i A + 2i, one more if it is on a goal, because crates may touch.
+// A name can end in a fault: @lost900 makes ant 1 lose its way in turn 900, @quit900 makes it give up the plan alone, because its patience is at an end, @rest900 leaves
+// all four without a plan. They may only happen on Sokoban boards, while a plan is at work: the first such turn from then on.
 // Prints per game: name, solved?, turns, most bytes of memory, painted turns, done() calls, resets, reset() calls, phases seen, milliseconds per call.
 #include "fake_engine.hpp"
 #define player_id kit_player_id                    // the kit reads it once per program; here all ants share one
@@ -9,6 +11,7 @@
 #define player_id current
 #include "../../src/main.cpp"
 #include <chrono>
+#include <cstring>
 #include <set>
 #include <vector>
 struct Crate { std::vector<std::pair<int, int>> tiles; };
@@ -19,6 +22,7 @@ int main() {
     static char name[256], line[4096];
     int w, h, n, turns;
     if (scanf("%255s %d %d %d %d", name, &w, &h, &n, &turns) != 5) return 1;
+    const char *fault = strchr(name, '@'); int from = fault ? atoi(fault + 5) : 0;
     std::vector<std::string> rows(h);
     for (auto &r : rows) { if (scanf("%4095s", line) != 1) return 1; r = line; }
     std::vector<std::pair<int, int>> starts(n), at;
@@ -60,6 +64,11 @@ int main() {
         for (auto &r : grid) for (auto &g : r) g = 0;
         auto t0 = std::chrono::steady_clock::now();
         act[i] = step();
+        if (fault && t >= from && me.phase == SOKO && soko.job == PUSHING && (i == 1 || fault[1] == 'r')) {
+          if (fault[1] == 'l') { me.phase = LOST; me.why = CONFLICT; me.errors = 1; } else if (fault[1] == 'q') me.last = 1; else soko.job = REST;
+          me.act = STAY; act[i] = finish(wait());
+          if (i == (fault[1] == 'r' ? n - 1 : 1)) fault = nullptr;
+        }
         double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         if (ms > slowest) slowest = ms;
         phases.insert(me.phase); now[i] = memories[i];
@@ -71,7 +80,7 @@ int main() {
       std::vector<int> dir(n, -1);
       for (int i = 0; i < n; i++) {
         for (int k = 0; k < 4; k++) if (act[i] == move("NESW"[k])) dir[i] = k;
-        for (int c = 0; c < 4; c++) if (act[i] == paint(c)) { colour[at[i].second][at[i].first] = c; paints++; }
+        for (int c = 0; c < 10; c++) if (act[i] == paint(c)) { colour[at[i].second][at[i].first] = c; paints++; }
         resets += act[i] == reset(); all += act[i] == done(); dones += act[i] == done();
       }
       asked += resets;

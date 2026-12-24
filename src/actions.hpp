@@ -74,6 +74,8 @@ inline bool joinsWindow() {
   if (end - me.T > 1) return false;
   // Stage B: whoever is not at a healthy depot asks. A crew at work does not take part, and that is enough to stop it.
   if (me.phase == DEPOT) return ex.role == CARRY ? ex.at == ex.legs || waited() > 200 : (end >= (me.epoch ? 0 : STALL_FROM) && end >= (me.born + SETUP) * WINDOW && !healthy()) || me.why;
+  // Sokoban: no plan, or four that have not come to agree for a long time, because one of them is lost. They do not know why.
+  if (me.phase == SOKO) return me.family == SOLIDS && (soko.job == REST || (!soko.job && me.T - soko.since < 3 && me.T - me.last > 1200));
   // A plan that someone never confirms, because they got lost, would hold the whole team for good.
   bool stalled = me.phase == EXPLORE && me.plan.hash && !me.plan.go && me.T - me.last > (me.plan.pack ? 800 : 64);
   // Only a crew that has moved a crate lately holds a reset up. Whatever else goes wrong with one, it ends here.
@@ -81,7 +83,7 @@ inline bool joinsWindow() {
   bool joins = stalled || me.phase == SPARE || me.phase == LATE || me.phase == LOST || (me.phase == CREW && !atWork) || me.why == NO_ROUTE ||
                (!me.plan.pack && (end == FALLBACK1 || end == FALLBACK2));  // four that are about to leave with a pack hold it up
   // Voting paints, and paint can be an answer. So nobody votes who does not know for sure that this is a maze; see lost().
-  bool supported = isMaze() && (me.why == NONE || me.why == CONFLICT || me.why == NO_ROUTE);
+  bool supported = (isMaze() || (me.phase == LOST && me.family == SOLIDS && me.roster == 15)) && (me.why == NONE || me.why == CONFLICT || me.why == NO_ROUTE);
   return joins && supported && !atWork;
 }
 inline bool crowded(int x, int y) {

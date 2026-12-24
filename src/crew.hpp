@@ -68,11 +68,11 @@ inline bool waitsForCrew() {
   if ((me.acks & all) == all && !me.plan.go) me.plan.go = me.T + 6;  // time for the word to reach all four
   return !me.plan.go || me.T < me.plan.go;
 }
-// Everything in sight must be as expected. All four check this every turn.
+// Everything in sight must be as expected. All four check this every turn. Only a crew with the whole map knows every tile.
 inline bool asExpected() {
   for (int v : upTo{5}) for (int u : upTo{5}) {
     int x = me.x + u - 2, y = me.y + v - 2;
-    if (((view[v][u] == Object::BlockA) != crateNow[y][x] && (!me.plan.pack || floorAt(x, y))) || (view[v][u] == Object::Wall && floorAt(x, y))) return false;
+    if (((view[v][u] == Object::BlockA) != crateNow[y][x] && (me.phase + me.plan.pack == CREW || floorAt(x, y))) || (view[v][u] == Object::Wall && floorAt(x, y))) return false;
   }
   return true;
 }
@@ -81,7 +81,9 @@ inline bool asExpected() {
 inline Action carry(const Shape &s, int stand, const int (*from)[2], bool first) {
   const Plan &p = me.plan;
   // Before the first push there may be a crowd: the last pusher has to get past everybody who parks.
-  if (me.errors || me.T > me.last + (first ? 4 * STUCK : STUCK)) return giveUp();
+  // tooLong: all this time at the crate, and it has not moved.
+  tooLong = me.T > me.last + (first ? 4 * STUCK : STUCK);
+  if (me.errors || tooLong) return giveUp();
   if (me.begun) {
     // All four know the turn in which the last push worked, so they all start the same rehearsed walk.
     if (!rehearse(s, me.cx, me.cy, from, s.group(stand), me.phase == SOKO)) return giveUp();

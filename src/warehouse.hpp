@@ -12,15 +12,10 @@ inline bool planLegs(int hx, int hy) {
   copy(startX, homeX); copy(startY, homeY);
   wipe(goalTaken); wipe(group);
   me.legs = tries = 0;
-  bool found = cutGoals(0) && solve(hx, hy, all, false);
-  if (found && !solveGroups(all, hx, hy)) {
-    found = group[0] != all; tries = 0;
-    for (int &m : group) m = all;                 // then all together
-    found = found && solveGroups(all, hx, hy);
-  }
   int x = hx, y = hy;
-  if ((!found && !solve(x, y, all, true)) || !me.legs) return false;
+  if (!(cutGoals(0) && solve(x, y, all, false) && (solveGroups(all, x, y) || (group[0] != all && solve(x, y, all, false)))) && !solve(x, y, all, true)) return false;
   if (me.legs > most) me.legs = most;
+  if (!me.legs) return false;
   copy(nowX, homeX); copy(nowY, homeY);
   soko.job = PUSHING; soko.crates = crates;
   me.leg = me.pushed = me.begun = me.acks = me.sync = 0;
@@ -29,6 +24,13 @@ inline bool planLegs(int hx, int hy) {
   layObstacles(c);
   me.last = me.T + 2 * fillOrder(shapes[c], nowX[c], nowY[c], shapes[c].group(stand), hx, hy, me.fill);
   return true;
+}
+
+// Does every crate that anyone has seen cover goals, and every goal have its crate?
+inline bool allHome() {
+  int all = 0;                                    // 4: there are some. 1, 2: one is without the other
+  each([&](int x, int y) { if (const int t = grid[y][x] / CRATE) all |= t ^ 7; });
+  return all == 4;
 }
 
 // Nothing is left to explore; seen[][] holds what I can walk to. It is the same for all who have finished, so the first open
@@ -42,21 +44,26 @@ inline Action meet() {
   });
   for (int i : upTo{nears}) {
     const State &o = near[i].s;
-    if (o.phase != SOKO || o.frame != me.frame || o.hash != me.hash || o.roster != 15) continue;
-    agree++;
+    if (o.phase != SOKO || nearSoko[i].job || o.frame != me.frame || o.hash != me.hash || o.roster != 15) continue;
+    agree++; me.trail |= o.trail;                 // or some would wait longer than others
     if (!o.id) { hx += near[i].u; hy += near[i].v; }  // all count from ant 0
     if (nearSoko[i].since > soko.since) soko.since = nearSoko[i].since;
   }
   if (agree != 4) soko.since = me.T;
   if (me.T - soko.since >= (me.trail ? 8 : FIFTH)) {  // the wait is over once and for all when a crate has moved
-    if (!tellApart() || !planLegs(hx, hy)) soko.job = REST;
+    if (allHome()) soko.job = SOLVED;
+    else if (!tellApart() || !planLegs(hx, hy)) soko.job = REST;
     return wait();
   }
   int seated = 0;                                 // the middle first, or three could shut the fourth out of it
   for (int i : upTo{nears}) seated += by(me.x + near[i].u, me.y + near[i].v, gx, gy, 1);
   const int r = seated == 3 ? 2 : antAt(gx, gy);  // and if they do, from here it sees them all
   auto close = [&](int x, int y) { return by(x, y, gx, gy, r); };
-  if (!gy || close(me.x, me.y)) return wait();
+  if (!gy || (me.x == gx && me.y == gy)) return wait();
+  if (close(me.x, me.y)) {                        // changes places until all are there, or one could stand in the only door for good
+    const int k = roll(me.T * 4 + me.id) >> 30;
+    return agree < 4 && by(me.x + DX[k], me.y + DY[k], gx, gy, 1) ? walk(k) : wait();
+  }
   int at = search(me.x, me.y, [](int x, int y) { return freeFloor(x, y) && !crateAt(x, y) && !antAt(x, y); }, close);
   if (at < 0) at = search(me.x, me.y, freeFloor, close);
   return towards(at);
@@ -64,6 +71,7 @@ inline Action meet() {
 
 // After the first plan: the legs one after the other, exactly as planned.
 inline Action warehouse() {
+  if (soko.job == SOLVED) return done();            // whoever has not seen it yet will; nothing moves any more
   if (soko.job != PUSHING || !openMap() || !tellApart()) return wait();
   const bool next = me.pushed >= soko.len[me.leg];
   if (next) { me.pushed = 0; me.leg++; }
@@ -78,31 +86,32 @@ inline Action warehouse() {
     nowX[c] += n * DX[d]; nowY[c] += n * DY[d];
   }
   layCrateNow();
-  Action out = wait();
-  bool home = me.leg == me.legs;
-  if (!home) {
+  tooLong = false;
+  if (me.leg < me.legs) {
     layObstacles(c);
     me.cx = nowX[c]; me.cy = nowY[c];
     for (auto &q : from) { q[0] -= me.cx; q[1] -= me.cy; }
     if (next && soko.stand[me.leg] != soko.stand[me.leg - 1]) me.begun = me.T;  // and they set off together
-    out = asExpected() ? carry(shapes[c], stand, from, !me.leg && !me.pushed) : giveUp();
+    bool together = asExpected();
+    for (int i : upTo{nears}) together *= nearSoko[i].job;  // one has given up: so do all
+    Action out = together ? carry(shapes[c], stand, from, !me.leg && !me.pushed) : giveUp();
     if (!me.abort) return out;
+    for (auto &q : shapes[c].group(stand)) if (const int x = me.cx + q[0], y = me.cy + q[1]; inView(x, y) && !antAt(x, y)) tooLong = false;
   }
   // The plan is at its end. A new map shows the crates where they are now, and only what somebody has seen.
   readMap();
-  if (me.abort) for (int i : upTo{shapes[c].n}) {  // a push may have failed at a wall that nobody could see
+  for (int i : upTo{tooLong * shapes[c].n}) {     // all in their places, and the push fails: at a wall that nobody could see
     const int d = pushDir(stand / 4), x = nowX[c] + shapes[c].x[i] + DX[d], y = nowY[c] + shapes[c].y[i] + DY[d];
     if (!grid[y][x] && !crateNow[y][x]) grid[y][x] = WALL;
   }
   each([&](int x, int y) {
     auto &t = grid[y][x];
     t &= ~CRATE;
-    if (!crateNow[y][x]) return;
-    home = home && t & GOAL;
-    if (t) t |= CRATE;
+    if (t && crateNow[y][x]) t |= CRATE;
   });
-  if (home) return done();                        // all four know that the last push worked, so they say it together
   me.trail = 1; me.abort = 0; soko.since = me.T;
-  soko.job = keepMap() ? MEET : REST;             // explore what has come into reach, meet, and plan again
+  // All four know that the last push worked, so they are done together. But first they explore what has come into reach, meet, and
+  // plan again if there is anything to do.
+  soko.job = !keepMap() ? REST : allHome() && search(me.x, me.y, freeFloor, [](int x, int y) { return edge(grid, x, y); }) < 0 ? SOLVED : MEET;
   return wait();
 }

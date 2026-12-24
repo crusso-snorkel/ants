@@ -23,7 +23,7 @@ enum Why { NONE, NOT_MAZE, MAP_FULL, CRATE_SHAPE, NO_ROUTE, CONFLICT };
 // and every family writes what it likes behind them. An ant that does not know its family yet counts as a maze ant.
 struct Limits { int ids, coord, mid; };          // ant IDs, bits of a coordinate, the coordinate of an ant's own start
 constexpr Limits LIMITS[4] = {{30, 10, 512}, {30, 10, 512}, {60, 10, 512}, {30, 12, 2048}};
-constexpr int IDS = LIMITS[SOLIDS].ids, MID = LIMITS[SOLIDS].mid, MAX_LEGS = 30, MAX_CRATES = 10;  // mazes and Sokoban
+constexpr int IDS = LIMITS[SOLIDS].ids, MID = LIMITS[SOLIDS].mid, MAX_LEGS = 30, MAX_CRATES = 11;  // mazes and Sokoban; one of them is a spare for tellApart()
 static const char KEYS[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&(";
 constexpr int VALUES = sizeof KEYS - 1, CAPACITY = VALUES * 31;
 // { } + entries "A":2147483647, less the last comma.

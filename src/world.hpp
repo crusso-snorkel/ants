@@ -5,12 +5,15 @@
 static State me;
 #include "extra.hpp"
 static unsigned char raw[MAP_BYTES + 1];          // my coded map
-static int baseX, baseY;                          // frame position of grid tile (0, 0)
-static bool opened;                               // the grid holds my map
+static bool opened,                               // the grid holds my map
+    wasReset, unsure,                             // a joint reset happened last turn; perhaps
+    changed, moved, tooLong,                      // map changed; a crate is not where it was; it should have moved long ago
+    stranger;                                     // an ant from another frame is in sight
 struct Neighbour { State s; int u, v, key, left; unsigned value; };
 static Neighbour near[24];
-static int nears;
-static int foot;                                  // paint underfoot, -1 if none
+static int nears, foot,                           // paint underfoot, -1 if none
+    baseX, baseY,                                 // frame position of grid tile (0, 0)
+    adopt, shiftX, shiftY;                        // the frame to change to, and how
 static Object view[5][5];
 static Tile::Role ground[5][5];
 
@@ -42,15 +45,16 @@ inline void look() {
         Reader<ants::Snapshot> r{t.memory};
         fields(r, n.s);
         nx[nears - 1] = Extra{};
+        Soko other{};
         if (n.s.phase == DEPOT) extra(r, nx[nears - 1]);
-        if (n.s.phase == SOKO) sokoExtra(r, n.s, nearSoko[nears - 1]);
+        if (n.s.phase == SOKO) sokoExtra(r, n.s, other);
+        nearSoko[nears - 1] = other;
         n.u = u - 2; n.v = v - 2; n.key = r.key; n.left = r.left; n.value = r.value;
       }
     }
 }
 
 // Position rules: did last turn's action move us?
-static bool wasReset, unsure;                     // a joint reset happened last turn; perhaps
 constexpr int WINDOW = 256, VOTE = 9;             // turns from one vote to the next; the colour that marks a voter's place
 inline void settle() {
   int act = me.act, k = me.dir;
@@ -77,7 +81,7 @@ inline void settle() {
     // After a conflict nothing learnt can be trusted. Start over: an ant's own start is always MID in
     // the frame that carries its ID, so its new map agrees with anyone still using that frame.
     // An ant without a plan may have seen a crate only where a crew had pushed it. Neither keeps its map.
-    bool drop = me.errors || me.phase == LATE || me.phase == LOST || (me.phase == EXPLORE && !me.plan.hash && !(me.whole && me.why == NO_ROUTE));  // no crew, no crate moved
+    bool drop = me.errors || me.phase >= LATE || (me.phase == EXPLORE && !me.plan.hash && !(me.whole && me.why == NO_ROUTE));  // no crew, no crate moved
     // What stage B split up is gone for good. Its ants begin again at once, those who know their start in the shared frame there.
     bool shared = me.phase == DEPOT || me.plan.pack || (me.phase == SPARE && !me.plan.crates);
     drop |= shared;
@@ -168,14 +172,15 @@ inline bool keepMap(int limit = CAPACITY) {
   return true;
 }
 
-static bool changed, moved;                       // map changed; a crate is not where it was
 // Adds knowledge about one tile. A crate that comes or goes proves that a crew exists.
 inline void mark(int x, int y, int v) {
   unsigned char &g = grid[y][x];
   if (!v || g == v) return;
   if (!g) { g = v; changed = true; return; }
-  if (me.phase == SOKO && me.trail && (g == WALL || v == WALL)) {  // some walls are only a guess after a failed push; see warehouse()
-    if (g == WALL) { g = v; changed = true; }
+  if (me.phase == SOKO && me.trail) {              // some walls are only a guess after a failed push; see warehouse(). And a tile of a
+    v = v == WALL ? g : g == WALL ? v : g | v;    // crate that nobody could see has come along with the others
+    changed |= v != g;
+    g = v;
     return;
   }
   if ((g ^ v) & CRATE && (g & 3) == FLOOR && (v & 3) == FLOOR && isMaze()) { moved = true; return; }
@@ -188,6 +193,7 @@ inline void observe() {
     int now = o == Object::Wall ? WALL : FLOOR | (o == Object::BlockA ? CRATE : 0) | (ground[v + 2][u + 2] == Tile::Target ? GOAL : 0);
     // A finished map shows walls wherever nobody can walk.
     if (me.whole && (grid[y][x] & 3) != FLOOR) continue;
+    if (startCrate(x, y) && now == FLOOR && !isMaze()) me.errors = 1;
     mark(x, y, now);
   }
 }
@@ -202,7 +208,7 @@ inline bool related(const Neighbour &n, int &ax, int &ay) {
 }
 inline bool useful(const Neighbour &n) {          // does it have a map that I should look at?
   const State &o = n.s;
-  return (o.phase == EXPLORE || o.phase == SOKO) && !o.plan.pack && o.epoch == me.epoch && o.box.w >= 3 && o.box.h >= 3 && o.box.h < S && o.box.w < S && o.size <= MAP_BYTES &&
+  return (o.phase == EXPLORE || (o.phase == SOKO && nearSoko[&n - near].job != PUSHING)) && !o.plan.pack && o.epoch == me.epoch && o.box.w >= 3 && o.box.h >= 3 && o.box.h < S && o.box.w < S && o.size <= MAP_BYTES &&
          (o.frame != me.frame || o.hash != me.hash);
 }
 inline void readCode(const Neighbour &n, unsigned char *to) {  // its coded map
@@ -229,8 +235,6 @@ inline void takeMap(const Neighbour &n, int ax, int ay) {
 
 // Updates the map from the view and the neighbours. Returns false if what I see does not fit in memory;
 // then the old map stays. A neighbour's map that does not fit is left out.
-static int adopt, shiftX, shiftY;                 // the frame to change to, and how
-static bool stranger;                             // an ant from another frame is in sight
 inline bool updateMap() {
   changed = moved = false;
   opened = false;

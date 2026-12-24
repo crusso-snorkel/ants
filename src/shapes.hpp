@@ -12,10 +12,8 @@ struct Shape {
   auto &group(int stand) const { return slot[stand / 4][stand % 4]; }  // stand = 4 * side + group
   bool has(int u, int v) const { return u >= 0 && v >= 0 && u < w && v < h && on[v][u]; }
 };
-// Large tables of which a board needs only those of its own family, in the same memory. The ones for mazes also serve
-// the merging of maps, so they hold until an ant enters SOKO. look() runs before the family is known and touches none.
-constexpr int MOST_GOALS = 48, TABLES = 202200;
-struct SokoTables { unsigned char heap[TABLES]; };
+// Large tables for mazes and Sokoban. Another family can lay its own over them. look() runs before the family is known and touches none.
+constexpr int MOST_GOALS = 48;
 static union {
   struct {
     bool solid[S][S];                             // walls, unknown tiles, other crates, parked ants
@@ -26,7 +24,6 @@ static union {
     bool avoid[S][S], open_[S][S], goalTaken[S][S];
     int goals[MAX_CRATES][MOST_GOALS][2];
   };
-  SokoTables sokoTables;
 };
 static int crates, homeX[MAX_CRATES], homeY[MAX_CRATES];  // corners at the start
 

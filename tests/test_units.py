@@ -14,7 +14,7 @@ MAZES = SPLITS["maze"]["development"]
 SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
 
 def lines(name, b, *more):                          # with a number of turns: for game.cpp
-    g = replay.crate_rows(b) if more else ["".join(chr(97 + v) for v in r) for r in replay.tiles(b)]; starts = b["fixedStarts"]
+    g = b["rows"] if "rows" in b else replay.crate_rows(b) if more else ["".join(chr(97 + v) for v in r) for r in replay.tiles(b)]; starts = b["fixedStarts"]
     return [" ".join(map(str, (name, len(g[0]), len(g), len(starts), *more))), *g, *(f"{x} {y}" for x, y in starts)]
 
 def start(task, small=False):
@@ -45,17 +45,22 @@ def games():
     for t in (1, 3, 4): yield f"maze{t}", board(t), 6000, False
     yield "two", make_maze(rng, 4, 2, True), 6000, False
     yield "three", make_maze(rng, 4, 3), 6000, False
-    for team in (4, 5, 11, 20, 30, 34):             # 4 play it as Sokoban; 30 crowd one crate; IDs from 30 up give up at once
+    for team in (4, 5, 11, 20, 30, 34):             # 4 play it as Sokoban; 30 crowd one crate, and need a reset for it; IDs from 30 up give up at once
         b = make_maze(rng, 4); free = [[x, y] for y, r in enumerate(b["map"]) for x, c in enumerate(r) if c == " "
                                        and all(not (0 <= x - l["start"][0] < 4 and 0 <= y - l["start"][1] < 4) for l in b["mazeLoads"])]
-        b["fixedStarts"] = rng.sample(free, team); yield f"team{team}", b, 4000, None if team in (30, 34) else False
+        b["fixedStarts"] = rng.sample(free, team); yield f"team{team}", b, 4000, None if team == 34 else False
     # 26 and 27 have to look for more first; 30 does not fit into memory at once, and its crates change their numbers.
     # 28 and 34 are too large for one search: their crates are solved in groups.
     for t in (21, 22, 23, 24, 26, 27, 28, 30, 31, 32, 34): yield f"sokoban{t}", start(t, t == 26), 8000, False
+    # Faults in the middle of a plan: one ant is lost, or gives up alone, or nobody has a plan. See unit/game.cpp.
+    for t, fault in ((21, "lost1200"), (28, "lost1900"), (21, "quit1250"), (22, "quit1500"), (24, "quit1500"), (28, "quit1800"), (23, "rest1500")):
+        yield f"sokoban{t}@{fault}", start(t), 14000, False
+    # Every crate is home from the start. Three of them could shut the fourth out of the meeting: it must work without a reset.
+    yield "solved", {"rows": ["c" * 12, "cbbbbbbbbbbc"] + ["cbbbBBBBbbbc"] * 4 + ["cbbbbbbbbbbc", "c" * 12], "fixedStarts": [[1, 1], [10, 1], [1, 6], [10, 6]]}, 1200, False
     b = board(26); b["fixedStarts"] = [[13, 22], [15, 20], [16, 20], [16, 24]]  # one of them could shut another out of the meeting
     yield "shutout26", b, 3000, False
     yield "sealed26", start(26), 2500, None        # from the other side of a crate it cannot be done
-    for seed in (1, 2, 3): yield f"noise{seed}", noise(seed, 6), 2500, True
+    for seed in (1, 2, 3): yield f"noise{seed}", noise(seed, 6), 2500, None  # they may ask for resets, but never end it together
 
 def run(job):
     kind, tool, text = job

@@ -202,15 +202,15 @@ static void adopting() {
   State s = load(3); CHECK(s.frame == 0 && s.present == 1 << 3);
   printf("frames: old presence bits are dropped with the old frame\n");
 }
-static void lostWalk() {                             // a lost ant that does not know the board walks about and never paints; one on a maze votes
+static void lostWalk() {                             // a lost ant that does not know the board walks about and never paints; one on a maze votes, and so does one of four on a board with crates
   clearView(); int walked = 0;
-  State s = fresh(3, MID, MID); s.T = 200; s.errors = 1; s.roster = 15; store(3, s);
+  State s = fresh(3, MID, MID); s.T = 200; s.errors = 1; s.roster = 11; store(3, s);
   for (int i = 0; i < 120; i++) { CHECK(turn(3) != paint(VOTE)); walked += load(3).act == WALK; }
   CHECK(walked > 60);
-  for (int roster : {7, 63}) {
+  for (int roster : {7, 15, 63}) {
     clearView(); tiles[14].object = 2;
     s = fresh(2, MID, MID); s.T = 1022; s.phase = LOST; s.why = CONFLICT; s.errors = 1; s.roster = roster; store(2, s);
-    CHECK((turn(2) == paint(VOTE)) == (roster == 63));
+    CHECK((turn(2) == paint(VOTE)) == (roster != 7));
   }
   printf("lost: walks about until it knows the board, and votes only on a maze\n");
 }
@@ -271,10 +271,7 @@ static void crampedAndWalls() {
 
 // ---- Sokoban ----
 static void sokoban() {
-  // The tables of the two families share their memory, and the maze ones have kept their sizes.
-  CHECK((void *)solid == (void *)&sokoTables && sizeof sokoTables == TABLES && (char *)(goals + MAX_CRATES) == (char *)&sokoTables + TABLES);
-  CHECK(sizeof solid + sizeof crateNow + sizeof shapes + sizeof spare_ + sizeof tileCrate + sizeof avoid + sizeof open_ + sizeof goalTaken + sizeof goals == TABLES);
-  CHECK(MAP_BYTES == 227 && SOKO == 7 && sizeof(State) == 660);   // near[24] holds 24 of them
+  CHECK(MAP_BYTES == 227 && SOKO == 7 && sizeof(State) == 668);   // near[24] holds 24 of them
   // Phase 7 comes back whole, with the largest map behind it, and never needs more room than an explorer.
   for (int n = 0; n < 2000; n++) {
     State s = fresh(pick(IDS), pick(1024), pick(1024));
@@ -477,6 +474,8 @@ static void lookingForMore() {
   const int side = soko.stand[0] >> 2 & 3; CHECK(pushDir(side) == 1);  // to the right, into the unknown
   // The push fails. All that is known of the crate stays; the way ahead of it counts as wall, and nobody tries it again.
   memories[0].clear(); openMap();
+  clearView(); look();
+  for (int v = 1; v < 5; v++) view[v][4] = Object::Player;          // all four are in their places
   me.T = me.last + 1000; me.pushed = 0; warehouse();
   CHECK(soko.job == MEET && !me.abort && me.trail && !me.errors);
   openMap();                                       // which may lay the grid elsewhere: positions count from the ant, at (42, 43)
@@ -495,5 +494,138 @@ static void lookingForMore() {
   printf("sokoban: hidden crates told apart, a push that shows more, a failed push remembered\n");
 }
 
+// ---- Sokoban: what the reviews of 2026-12-23 found ----
+// The sanitizer watches every index in here.
+static void edgesOfTheMap() {
+  // A shape whose first tile is far to the right in its box, and goals at the very edge of the grid.
+  room(EDGE, EDGE, {"#########################", "#.                      #", "#           $$$$        #", "#   $$$$$$$$$           #", "#   $                   #", "#                       #", "#########################"});
+  CHECK(tellApart() && crates == 1 && shapes[0].x[0] == 8);
+  wipe(goalTaken); CHECK(!cutGoals(0));
+  room(S - EDGE - 12, S - EDGE - 7, {"############", "# $$$$     #", "# $        #", "# $        #", "# $        #", "#         .#", "############"});
+  CHECK(tellApart()); wipe(goalTaken); CHECK(!cutGoals(0));
+  // The bottom of a crate at the upper edge of what is known: it reaches out of the box of the map, and so do its distances.
+  room(40, 40, {"##$?$$####", "#        #", "#        #", "#        #", "#        #", "#        #", "#   .... #", "#   .... #", "#   .... #", "#   .... #", "#        #", "##########"});
+  CHECK(tellApart() && crates == 1 && homeY[0] == 37 && homeY[0] < me.box.y && knownBox().y == 37);
+  me.x = 41; me.y = 42; me.phase = SOKO; me.T = 2000; planLegs(41, 42);
+  // The same where the grid ends: no square can lie there, so it is a shape of its own.
+  room(40, EDGE, {"##$?$$####", "#        #", "##########"});
+  CHECK(tellApart() && crates > 0); for (int c = 0; c < crates; c++) CHECK(homeY[c] >= EDGE);
+  // No wall in sight on any side: the walk along the distances must stay inside.
+  room(40, 40, {" $$$$      ....", " $$$$      ....", " $$$$      ....", " $$$$      ....", "               ", " $$$$      ....", " $$$$      ....", " $$$$      ....", " $$$$      ...."});
+  CHECK(tellApart() && crates == 2); wipe(goalTaken); CHECK(cutGoals(0));
+  copy(startX, homeX); copy(startY, homeY); wipe(group); int x = 45, y = 44; CHECK(solve(x, y, 3, false) && group[0] && group[1]);
+  // A push into the unknown ends at the edge of the grid, and never on another crate.
+  room(40, S - EDGE - 7, {"########", "#      #", "#      #", "#$$$$  #", "#$$$$  #", "#$$$$  #", "#$$$$  #"});
+  me.x = 41; me.y = S - EDGE - 6; me.phase = SOKO; me.T = 2000; CHECK(tellApart()); planLegs(me.x, me.y);
+  // Ten crates, of which two touch. That needs one place more while they are told apart.
+  std::vector<std::string> many(26, std::string(42, ' '));
+  for (int c = 0; c < 10; c++) { int a = c < 9 ? 1 + 8 * (c % 5) : 5, b = c < 9 ? 1 + 8 * (c / 5) : 1; for (int i = 0; i < 16; i++) many[b + i / 4][a + i % 4] = '$'; }
+  room(40, 40, many); CHECK(tellApart() && crates == 10); for (int c = 0; c < 10; c++) CHECK(shapes[c].n == 16);
+  forget();
+  printf("sokoban: crates and goals at the edge of map and grid; ten crates of which two touch\n");
+}
+// One ant in the middle of a room with a plan at work: what makes it stop, and what it keeps.
+static void stopping() {
+  auto start = [] {
+    clearView();
+    room(40, 40, {"####################", "#                  #", "#     $$$$   ....  #", "#     $$$$   ....  #", "#     $$$$   ....  #", "#     $$$$   ....  #", "#                  #", "####################"});
+    me.x = 43; me.y = 44; me.T = 2000; me.phase = SOKO; me.family = SOLIDS; me.roster = 15; CHECK(keepMap());
+    look(); CHECK(tellApart() && planLegs(43, 44) && soko.job == PUSHING && me.legs > 0);
+    opened = false; openMap(); tellApart();       // which may lay the grid elsewhere
+  };
+  auto neighbour = [](int phase, int job) { nears = 1; near[0].s = me; near[0].s.id = 1; near[0].s.phase = phase; near[0].u = 0; near[0].v = -1; nearSoko[0] = Talk{job, 0}; };
+  start(); neighbour(SOKO, PUSHING); warehouse(); CHECK(soko.job == PUSHING && !me.abort);
+  CHECK(!useful(near[0])); near[0].s.hash++; CHECK(!useful(near[0]));  // its map is older than the crates
+  nearSoko[0].job = MEET; CHECK(useful(near[0]));
+  start(); neighbour(SOKO, MEET); warehouse(); CHECK(soko.job == MEET && !me.abort && me.trail);  // one has given up: so do all
+  start(); neighbour(LOST, MEET); warehouse(); CHECK(soko.job == MEET);
+  start(); view[2][1] = Object::BlockA; warehouse(); CHECK(soko.job == MEET && !me.errors);       // a crate where floor should be
+  start(); grid[me.y][me.x - 1] = 0; view[2][1] = Object::BlockA; warehouse(); CHECK(soko.job == PUSHING);  // one that nobody knew
+  // Giving up for any other reason than a push that fails marks no wall; and a push has not failed while a place is free.
+  for (int late : {0, 1}) for (int full : {0, 1}) {
+    start();
+    const int stand = soko.stand[0] & 15, d = pushDir(stand / 4); CHECK(d == 1);
+    auto &places = shapes[0].group(stand);
+    me.x = homeX[0] + places[1][0]; me.y = homeY[0] + places[1][1];
+    const int ax = homeX[0] + 4, ay = homeY[0]; grid[ay][ax] = 0; CHECK(keepMap());
+    for (auto &q : places) if (full) view[homeY[0] + q[1] - me.y + 2][homeX[0] + q[0] - me.x + 2] = Object::Player;
+    if (late) me.T = me.last + 1000; else neighbour(SOKO, MEET);
+    for (int v = 0; v < 5; v++) for (int u = 0; u < 5; u++) if (startCrate(me.x + u - 2, me.y + v - 2)) view[v][u] = Object::BlockA;
+    warehouse(); CHECK(soko.job == MEET);
+    CHECK(grid[ay][ax] == (late && full ? WALL : 0));
+  }
+  // No room for a single leg beside the largest map: no plan, and never one of no legs.
+  start(); me.size = MAP_BYTES; soko = Soko{}; CHECK(!planLegs(43, 44) && soko.job != PUSHING);
+  forget();
+  printf("sokoban: all give up together, maps of a plan at work stay out, only a failed push marks walls, no plan without legs\n");
+}
+// done() if and only if every crate is home and nothing is left to explore; and then in every turn.
+static void solvedBoards() {
+  const std::vector<std::string> board = {"############", "#          #", "#   $$$$   #", "#   $$$$   #", "#   $$$$   #", "#   $$$$   #", "#          #", "############"};
+  auto goals = [] { for (int y = 42; y < 46; y++) for (int x = 44; x < 48; x++) grid[y][x] |= GOAL; };
+  room(40, 40, board); CHECK(!allHome()); goals(); CHECK(allHome());
+  grid[41][41] |= GOAL; CHECK(!allHome()); grid[41][41] = FLOOR | CRATE; CHECK(!allHome());
+  room(40, 40, {"####", "#  #", "####"}); CHECK(!allHome());        // no goal at all is no solved board
+  // Nothing to do from the start: the four meet, wait, and say so.
+  room(40, 40, board); goals(); me.x = 42; me.y = 42; me.T = 3000; me.phase = SOKO; me.family = SOLIDS; me.roster = 15; CHECK(keepMap());
+  reach(42, 42, freeFloor); nears = 3; soko.since = 3000 - FIFTH;
+  for (int i = 0; i < 3; i++) { near[i].s = me; near[i].s.id = i + 1; near[i].u = i ? 0 : -1; near[i].v = i - 1; nearSoko[i] = Talk{MEET, soko.since}; }
+  meet(); CHECK(soko.job == SOLVED);
+  for (int i = 0; i < 5; i++) { me.T++; CHECK(warehouse() == done() && soko.job == SOLVED); }
+  // The last push of a plan. If there is something left to explore, that comes first.
+  for (int hidden : {0, 1}) {
+    room(40, 40, {"################", "#              #", "#   $$$$ ....  #", "#   $$$$ ....  #", "#   $$$$ ....  #", "#   $$$$ ....  #", "#              #", "################"});
+    if (hidden) grid[46][54] = 0;
+    me.x = 42; me.y = 42; me.T = 3000; me.phase = SOKO; CHECK(keepMap() && tellApart() && planLegs(42, 42) && me.legs == 1 && soko.len[0] == 5);
+    opened = false; openMap(); me.pushed = 5;
+    CHECK(warehouse() == wait() && soko.job == (hidden ? MEET : SOLVED));
+    if (!hidden) for (int i = 0; i < 5; i++) CHECK(warehouse() == done());
+  }
+  forget();
+  printf("sokoban: solved boards need no plan, unseen corners come before done(), and done() is said until all agree\n");
+}
+// The third way out: reset, with a new map, a new search and nothing left of the old plan.
+static void sokobanResets() {
+  auto put = [](int phase, int job, int T, int last, int since) {
+    clearView(); State s = fresh(2, MID + 9, MID); s.roster = 15; s.phase = phase; s.T = T; s.last = last; s.trail = 1; s.epoch = 1; s.sx = MID;
+    s.box = {MID, MID - 2, 5, 5}; s.hash = 77; s.size = 9;
+    if (phase == LOST) { s.why = CONFLICT; s.errors = 1; }
+    Soko k{}; k.job = job; k.since = since; k.crates = 1; if (job == PUSHING) { s.legs = 1; k.len[0] = 9; }
+    current = 2; memories[2].clear(); Writer w; fields(w, s); if (phase == SOKO) sokoExtra(w, s, k);
+    for (int i = 0; i < s.size; i++) { int b = 0; w(b, 8); }
+    for (int i = 0; i * 31 < w.at; i++) memories[2][std::string(1, KEYS[i])] = (int)outgoing[i];
+  };
+  auto votes = [] { return turn(2) == paint(VOTE); };
+  put(SOKO, REST, 2558, 2000, 0); CHECK(votes());
+  put(LOST, MEET, 2558, 2000, 0); CHECK(votes());
+  put(SOKO, MEET, 2558, 1000, 2558); CHECK(votes());                // four that never come to agree
+  put(SOKO, MEET, 2558, 1000, 2000); CHECK(!votes());               // these agree and only wait
+  put(SOKO, MEET, 2558, 2000, 2558); CHECK(!votes());
+  for (int T : {2558, FALLBACK1 - 2, FALLBACK2 - 2}) { put(SOKO, PUSHING, T, T - 9, 0); CHECK(!votes()); put(SOKO, SOLVED, T, 0, 0); CHECK(turn(2) == done()); }
+  for (int phase : {SOKO, LOST}) for (int happens : {0, 1}) {
+    put(phase, phase == SOKO ? REST : MEET, 2558, 2000, 0);
+    CHECK(turn(2) == paint(VOTE)); tiles[12].paint = VOTE; CHECK(turn(2) == reset());
+    if (happens) tiles[12].paint = -1;
+    CHECK(turn(2) == reset());                                     // once more: clears the paint, or tries again
+    tiles[12].paint = happens ? -1 : VOTE; turn(2);
+    State s = load(2);
+    CHECK(s.epoch == 1 + happens && (s.phase == EXPLORE) == happens);
+    if (happens) CHECK(!s.trail && !s.errors && s.why == NONE && s.x == MID && s.y == MID && s.hash != 77);
+  }
+  // A fifth ant after the first push. The map is no longer good, and nobody may take the paint for that of a crew and say done().
+  for (int job : {MEET, PUSHING, REST, SOLVED}) {
+    put(SOKO, job, 2300, 2290, 2290); State other = fresh(4, 700, 700); other.roster = 16; store(4, other); ::put(4, 1, 0);
+    CHECK(turn(2) != done()); State s{}; Soko k{}; Reader<ants::Memory> r{memory}; fields(r, s); sokoExtra(r, s, k);
+    CHECK(s.phase == SOKO && k.job == REST);
+  }
+  // Every attempt searches in another way, and each finds one.
+  for (int epoch : {0, 1, 2, 15}) {
+    room(40, 40, {"####################", "#                  #", "#  $$$$  $$$$      #", "#  $$$$  $$$$      #", "#  $$$$  $$$$      #", "#  $$$$  $$$$      #", "#                  #", "#     ....  ....   #", "#     ....  ....   #", "#     ....  ....   #", "#     ....  ....   #", "#                  #", "####################"});
+    me.epoch = epoch; CHECK(tellApart() && crates == 2); wipe(goalTaken); CHECK(cutGoals(0) && solveAll(41, 41, false) && follow(41, 41));
+  }
+  forget();
+  printf("sokoban: no plan, a lost ant or no agreement end in a reset; a new start with nothing left over; a late fifth ant\n");
+}
+
 int main() { codec(); storage(); neighbours(); headers(); resets(); late();
-  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); puts("ok"); }
+  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); edgesOfTheMap(); stopping(); solvedBoards(); sokobanResets(); puts("ok"); }

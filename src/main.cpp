@@ -80,8 +80,10 @@ Action step() {
   // From here on: mazes, and Sokoban until it has a plan.
   if (me.x < 8 || me.y < 8 || me.x > 1015 || me.y > 1015) return halt(MAP_FULL);
   if (me.id >= IDS) return me.family == UNKNOWN ? roam() : halt(NOT_MAZE);  // goes and finds out
-  if (me.phase == SOKO && isMaze()) me.phase = EXPLORE;  // a fifth ant: a maze after all. The map is still good
-  if (me.phase == SOKO && soko.job) return finish(warehouse());
+  if (me.phase == SOKO && isMaze()) {              // a fifth ant: a maze after all
+    if (soko.crates) soko.job = REST; else me.phase = EXPLORE;  // the map is still good, unless crates have moved
+  }
+  if (me.phase == SOKO && soko.job) return finish(joinsWindow() ? takeWindow() : warehouse());
 #ifdef TEST_CONFLICT
   if (me.T == TEST_CONFLICT && me.id == 2) me.errors = 1;
 #endif
