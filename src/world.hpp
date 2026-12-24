@@ -5,7 +5,9 @@
 static State me;
 #include "extra.hpp"
 static unsigned char raw[MAP_BYTES + 1];          // my coded map
-static bool opened,                               // the grid holds my map
+static bool walked,                               // I took a step last turn
+    pinned,                                       // Piano: a pinned piece is in sight
+    opened,                               // the grid holds my map
     wasReset, unsure,                             // a joint reset happened last turn; perhaps
     changed, moved, tooLong,                      // map changed; a crate is not where it was; it should have moved long ago
     stranger;                                     // an ant from another frame is in sight
@@ -31,11 +33,15 @@ inline bool isMaze() { return me.family == SOLIDS && (me.roster >> 4); }
 
 
 inline void look() {
-  nears = 0;
+  nears = pinned = 0;
   for (int v : upTo{5}) 
     for (int u : upTo{5}) {
       Tile t = sense(u - 2, v - 2);
       view[v][u] = t.object; ground[v][u] = t.role;
+      if (t.object == Object::BlockB || t.object == Object::BlockC) {  // Piano: a free piece is a crate until somebody pushes it
+        me.family = PIANO; view[v][u] = Object::BlockA;
+        pinned |= t.object == Object::BlockC;
+      }
       if ((t.paint == 1 || t.paint == 2) && me.family < PIANO) me.trail = 1;  // on mazes only crews use these colours
       if (u == 2 && v == 2) { foot = t.paint; continue; }
       char first[2] = {KEYS[0], 0};
@@ -62,6 +68,7 @@ inline bool keepMap(int limit = CAPACITY);
 inline void settle() {
   int act = me.act, k = me.dir;
   wasReset = unsure = false;
+  walked = act == WALK;
   me.act = STAY;
   if (act == WALK) {
     // Lost only to a lower ID that stood beside our tile, claimed it too and is now one tile ahead.
@@ -85,10 +92,11 @@ inline void settle() {
     // the frame that carries its ID, so its new map agrees with anyone still using that frame.
     // An ant without a plan may have seen a crate only where a crew had pushed it. Neither keeps its map.
     // Sokoban, every other time: walls and goals stay where they are, also those that nobody can see before a push. The rest is seen again.
+    // Piano: then the whole map stays, for nobody writes to it while the piece moves.
     bool known = me.phase == SOKO && !isMaze() && !me.errors && me.frame < 32 && me.sx >= 8 && !(me.epoch & 1);
     if (known) { me.x = me.sx; me.y = me.sy; known = openMap(); }
     if (known) {
-      each([](int x, int y) { auto &t = grid[y][x]; t = t == WALL ? t : t & GOAL ? FLOOR | GOAL : 0; });
+      each([](int x, int y) { auto &t = grid[y][x]; t = t == WALL || me.family == PIANO ? t : t & GOAL ? FLOOR | GOAL : 0; });
       known = keepMap();
       unlay();
     }
@@ -111,7 +119,6 @@ inline void settle() {
 inline void identify() {
   for (int v : upTo{5}) for (int u : upTo{5}) {
     if (ground[v][u] >= Tile::Input) me.family = ARC;
-    if (view[v][u] == Object::BlockB || view[v][u] == Object::BlockC) me.family = PIANO;
     if (view[v][u] == Object::BlockA && me.family == UNKNOWN) me.family = SOLIDS;
   }
   if (me.id < IDS) me.roster |= 1 << me.id; else if (me.id < LIMITS[me.family].ids) me.high |= 1 << (me.id - IDS);

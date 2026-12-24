@@ -1,19 +1,12 @@
 // Sokoban: four ants and no others. They meet, wait for a sign of a fifth, and then all work out the same plan from the same map.
 // The map keeps the crates where they stood when it was made; the legs tell where they are now.
 #pragma once
-#include "sokosearch.hpp"
+#include "haul.hpp"
 
 constexpr int MOST_PLANS = 24;                    // in one attempt. Whoever needs more goes round in circles
 
 // Is there anything unseen that the crew could walk up to from here, if no crate were in the way?
 inline bool fog(int x, int y) { return search(x, y, floorAt, [](int x, int y) { return edge(grid, x, y); }) >= 0; }
-
-// What nobody has seen in the hole of a crate is floor, or no crate with a wide hole would ever get far, and may be a
-// goal. If it is a wall, a push fails. The map does not keep this: it is worked out again in every turn of the plan.
-inline void fillHoles() {
-  reach(EDGE, EDGE, [](int x, int y) { return !startCrate(x, y); });  // from outside, and through walls: a room behind a crate is no hole
-  each([](int x, int y) { if (inside(x, y) && !grid[y][x] && !seen[y][x]) grid[y][x] = FLOOR | HIDDEN; });
-}
 
 // Plans from here, for four of whom one is at (hx, hy). All four get the same legs. What does not fit is planned later. If it is not
 // clear yet what goes where, or there is no way as far as anyone can see, they look for more first.
@@ -69,15 +62,18 @@ inline Action meet() {
   });
   for (int i : upTo{nears}) {
     const State &o = near[i].s;
+    if (o.noticed - 1u < me.noticed - 1u) {      // Piano: the first who did, and 0 is nobody
+      me.noticed = o.noticed; me.wrong = o.wrong; }
     if (soko.crates && (nearSoko[i].job == REST || o.phase == LOST)) soko.job = REST;  // it knows that this attempt has failed
-    if (o.phase != SOKO || nearSoko[i].job || o.frame != me.frame || o.hash != me.hash || o.roster != 15) continue;
+    if (o.phase != SOKO || nearSoko[i].job || o.frame != me.frame || o.hash != me.hash || o.roster != 15 || (me.family == PIANO && o.act)) continue;  // Piano: whoever walks may be out of someone's sight now
     agree++; me.trail |= o.trail;                 // or some would wait longer than others
     if (!o.id) { hx += near[i].u; hy += near[i].v; }  // all count from ant 0
     if (nearSoko[i].since > soko.since) soko.since = nearSoko[i].since;
     if (nearSoko[i].plans > soko.plans) soko.plans = nearSoko[i].plans;
   }
-  if (agree != 4) soko.since = me.T;
-  if (me.T - soko.since >= (me.trail || me.epoch ? 8 : FIFTH)) {  // over for good when a crate has moved, or after a reset: that took all the ants there are
+  if (agree != 4 || (me.family == PIANO && walked)) soko.since = me.T;
+  if (me.T - soko.since >= (me.trail || me.epoch || me.family == PIANO ? 8 : FIFTH)) {  // over for good when a crate has moved, or after a reset: that took all the ants there are
+    if (me.family == PIANO) return beginHaul() ? wait() : halt(NO_ROUTE);
     if (allHome() && (soko.crates || !fog(hx, hy))) { soko.job = SOLVED; me.last = me.T; }
     // No board is solved at the start: then there is more behind a crate.
     else if (!tellApart() || !planLegs(hx, hy)) soko.job = REST;
@@ -102,6 +98,7 @@ inline Action warehouse() {
   // All four come to think so in the same turn. If one of them has seen something else, it is not true, and nobody waits any longer.
   if (soko.job == SOLVED) for (int i : upTo{nears}) if (nearSoko[i].job != SOLVED) soko.job = REST;
   if (soko.job == SOLVED) return done();
+  if (me.family == PIANO) return haul();
   if (soko.job == PUSHING && (!openMap() || !tellApart())) soko.job = REST;
   if (soko.job != PUSHING) return wait();
   const bool next = me.pushed >= soko.len[me.leg];

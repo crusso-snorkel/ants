@@ -63,6 +63,7 @@ struct State {
   int hash, whole, size;           // map hash, map finished, coded map in bytes
   int tried;                       // hashes of maps that did not fit
   int roster, present, acks;       // ID sets: heard of, at their spots, holding the same plan
+  int wrong, noticed;              // Piano: ideas of the piece that did not come true, see piano.hpp; the turn in which I saw that, or 0
   int high;                        // heard of, IDs from 30 up: only where the family's limit is higher
   int moves;                       // twice the depots that failed under me as their host; a crew that failed counts half
   int born;                        // the reset window in which this attempt, or its depot, began
@@ -111,14 +112,14 @@ template <class IO> constexpr void mapFields(IO &io, State &s) {
 }
 template <class IO> constexpr void fields(IO &io, State &s) {
   header(io, s);
-  if (s.family >= PIANO) {                         // a stand-in until these families have a state of their own
+  if (s.family == ARC) {                           // a stand-in until this family has a state of its own
     io(s.act, 2);
     if (s.act) io(s.dir, 2);
     if (s.act == WALK) io(s.rivals, 24);
     io(s.roster, 30);
-    if (s.family == PIANO) io(s.high, 30);
     return;
   }
+  if (s.family == PIANO) { io(s.high, 30); io(s.wrong, 16); io(s.noticed, 15); }
   ownFields(io, s);
   if (s.phase != SOKO) {
     io(s.moves, 3); io(s.born, 7);

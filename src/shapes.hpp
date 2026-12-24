@@ -5,6 +5,8 @@
 
 // Large tables for mazes and Sokoban. Another family can lay its own over them. look() runs before the family is known and touches none.
 constexpr int MOST_GOALS = 48;
+constexpr int ANGLES = 24, MOST_AREA = 800, MOST_CHAIN = 4096;
+struct Mask { int n; short at[MOST_AREA]; };      // Piano: tiles, as y * S + x from the pivot
 static union {
   struct {
     bool solid[S][S];                             // walls, unknown tiles, other crates, parked ants
@@ -14,6 +16,11 @@ static union {
     unsigned char tileCrate[S][S];                // 1 + crate at the start, 0: none
     bool avoid[S][S], open_[S][S], goalTaken[S][S];
     int goals[MAX_CRATES][MOST_GOALS][2];
+  };
+  struct {                                        // Piano, behind the first two; see piano.hpp
+    bool both_[2][S][S], ran[S][S], news[S][S];
+    Mask still[ANGLES], swept[ANGLES];
+    unsigned char chain[MOST_CHAIN];              // the moves of a plan
   };
 };
 static int forms;                                 // Sokoban: how many shapes a crate may have, see sokosearch.hpp. Mazes: 0

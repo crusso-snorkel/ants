@@ -8,9 +8,10 @@ constexpr int FIFTH = 1000;                       // turns together without a si
 // how: which way to tell the crates apart has worked, see tellApart().
 // since: the turn from which all four agree. stand: group + 4 * side + 16 * crate. The crates are numbered as tellApart() finds them.
 static struct Talk { int job, since, plans; } nearSoko[24];  // all that an ant needs to know of another
+// Piano: stand is 4 * move, there is one crate; the angle of the piece; where the ants come from, and the places to push from, as tiles from the pivot.
 // own: if the group is OWN, four numbers of places beside the crate, see beside().
 constexpr int OWN = 3;
-static struct Soko : Talk { int crates, how, own[MOST_LEGS + 1]; unsigned char stand[MOST_LEGS + 1], len[MOST_LEGS + 1]; } soko;
+static struct Soko : Talk { int crates, how, angle, place[8], own[MOST_LEGS + 1]; unsigned char stand[MOST_LEGS + 1], len[MOST_LEGS + 1]; } soko;
 // 6 for the pushes, 4 for the places, and enough for the number of the crate.
 inline constexpr int legBits(int crates) { return 42 - __builtin_clz(((crates - 1) & 15) | 1); }
 template <class IO> constexpr void sokoExtra(IO &io, State &s, Soko &x) {
@@ -19,6 +20,11 @@ template <class IO> constexpr void sokoExtra(IO &io, State &s, Soko &x) {
   io(x.plans, 5);                                 // made since the last reset
   if (x.job == MEET) io(x.since, 15);
   if (x.job != PUSHING) return;
+  if (s.family == PIANO) {                        // see haul.hpp
+    io(x.angle, 5);
+    io(s.cx, 10); io(s.cy, 10);
+    for (int &p : x.place) io(p, 16);
+  }
   io(x.how, 8);
   io(s.slot, 2);
   io(s.begun, 15);

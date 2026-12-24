@@ -14,7 +14,7 @@ short names, too, by the only #define lines that it writes; see ALIASES. --reada
 """
 import argparse, collections, json, pathlib, re, string, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-LIMIT, BUDGET, MOST_PAGES = 100_000, 73_779, 12    # the kit's; ours for mazes and Sokoban, to be raised for the next family. Beyond 16 pages the kit's engine leaves its fast path
+LIMIT, BUDGET, MOST_PAGES = 100_000, 88_779, 12    # the kit's; ours for mazes, Sokoban and Piano, to be raised for the next family. Beyond 16 pages the kit's engine leaves its fast path
 CPP, IMAGE = ROOT / "kit_ants_v0.15.0/services/engine/engine/cpp", "kit_ants_v0150-engine"
 TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_]\w*|\.?\d(?:[\w.\']|(?<=[eEpP])[+-])*|\s+|<<=|>>=|\+\+|--|&&|\|\||->|::|[-+*/%&|^<>=!]=|<<|>>|.', re.S)
 FIXED = set("""alignas alignof auto bool break case char class const constexpr continue default delete do double else enum explicit extern false float for friend goto if inline int long mutable namespace new nullptr

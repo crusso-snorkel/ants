@@ -278,7 +278,7 @@ static void crampedAndWalls() {
 
 // ---- Sokoban ----
 static void sokoban() {
-  CHECK(MAP_BYTES == 227 && SOKO == 7 && sizeof(State) == 668);   // near[24] holds 24 of them
+  CHECK(MAP_BYTES == 227 && SOKO == 7 && sizeof(State) == 676);   // near[24] holds 24 of them
   // Phase 7 comes back whole, with the largest map behind it, and never needs more room than an explorer.
   for (int n = 0; n < 2000; n++) {
     State s = fresh(pick(IDS), pick(1024), pick(1024));

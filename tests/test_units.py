@@ -3,6 +3,7 @@
 
 units  the map coder, the memory, odd neighbours, resets, late ants
 plan   plans every development maze and replays each push
+piano  the geometry and rules of Piano Movers against the kit's own (needs node), and whole games with one free piece
 game   whole games: development mazes, big teams, made-up mazes, made-up Sokoban boards, and noise that no memory can hold
 
   python3 tests/test_units.py [PART PARTS]          every PARTS-th job, so that parts can run at the same time
@@ -10,7 +11,7 @@ game   whole games: development mazes, big teams, made-up mazes, made-up Sokoban
 import concurrent.futures, json, pathlib, random, subprocess, sys, tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE)]
-import replay, warehouses
+import pianos, replay, warehouses
 from check_solver import DEVELOPMENT, SPLITS, board, make_maze
 MAZES = SPLITS["maze"]["development"]
 SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
@@ -77,19 +78,23 @@ MADE_UP = [(200, "irr", "hall", 24, 3), (202, "tight", "hall", 24, 3), (30, "tig
            # In the first two no crate can go home while the others stand still. The next to last takes more than 350 pushes.
            (7019, "tight", "hall", 26, 6), (8077, "irr", "hall", 30, 7), (8043, "irr", "hall", 28, 7), (4, "irr", "cave", 48, 8), (19, "irr", "hall", 34, 8)]
 
+PIANOS = (0, 1, 2, 4, 5, 8, 9, 19, 23, 24, 38, 51, 88)  # seeds for pianos.py. 23 and 51 start askew; 19, 24, 38 and 88 need more than one idea of the piece
+
 def run(job):
     kind, tool, text = job
-    try: r = subprocess.run([tool], input=text, text=True, capture_output=True, timeout=1500)
+    try: r = subprocess.run([tool] + ["games"] * (kind == "pianos"), input=text, text=True, capture_output=True, timeout=1500)
     except subprocess.TimeoutExpired: return kind, -1, "", f"no end after 1500 seconds: {text[:60]!r}"
     return kind, r.returncode, r.stdout, r.stderr
 
 if __name__ == "__main__":
     assert set(MAZES) <= DEVELOPMENT
     with tempfile.TemporaryDirectory() as tmp, concurrent.futures.ThreadPoolExecutor(6) as pool:
-        tools = {n: f"{tmp}/{n}" for n in ("units", "plan", "game")}
+        tools = {n: f"{tmp}/{n}" for n in ("units", "plan", "game", "piano")}
         list(pool.map(lambda n: replay.compile_unit(n, tools[n], *SANITIZE), tools))
         cases = list(games())
         jobs = [("units", tools["units"], ""), ("plan", tools["plan"], "\n".join([str(len(MAZES))] + [l for t in MAZES for l in lines(f"maze{t}", board(t))]) + "\n")]
+        jobs.append(("piano", tools["piano"], subprocess.run(["node", HERE / "piano_reference.mjs"], text=True, capture_output=True, check=True).stdout))
+        jobs += [("pianos", tools["piano"], text) for _, text in pianos.games(PIANOS)]
         jobs += [("game", tools["game"], "\n".join(["1"] + lines(n, b, turns)) + "\n") for n, b, turns, _ in cases]
         part, parts = map(int, sys.argv[1:3]) if len(sys.argv) > 1 else (0, 1); jobs = jobs[part::parts]
         bad = 0; alone = {n: l for n, _, _, l in cases}
@@ -99,5 +104,6 @@ if __name__ == "__main__":
             if kind == "game" and not wrong:
                 name, solved, turns, peak, paints, dones, epochs, asked, *_ = out.split()
                 wrong = {True: (solved, paints, dones, asked) != ("0",) * 4, False: solved != "1", None: solved == "1"}[alone[name]]
+            if kind == "pianos" and not wrong: wrong = out.split()[2] != "1"
             if wrong: bad += 1; print(f"FAILED {kind}: {out[-300:]} {err[-1500:]}")
         print("ok" if not bad else f"{bad} failed"); sys.exit(bool(bad))

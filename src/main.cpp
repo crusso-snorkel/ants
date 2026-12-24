@@ -72,7 +72,12 @@ Action step() {
   if (unsure) me.act = RESET;
   if (wasReset || unsure) return finish(reset());
   identify();
-  if (me.family >= PIANO) {
+  bool other = me.family == ARC || pinned;        // or Piano with a pinned piece, or whoever is near has given it up
+#ifdef TEST_ROAM
+  other |= me.family == PIANO;
+#endif
+  for (int i : upTo{nears}) other |= me.family == PIANO && near[i].s.phase == HALT;
+  if (other) {
     const int mid = LIMITS[me.family].mid;         // places count from my own start again, whatever frame I had joined
     if (me.family != was) shift(me, mid - me.sx, mid - me.sy);
     return otherFamily();
