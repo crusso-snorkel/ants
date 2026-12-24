@@ -73,7 +73,7 @@ inline void settle() {
     me.x += DX[k]; me.y += DY[k];
     // Here last means: not stuck. For a host and for whoever holds a pack it is a clock that walking must not turn back.
     if ((me.phase == EXPLORE && !me.plan.pack) || (me.phase == DEPOT && ex.role != HOST)) me.last = me.T;
-    if (me.phase == CREW) me.sync = 0;
+    if (me.phase == CREW || soko.job == PUSHING) me.sync = 0;
   } else if (act == PUSH && foot + 1 != me.foot) {
     me.x += DX[k]; me.y += DY[k]; me.cx += DX[k]; me.cy += DY[k];
     me.pushed++; me.last = me.T;
@@ -99,7 +99,7 @@ inline void settle() {
     if (shared && !me.id) me.moves = (me.moves + (me.phase == DEPOT ? 2 : 1)) & 7;  // elsewhere next time, at once if the depot failed
     if (me.errors || me.frame >= 32 || me.sx < 8) { me.sx = me.sy = MID; me.frame = me.id; me.errors = 0; }
     if (drop) { me.box = Rect{}; me.hash = me.whole = me.size = 0; }
-    me.x = me.sx; me.y = me.sy; me.epoch = me.epoch == 15 && me.roster == 15 ? 8 : (me.epoch + 1) & 15;  // Sokoban: never as patient again as at first
+    me.x = me.sx; me.y = me.sy; me.epoch = me.epoch == 15 && me.roster == 15 ? 4 : (me.epoch + 1) & 15;  // Sokoban: four of them later patient again, but never as at first
     me.phase = EXPLORE; me.why = NONE; me.last = me.T; me.born = me.T / WINDOW;
     me.trail = me.present = me.acks = me.abort = 0;
     me.plan = Plan{}; soko = Soko{};

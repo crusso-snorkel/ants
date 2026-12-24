@@ -15,9 +15,12 @@ from check_solver import DEVELOPMENT, SPLITS, board, make_maze
 MAZES = SPLITS["maze"]["development"]
 SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
 
+def ways(b):                                        # from the start of each crate to its goal, where the board says so
+    return b.get("ways") or [(l["target"][0] - l["start"][0], l["target"][1] - l["start"][1]) for l in b.get("mazeLoads", [])]
+
 def lines(name, b, *more):                          # with a number of turns: for game.cpp
     g = b["rows"] if "rows" in b else replay.crate_rows(b) if more else ["".join(chr(97 + v) for v in r) for r in replay.tiles(b)]; starts = b["fixedStarts"]
-    return [" ".join(map(str, (name, len(g[0]), len(g), len(starts), *more))), *g, *(f"{x} {y}" for x, y in starts)]
+    return [" ".join(map(str, (name, len(g[0]), len(g), len(starts), *more))), *g, *(f"{x} {y}" for x, y in starts), *(f"*{x} {y}" for x, y in ways(b) if more)]
 
 def start(task, small=False):
     """A Sokoban board with four starts of our own, drawn from its largest piece of floor, or its smallest."""

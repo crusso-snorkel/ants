@@ -10,7 +10,7 @@ static std::mt19937 rng(1);
 static int pick(int n) { return (int)(rng() % (unsigned)n); }
 
 // Every turn starts with fresh C++ state in the engine.
-static void forget() { grownPages = addedSize = 0; added = nullptr; soko = Soko{}; for (auto &k : nearSoko) k = Soko{}; me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0; codeSize = 0; wasReset = false; __builtin_memset(grid, 0, sizeof grid); }
+static void forget() { grownPages = addedSize = forms = 0; added = nullptr; soko = Soko{}; for (auto &k : nearSoko) k = Soko{}; me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0; codeSize = 0; wasReset = false; __builtin_memset(grid, 0, sizeof grid); }
 static Action turn(int ant) { forget(); current = ant; return step(); }
 static void clearView() { for (auto &t : tiles) t = FakeTile{}; tiles[12].object = 4; }
 static void put(int ant, int dx, int dy) { tiles[12 + 5 * dy + dx].object = 4; tiles[12 + 5 * dy + dx].ant = ant; }
@@ -302,10 +302,11 @@ static void sokoban() {
     CHECK(!__builtin_memcmp(&s, &t, sizeof s) && !__builtin_memcmp(&k, &l, sizeof k));
     for (int i = 0; i < s.size; i++) { int b; r(b, 8); CHECK(b == raw[i]); }
   }
-  // A closed room of 3 x 3 with a crate in the corner: nothing is left to explore after the first look.
+  // A closed lane of two tiles with a crate in sight: nothing is left to explore after the first look, and there is nowhere to meet.
   auto closed = [](int roster) {
     clearView();
     for (int i = 0; i < 25; i++) if (i % 5 == 0 || i % 5 == 4 || i < 5 || i > 19) tiles[i].object = 1;
+    for (int i : {7, 8, 11, 16, 17, 18}) tiles[i].object = 1;
     tiles[6].object = 2;
     State s = fresh(2, MID, MID); s.roster = roster; s.last = 9; store(2, s);
   };
@@ -560,8 +561,19 @@ static void stopping() {
     warehouse(); CHECK(soko.job == MEET);
     CHECK(grid[ay][ax] == (late && full ? WALL : 0));
   }
-  // No room for a single leg beside the largest map: no plan, and never one of no legs.
-  start(); me.size = MAP_BYTES; soko = Soko{}; CHECK(!planLegs(43, 44) && soko.job != PUSHING);
+  // Whoever stands at one end cannot see that the place at the other end is free: no wall. In the middle all four are in sight, see above.
+  start();
+  { auto &places = shapes[0].group(soko.stand[0] & 15);
+    me.x = homeX[0] + places[0][0]; me.y = homeY[0] + places[0][1];
+    const int ax = homeX[0] + 4, ay = homeY[0]; grid[ay][ax] = 0; CHECK(keepMap());
+    for (int i : {0, 1, 2}) view[homeY[0] + places[i][1] - me.y + 2][homeX[0] + places[i][0] - me.x + 2] = Object::Player;
+    for (int v = 0; v < 5; v++) for (int u = 0; u < 5; u++) if (startCrate(me.x + u - 2, me.y + v - 2)) view[v][u] = Object::BlockA;
+    me.T = me.last + 1000; warehouse(); CHECK(soko.job == MEET && !grid[ay][ax]); }
+  // Whoever does not even get to the first places counts it as four plans; once the crate has moved it is one.
+  start(); CHECK(soko.plans == 1); neighbour(SOKO, MEET); warehouse(); CHECK(soko.job == MEET && soko.plans == 4);
+  start(); me.pushed = 1; neighbour(SOKO, MEET); warehouse(); CHECK(soko.job == MEET && soko.plans == 1);
+  // No room for a single leg beside the largest map: no plan, no search, and never one of no legs.
+  start(); me.size = MAP_BYTES; soko = Soko{}; budget = -5; CHECK(!planLegs(43, 44) && soko.job != PUSHING && budget == -5);
   forget();
   printf("sokoban: all give up together, maps of a plan at work stay out, only a failed push marks walls, no plan without legs\n");
 }
@@ -625,6 +637,8 @@ static void sokobanResets() {
   put(SOKO, MEET, 2558, 1000, 2558); CHECK(votes());                // four that never come to agree
   put(SOKO, MEET, 2558, 1000, 2000); CHECK(!votes());               // these agree and only wait
   put(SOKO, MEET, 2558, 2000, 2558); CHECK(!votes());
+  // Four in a line. The clocks of the two in the middle are a turn behind those of the ends, and all must vote and then reset together.
+  for (int since : {2558, 2557}) { put(SOKO, MEET, 2558, 1000, since); CHECK(votes()); tiles[12].paint = VOTE; CHECK(turn(2) == reset()); }
   for (int T : {2558, FALLBACK1 - 2, FALLBACK2 - 2}) { put(SOKO, PUSHING, T, T - 9, 0); CHECK(!votes()); put(SOKO, SOLVED, T, T - 9, 0); CHECK(turn(2) == done()); put(SOKO, SOLVED, T, 0, 0); CHECK(votes()); }
   for (int phase : {SOKO, LOST}) for (int happens : {0, 1}) {
     put(phase, phase == SOKO ? REST : MEET, 2558, 2000, 0);
@@ -754,7 +768,7 @@ static void goalsRemembered() {
     baseX = baseY = 400; CHECK(keepMap()); opened = true; unlay();
     me.x += 200;                                 // far from the start, so that map and ant do not fit on one grid
     clearView(); me.errors = errors; me.act = RESET; me.T = 2561; foot = -1; settle();
-    CHECK(wasReset && me.epoch == (epoch == 15 ? roster == 15 ? 8 : 0 : epoch + 1) && me.phase == EXPLORE && !soko.job && !soko.plans && !me.errors);
+    CHECK(wasReset && me.epoch == (epoch == 15 ? roster == 15 ? 4 : 0 : epoch + 1) && me.phase == EXPLORE && !soko.job && !soko.plans && !me.errors);
   };
   attempt(0, 0); CHECK(me.box.w && me.x == 442 && me.y == 441 && me.frame == 0 && openMap());
   CHECK(tilesOf(GOAL) == 16 && !tilesOf(CRATE) && tilesOf(WALL) == 2 * 14 + 2 * 6);
@@ -786,5 +800,205 @@ static void goalsRemembered() {
   printf("sokoban: walls and goals kept over every other reset; who asks for one; no endless planning\n");
 }
 
+// ---- Sokoban: what the reviews of 2026-12-24 found ----
+static const std::vector<std::vector<std::string>> OUTLINES = {
+  {"####", "#..#", "#..#", "####"}, {"#####", "#...#", "#...#", "#...#", "#####"}, {"######", "#....#", "#....#", "#....#", "#....#", "######"}, {"####", "#..#", "#..#", "#..#"}, {"#..#..#", "#######"},
+  std::vector<std::string>(4, "########"), std::vector<std::string>(4, "############")};
+static Shape outline(const std::vector<std::string> &rows) {
+  Shape s{}; s.h = (int)rows.size(); s.w = (int)rows[0].size();
+  for (int y = 0; y < s.h; y++) for (int x = 0; x < s.w; x++) if (rows[y][x] == '#') { s.on[y][x] = true; s.x[s.n] = x; s.y[s.n++] = y; }
+  return s;
+}
+static void pushPlaces() {
+  forget();
+  // Mazes: as ever.
+  auto asEver = [](Shape &s) {
+    for (int side = 0; side < 4; side++) {
+      int d = pushDir(side), n = 0, px[MOST_TILES], py[MOST_TILES];
+      for (int a = -1; a <= REACH; a++) for (int b = -1; b <= REACH; b++) {
+        int u = DX[d] ? b : a, v = DX[d] ? a : b;
+        if (s.has(u, v) || !s.has(u + DX[d], v + DY[d]) || s.has(u - DX[d], v - DY[d])) continue;
+        if (n < MOST_TILES) { px[n] = u; py[n++] = v; }
+      }
+      int groups = n < 4 ? 0 : n - 3 < STANDS ? n - 3 : STANDS; s.stands[side] = groups;
+      for (int g = 0; g < groups; g++) {
+        int first = groups == n - 3 ? ((n - 4) / 2 + g) % groups : ((n - 4) * (2 * ((g + 1) % STANDS) + 1)) / (2 * STANDS);
+        for (int i = 0; i < 4; i++) { s.slot[side][g][i][0] = px[first + i]; s.slot[side][g][i][1] = py[first + i]; }
+      }
+    }
+  };
+  for (int n = 0; n < 4000; n++) {
+    Shape s{}; s.w = 1 + pick(14); s.h = 1 + pick(14);
+    for (int y = 0; y < s.h; y++) for (int x = 0; x < s.w && s.n < MOST_TILES; x++) if (pick(5)) { s.on[y][x] = true; s.x[s.n] = x; s.y[s.n++] = y; }
+    Shape t = s; findStands(s); asEver(t); CHECK(!__builtin_memcmp(&s, &t, sizeof s));
+  }
+  // Sokoban: on every side there are four places that a crew outside can come to, both ends of a long side count, and no place is used twice.
+  forms = 1;
+  for (auto &rows : OUTLINES) {
+    Shape s = outline(rows); findStands(s);
+    reach(40, 40, [&](int x, int y) { return x < 80 && y < 80 && !s.has(x - 50, y - 50); });
+    for (int side = 0; side < 4; side++) {
+      const int d = pushDir(side), most = DX[d] ? s.h : s.w; int good = 0, low = 99, high = -1;
+      for (int g = 0; g < s.stands[side]; g++) {
+        int here = 0;
+        for (int i = 0; i < 4; i++) {
+          auto &q = s.slot[side][g][i]; const int along = DX[d] ? q[1] : q[0];
+          CHECK(s.has(q[0] + DX[d], q[1] + DY[d]) && !s.has(q[0], q[1]) && !s.has(q[0] - DX[d], q[1] - DY[d]));
+          for (int j = 0; j < i; j++) CHECK(q[0] != s.slot[side][g][j][0] || q[1] != s.slot[side][g][j][1]);
+          here += seen[50 + q[1]][50 + q[0]];
+          if (along < low) low = along;
+          if (along > high) high = along;
+        }
+        good += here == 4;
+      }
+      if (most >= 4) CHECK(good && !low && high == most - 1);
+    }
+  }
+  // Five places: a pillar behind the middle one does not matter.
+  Shape s = outline(std::vector<std::string>(5, "###")); findStands(s); int around = 0; CHECK(s.stands[3] == STANDS);
+  for (int g = 0; g < STANDS; g++) { bool middle = false; for (auto &q : s.slot[3][g]) middle |= q[1] == 2; around += !middle; }
+  CHECK(around == 1);
+  forget();
+  printf("places: as ever for mazes; hollow crates pushed from outside, long sides from end to end, one of five left out\n");
+}
+// Four ants in a room, all of them with meet() alone. The turn in which all four stop waiting for each other, or -1.
+static int gathered(const std::vector<std::string> &rows, std::vector<std::pair<int, int>> at, int *cx = nullptr) {
+  int since[4] = {}, old[4]; std::vector<std::pair<int, int>> next;
+  for (int T = 1; T < 600; T++) {
+    copy(old, since); next = at; int over = 0;
+    for (int i = 0; i < 4; i++) {
+      room(40, 40, rows); clearView(); __builtin_memset(view, 0, sizeof view);
+      me.T = T; me.id = i; me.x = at[i].first; me.y = at[i].second; me.phase = SOKO; me.family = SOLIDS; me.roster = 15; me.trail = 1; soko.since = old[i];
+      for (int v = 0; v < 5; v++) for (int u = 0; u < 5; u++) if (!floorAt(me.x + u - 2, me.y + v - 2)) view[v][u] = Object::Wall;
+      view[2][2] = Object::Player;
+      for (int j = 0; j < 4; j++) if (int u = at[j].first - me.x, v = at[j].second - me.y; j != i && u * u < 5 && v * v < 5) {
+        view[v + 2][u + 2] = Object::Player; near[nears].s = me; near[nears].s.id = j; near[nears].u = u; near[nears].v = v; nearSoko[nears++] = Talk{MEET, old[j], 0};
+      }
+      reach(me.x, me.y, freeFloor); meet(); since[i] = soko.since; over += soko.job == REST;    // no crate, so no plan
+      if (me.act == WALK) next[i] = {me.x + DX[me.dir], me.y + DY[me.dir]};
+    }
+    if (over) { if (cx) *cx = at[0].first + at[1].first + at[2].first + at[3].first; return over == 4 ? T : -2; }
+    for (int i = 0; i < 4; i++) { bool free = true; for (int j = 0; j < 4; j++) free = free && (j == i || (next[i] != at[j] && (next[i] != next[j] || j > i))); if (!free) next[i] = at[i]; }
+    at = next;
+  }
+  return -1;
+}
+static void smallRooms() {
+  CHECK(gathered({"##########", "#        #", "######  ##", "######  ##", "##########"}, {{41, 41}, {42, 41}, {43, 41}, {48, 41}}) > 0);      // a room of 2 x 2 off a lane, and more
+  CHECK(gathered({"###########", "#         #", "##### #####", "##### #####", "###########"}, {{41, 41}, {42, 41}, {43, 41}, {44, 41}}) > 0);   // where three lanes meet
+  CHECK(gathered({"###########", "#         #", "##### #####", "##### #####", "##### #####", "###########"}, {{45, 44}, {42, 41}, {49, 41}, {48, 41}}) > 0);  // from all sides
+  CHECK(gathered({"############", "#          #", "#          #", "############"}, {{41, 41}, {42, 42}, {49, 41}, {50, 42}}) > 0);                // two wide
+  CHECK(gathered({"##########", "#        #", "#    #   #", "#        #", "#        #", "##########"}, {{41, 41}, {48, 41}, {41, 44}, {48, 44}}) > 0);    // 3 x 3: as ever
+  CHECK(gathered({"##############", "#            #", "##############"}, {{41, 41}, {42, 41}, {43, 41}, {44, 41}}) == -1);                             // one wide and straight: a reset, see joinsWindow()
+  // Which place: that of 3 x 3 as ever, wherever a smaller one comes first.
+  room(40, 40, {"##########", "#  ####  #", "#  ####  #", "##      ##", "##      ##", "##      ##", "##########"}); me.x = 43; me.y = 44; me.phase = SOKO; me.roster = 7; clearView(); look();
+  reach(me.x, me.y, freeFloor); CHECK(meet() == wait() && me.act == STAY);                                                                    // the middle of the first 3 x 3
+  // Someone knows that this attempt has failed. Before the first plan that says nothing.
+  for (int crates_ : {0, 1}) for (int lost : {0, 1}) {
+    room(40, 40, {"######", "#    #", "#    #", "#    #", "######"}); me.x = me.y = 42; me.T = 2000; me.phase = SOKO; me.roster = 15; clearView(); look(); reach(42, 42, freeFloor);
+    soko.crates = crates_; nears = 1; near[0].s = me; near[0].s.phase = lost ? LOST : SOKO; near[0].u = 1; near[0].v = 0; nearSoko[0] = Talk{lost ? MEET : REST, 0, 0};
+    meet(); CHECK(soko.job == (crates_ ? REST : MEET));
+  }
+  // All that is in sight is at home before anything was pushed: there is more behind that crate. After a plan it is the end.
+  for (int unseen_ : {0, 1}) for (int planned : {0, 1}) {
+    room(40, 40, {"##################", "#    $$$$        #", "#    $$$$        #", "#    $$$$        #", "#    $$$$        #", "##################"});
+    for (int y = 41; y < 45; y++) for (int x = 45; x < 57; x++) if (x < 49) grid[y][x] |= GOAL; else if (unseen_) grid[y][x] = 0;
+    me.x = me.y = 42; me.T = 3000; me.phase = SOKO; me.roster = 15; me.trail = 1; soko.crates = planned; soko.since = 2900; CHECK(keepMap());
+    nears = 3; for (int i = 0; i < 3; i++) { near[i].s = me; near[i].s.id = i + 1; near[i].u = i - 1; near[i].v = 1; nearSoko[i] = Talk{MEET, 2900, 0}; }
+    meet(); CHECK(soko.job == (unseen_ && !planned ? PUSHING : SOLVED));
+  }
+  // Nothing unseen that anyone could ever get to: no search for it. One tile that nobody has seen, behind the crate: there is.
+  for (int unseen_ : {0, 1}) {
+    room(40, 40, {"############", "#$$$$      #", "#$$$$      #", "#$$$$      #", "#$$$$      #", "#     .... #", "#     .... #", "#     .... #", "#     .... #", "############"});
+    if (unseen_) grid[42][40] = 0;
+    me.x = me.y = 46; me.T = 3000; me.phase = SOKO; CHECK(keepMap() && tellApart()); CHECK(!planLegs(46, 46) && (budget == MOST_OPENED) == !unseen_);
+  }
+  forget();
+  printf("meeting: places of 4 to 9 tiles, a straight lane has none; who knows of a failure says so; a hidden room is no end\n");
+}
+// The way to the first places, and a change of sides.
+static void detours() {
+  int walked = 0;
+  for (int locked : {0, 1}) {
+    forget(); clearView();
+    // A lane with the four places, x = 59 and y = 50 to 53, open at both ends, which a way of 96 tiles joins.
+    auto open = [&](int x, int y) { return (x == 59 && y > 48 && y < 71) || (y == 49 && x > 29 && x < 60) || (x == 30 && y > 48 && y < 71) || (y == 70 && x > 29 && x < 60); };
+    each([&](int x, int y) { grid[y][x] = open(x, y) ? FLOOR : x > 59 && x < 64 && y > 49 && y < 54 ? FLOOR | CRATE : WALL; });
+    if (locked) grid[49][58] = WALL;
+    me.box = knownBox(); me.phase = SOKO; me.family = SOLIDS; me.roster = 15; me.id = 3; me.x = 59; me.y = 49; me.T = me.last = 1000; soko.job = PUSHING; soko.crates = 1;
+    crates = 1; shapes[0] = outline(std::vector<std::string>(4, "####")); findStands(shapes[0]); nowX[0] = me.cx = 60; nowY[0] = me.cy = 50; layCrateNow(); layObstacles(0);
+    const int stand = 12; CHECK(pushDir(3) == 1); auto &q = shapes[0].group(stand);
+    for (int i = 0; i < 4; i++) { CHECK(q[i][0] == -1 && q[i][1] == i); }
+    me.slot = 3; me.fill = 256 | 3 << 6 | 2 << 4 | 1 << 2 | 0; me.acks = 3;          // whoever saw two of them taken
+    int changes = 0; const int from[4][2] = {};
+    for (int n = 0; n < 250 && !me.abort; n++) {
+      me.T++; settle(); if (me.x == 59 && me.y == 53) break;
+      for (auto &r : view) for (auto &v : r) v = Object::Empty;
+      each([&](int x, int y) { if (inView(x, y)) view[y - me.y + 2][x - me.x + 2] = grid[y][x] == WALL ? Object::Wall : startCrate(x, y) ? Object::BlockA : (x == me.x && y == me.y) || (x == 59 && y > 49 && y < 53) ? Object::Player : Object::Empty; });
+      const int was = me.slot;
+      carry(shapes[0], stand, from, true); changes += me.slot != was; walked += !locked && me.act == WALK;
+      if (locked && n == 30) break;
+    }
+    if (locked) CHECK(changes > 0); else CHECK(me.x == 59 && me.y == 53 && !changes && walked < 200);     // who cannot move at all tries another
+  }
+  // Three have taken the other places, and the free one is on the wrong side of them for the fourth: later they move over.
+  for (int late : {100, 129}) {
+    forget(); clearView(); each([](int x, int y) { grid[y][x] = x == 59 && y > 48 && y < 55 ? FLOOR : x > 59 && x < 64 && y > 49 && y < 54 ? FLOOR | CRATE : WALL; });
+    me.phase = SOKO; me.roster = 15; me.id = 1; me.x = 59; me.y = 52; me.last = 1000; me.T = 1000 + late; soko.job = PUSHING; crates = 1; shapes[0] = outline(std::vector<std::string>(4, "####")); findStands(shapes[0]);
+    nowX[0] = me.cx = 60; nowY[0] = me.cy = 50; layCrateNow(); layObstacles(0); __builtin_memset(view, 0, sizeof view); view[2][2] = view[1][2] = view[0][2] = Object::Player;
+    me.slot = 2; me.fill = 256 | 3 << 6 | 2 << 4 | 1 << 2; const int from[4][2] = {}; carry(shapes[0], 12, from, true);
+    CHECK((me.act == WALK) == (late > 128) && me.slot == (late > 128 ? 3 : 2));
+  }
+  // A change of sides in narrow places: whoever goes first matters, and so each may. By the rules, and hardly ever none.
+  int asked = 0, none = 0; forms = 1;
+  int kind_ = 0; for (auto &rows : std::vector<std::vector<std::string>>{{"####", "##..", "####", "##.."}, {"#...", "#...", "####", "####"}, {"..##", "####", "##..", "####"}}) findStands(shapes[kind_++] = outline(rows));
+  for (int n = 0; n < 40000; n++) {
+    const int w = 9 + pick(8), h = 9 + pick(8), share = 10 + pick(45), a = pick(4), b = pick(4), cx = 42 + pick(w - 7), cy = 42 + pick(h - 7);
+    const Shape &s = shapes[pick(3)]; if (!s.stands[a] || !s.stands[b]) continue;
+    const int from_ = pick(s.stands[a]), to_ = pick(s.stands[b]); if (a == b && from_ == to_) continue;
+    auto &first = s.slot[a][from_], &last = s.slot[b][to_];
+    __builtin_memset(solid, 1, sizeof solid);
+    for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++) solid[40 + y][40 + x] = pick(100) < share;
+    for (auto *side : {&first, &last}) for (auto &q : *side) solid[cy + q[1]][cx + q[0]] = false;
+    reach(cx + first[0][0], cy + first[0][1], [&](int x, int y) { return !solid[y][x] && !s.has(x - cx, y - cy); });
+    bool joined = true; for (auto *side : {&first, &last}) for (auto &q : *side) joined = joined && seen[cy + q[1]][cx + q[0]];
+    if (!joined) continue;
+    asked++;
+    if (!rehearse(s, cx, cy, first, last, true)) { none++; continue; }
+    int taken = 0;
+    for (int i = 0; i < 4; i++) {
+      auto &q = last[dance.to[i]]; taken |= 1 << dance.to[i]; CHECK(dance.at[i][dance.length] == (cy + q[1]) * S + cx + q[0]);
+      for (int t = 1; t <= dance.length; t++) {
+        const int p = dance.at[i][t - 1], r = dance.at[i][t]; CHECK(p == r || steps(p % S - r % S, p / S - r / S) == 1); CHECK(!solid[r / S][r % S] && !s.has(r % S - cx, r / S - cy));
+        for (int j = 0; j < 4; j++) if (j != i) CHECK(r != dance.at[j][t] && r != dance.at[j][t - 1]);
+      }
+    }
+    CHECK(taken == 15);
+  }
+  printf("  %d of %d changes of sides fail\n", none, asked);
+  CHECK(asked > 10000 && none * 1000 < asked);
+  forget();
+  printf("detours: %d steps to the last free place without a change of mind; the others move over later; whoever has to go first does\n", walked);
+}
+// Whoever still finds out something is not stuck.
+static void findingOut() {
+  auto look_ = [](bool news) {
+    room(100, 100, {"###    ", "# $    ", "#      ", "#      ", "###    "}); each([](int x, int y) { if (x > 102) grid[y][x] = 0; });
+    if (!news) for (int y = 100; y < 105; y++) for (int x = 103; x < 105; x++) grid[y][x] = WALL;
+    me = fresh(2, 102, 102); me.roster = 15; me.phase = SOKO; me.T = 2000; me.last = 1500; me.trail = 1; me.frame = 2; soko.since = 1500; soko.crates = 1; baseX = baseY = 400;
+    CHECK(keepMap()); opened = true; unlay(); current = 2; memories[2].clear();
+    Writer w; fields(w, me); sokoExtra(w, me, soko); for (int i = 0; i < me.size; i++) { int b = raw[i]; w(b, 8); }
+    for (int i = 0; i * 31 < w.at; i++) memories[2][std::string(1, KEYS[i])] = (int)outgoing[i];
+    clearView(); const char *see[5] = {"#####", "#$###", "#  ##", "#  ##", "#####"};
+    for (int i = 0; i < 25; i++) tiles[i].object = see[i / 5][i % 5] == '#' ? 1 : 0;
+    tiles[12].object = 4; if (news) for (int i : {13, 18}) tiles[i].object = 0;
+  };
+  look_(false); turn(2); const int still = load(2).last;
+  look_(true); turn(2);
+  CHECK(still == 1500 && load(2).phase == SOKO && load(2).last == 2001);
+  forget();
+  printf("finding out: what is new on the map sets the clock back, and nothing else\n");
+}
+
 int main() { codec(); storage(); neighbours(); headers(); resets(); late();
-  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); edgesOfTheMap(); stopping(); solvedBoards(); sokobanResets(); manyShapes(); standingStill(); goalsRemembered(); puts("ok"); }
+  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); edgesOfTheMap(); stopping(); solvedBoards(); sokobanResets(); manyShapes(); standingStill(); goalsRemembered(); pushPlaces(); smallRooms(); detours(); findingOut(); puts("ok"); }

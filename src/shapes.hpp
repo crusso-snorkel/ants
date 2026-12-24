@@ -16,6 +16,7 @@ static union {
     int goals[MAX_CRATES][MOST_GOALS][2];
   };
 };
+static int forms;                                 // Sokoban: how many shapes a crate may have, see sokosearch.hpp. Mazes: 0
 static int crates, homeX[MAX_CRATES], homeY[MAX_CRATES];  // corners at the start
 
 // The tiles of crate c with its corner at (x, y): sets them on a map; is one of them set?
@@ -29,20 +30,26 @@ inline int pushDir(int side) { return (side + 2) & 3; }
 
 // The places beside a crate from which an ant pushes in direction d, in order along the side, in groups
 // of four neighbours in that order. A place in a gap one tile deep is no use: the crate would run over it.
+// Sokoban: the outermost place of every row first and then those with crate behind them, which may be in a hole; and the groups reach
+// from end to end. Among 5 or 6 places, some groups leave one out.
 inline void findStands(Shape &s) {
   for (int side : upTo{4}) {
     int d = pushDir(side), n = 0, px[MOST_TILES], py[MOST_TILES];
-    for (int a = -1; a <= REACH; a++) for (int b = -1; b <= REACH; b++) {
+    for (int deep : upTo{1 + !!forms}) for (int a = -1; a <= REACH; a++) for (int b = -1; b <= REACH; b++) {
       int u = DX[d] ? b : a, v = DX[d] ? a : b;    // a runs along the side
       if (s.has(u, v) || !s.has(u + DX[d], v + DY[d]) || s.has(u - DX[d], v - DY[d])) continue;
-      if (n < MOST_TILES) { px[n] = u; py[n++] = v; }
+      bool in = false;
+      for (int k = 2; forms && k <= REACH; k++) in |= s.has(u - k * DX[d], v - k * DY[d]);
+      if (in == deep && n < MOST_TILES) { px[n] = u; py[n++] = v; }
     }
     int groups = n < 4 ? 0 : n - 3 < STANDS ? n - 3 : STANDS;
+    if (forms && n > 4) groups = STANDS;
     s.stands[side] = groups;
     for (int g : upTo{groups}) {
       // Middle group first, so that a planner with room for only one takes the balanced one.
-      int first = groups == n - 3 ? ((n - 4) / 2 + g) % groups : ((n - 4) * (2 * ((g + 1) % STANDS) + 1)) / (2 * STANDS);
-      for (int i : upTo{4}) { s.slot[side][g][i][0] = px[first + i]; s.slot[side][g][i][1] = py[first + i]; }
+      const int skip = g >= n - 3 ? g - 1 : 4;
+      int first = skip < 4 ? 0 : n < 8 ? ((n - 4) / 2 + g) % (n - 3) : forms ? (n - 4) * ((g + 1) % STANDS) / 3 : ((n - 4) * (2 * ((g + 1) % STANDS) + 1)) / (2 * STANDS);
+      for (int i : upTo{4}) { s.slot[side][g][i][0] = px[first + i + (i >= skip)]; s.slot[side][g][i][1] = py[first + i + (i >= skip)]; }
     }
   }
 }

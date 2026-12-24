@@ -14,7 +14,7 @@ static int startX[MAX_CRATES], startY[MAX_CRATES],  // where the crates stand wh
 // same crates.
 constexpr int HIDDEN = 16, LEFT = 32, SMALLEST = 8;  // marks on the grid, only while Sokoban plans: a crate tile never seen; left over
 static_assert(sizeof scratch == sizeof(Search));  // no page more for the forms
-static int forms, looks, cuts, pads;              // how many to use; how many more ways to look at, and to cut goals; marks that count as goals
+static int looks, cuts, pads;                     // how many more ways to look at, and to cut goals; marks that count as goals
 inline Parts &parts() { return scratch.parts; }   // no map is coded and nothing is searched meanwhile
 
 inline void addForms(int from) {                  // the shapes from this one on, if they are new
@@ -249,8 +249,8 @@ inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
   auto price = [&](int c, int g) -> int { return kind[c] != kind[g] ? DEAD : far[g * cells + b.number(nowX[c], nowY[c])]; };
   auto guess = [&]() -> int {
     if (more) return 1;
-    for (int z : upTo{all}) best[z + 1] = 1 << 20;
-    int least = 1 << 20;
+    for (int z : upTo{all}) best[z + 1] = DEAD;
+    int least = DEAD;
     for (int z : upTo{all + 1}) if (const int i = count(z); best[z] < least) {
       if (i == moving) least = best[z];
       else for (int g : upTo{crates}) if (!(z >> g & 1)) {

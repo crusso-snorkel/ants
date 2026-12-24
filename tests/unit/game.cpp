@@ -1,6 +1,8 @@
 // Plays whole games natively, so that all of the solver's code runs under sanitizers.
 // stdin: number of games; per game "name W H N TURNS", H rows of tiles, N starts. Tiles: a + code of src/codec.hpp,
 // but for crate number i A + 2i, one more if it is on a goal, because crates may touch.
+// Then, if it is known, for each crate by its number: *DX DY, from its start to its goal. The game is won if every goal has a crate of its
+// own shape right on it, as in the engine. Without them it is enough that all crate tiles lie on goal tiles.
 // A name can end in a fault: @lost900 makes ant 1 lose its way in turn 900, @quit900 makes it give up the plan alone, because its patience is at an end, @rest900 leaves
 // all four without a plan. They may only happen on Sokoban boards, while a plan is at work: the first such turn from then on.
 // Prints per game: name, solved?, turns, most bytes of memory, painted turns, done() calls, resets, reset() calls, phases seen, milliseconds per call.
@@ -29,14 +31,27 @@ int main() {
     for (auto &p : starts) if (scanf("%d %d", &p.first, &p.second) != 2) return 1;
     auto tile = [&](int x, int y) { return x < 0 || y < 0 || x >= w || y >= h ? (int)WALL : rows[y][x] < 'a' ? FLOOR | CRATE | ((rows[y][x] - 'A') & 1 ? GOAL : 0) : rows[y][x] - 'a'; };
     std::vector<std::vector<int>> owner(h, std::vector<int>(w, -1)), colour(h, std::vector<int>(w, -1));
-    std::vector<Crate> begin, crate;
+    std::vector<Crate> begin, crate; std::vector<int> number;
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (tile(x, y) & CRATE && owner[y][x] < 0) {
       Crate c; c.tiles.push_back({x, y}); owner[y][x] = (int)begin.size();
       for (size_t i = 0; i < c.tiles.size(); i++) for (int k = 0; k < 4; k++) {
         int a = c.tiles[i].first + DX[k], b = c.tiles[i].second + DY[k];
         if (tile(a, b) & CRATE && (rows[b][a] - 'A') / 2 == (rows[y][x] - 'A') / 2 && owner[b][a] < 0) { owner[b][a] = (int)begin.size(); c.tiles.push_back({a, b}); }
       }
-      begin.push_back(c);
+      begin.push_back(c); number.push_back((rows[y][x] - 'A') / 2);
+    }
+    std::vector<std::pair<int, int>> way; char star;
+    while (scanf(" %c", &star) == 1) {
+      if (star != '*') { ungetc(star, stdin); break; }
+      int a, b; if (scanf("%d %d", &a, &b) != 2) return 1;
+      way.push_back({a, b});
+    }
+    std::set<std::set<std::pair<int, int>>> pads;                       // the tiles of each goal
+    if (way.size()) for (size_t c = 0; c < begin.size(); c++) {
+      std::set<std::pair<int, int>> all;
+      for (auto &p : begin[c].tiles) all.insert({p.first + way.at(number[c]).first, p.second + way.at(number[c]).second});
+      for (auto &p : all) if (!(tile(p.first, p.second) & GOAL)) { printf("%s: a goal of crate %d is not on the board\n", name, number[c]); return 1; }
+      pads.insert(all);
     }
     at = starts; crate = begin;
     for (auto &m : memories) m.clear();
@@ -60,7 +75,7 @@ int main() {
           f.object = c >= 100 ? 4 : c >= 2 ? 2 : c;
           if (c >= 100) f.ant = c - 100;
         }
-        current = i; grownPages = addedSize = 0; soko = Soko{}; for (auto &k : nearSoko) k = Soko{}; me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0;
+        current = i; grownPages = addedSize = forms = 0; soko = Soko{}; for (auto &k : nearSoko) k = Soko{}; me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0;
         for (auto &r : grid) for (auto &g : r) g = 0;
         auto t0 = std::chrono::steady_clock::now();
         act[i] = step();
@@ -90,6 +105,7 @@ int main() {
       if (all == n) {
         joint++; solved = true;
         for (auto &c : crate) for (auto &p : c.tiles) solved = solved && tile(p.first, p.second) & GOAL;
+        for (auto &c : crate) if (way.size()) solved = solved && pads.count({c.tiles.begin(), c.tiles.end()});
         break;
       }
       if (resets == n) { at = starts; crate = begin; epochs += !again; continue; }

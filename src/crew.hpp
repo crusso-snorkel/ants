@@ -114,8 +114,10 @@ inline Action carry(const Shape &s, int stand, const int (*from)[2], bool first)
   // on to the deepest free place, and the last ant makes for the place that is easiest to reach.
   bool slow = me.T > me.last;
   if (slow && here < 0 && me.T == me.last + 1) me.slot = me.fill >> 6 & 3;
+  // Sokoban, much later, if any order would have done: the other way, for the last one may be at the other end.
+  const bool other = me.phase == SOKO && me.T > me.last + 128 && me.fill >> 8;
   for (int r = 0; r < 4 && (slow || !(me.fill >> 8)); r++) {
-    int i = me.fill >> (2 * r) & 3, x = me.cx + slot[i][0], y = me.cy + slot[i][1];
+    int i = me.fill >> 2 * (other ? 3 - r : r) & 3, x = me.cx + slot[i][0], y = me.cy + slot[i][1];
     if (i == here) break;
     if (here < 0 || !inView(x, y) || takenBy(i)) continue;
     if (int at = search(me.x, me.y, open, [&](int a, int b) { return a == x && b == y; }); at >= 0 && dist[y][x] < 5) {
@@ -128,7 +130,7 @@ inline Action carry(const Shape &s, int stand, const int (*from)[2], bool first)
   // Remember which places are taken, also when they are out of sight, and count one that I cannot get nearer to as taken.
   for (int i : upTo{4}) if (inView(me.cx + slot[i][0], me.cy + slot[i][1])) me.acks = takenBy(i) ? me.acks | 1 << i : me.acks & ~(1 << i);
   // The clock is for one that walks in circles around the others.
-  if (slow && (++me.sync == 7 || (me.T - me.last) % 32 == 0)) { me.acks |= 1 << me.slot; me.sync = 0; }
+  if (slow && (++me.sync == 7 || (me.T - me.last) % (me.phase == SOKO ? 128 : 32) == 0)) { me.acks |= 1 << me.slot; me.sync = 0; }
   if ((me.acks & 15) == 15) me.acks = 0;
   if (me.acks >> me.slot & 1) for (int r = 3; r >= 0; r--) {
     int i = me.fill >> (2 * r) & 3;

@@ -136,6 +136,7 @@ Action step() {
   if (!calm) {
     bool fits = updateMap();
     if (me.errors) return lost();
+    if (me.phase == SOKO && changed) me.last = me.T;  // still finding out
     if (!fits && (!me.why || me.why == MAP_FULL)) {
       if (isMaze()) { enterDepot(); return finish(wait()); }
       if (me.family <= SOLIDS && me.phase != SOKO && opened && !me.why && me.id) { makeRoom(); fits = true; }

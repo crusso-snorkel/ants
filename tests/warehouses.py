@@ -4,7 +4,7 @@
   python3 tests/warehouses.py                            the named boards
   python3 tests/warehouses.py KIND STYLE SIZE CRATES FROM TO [WANT=apart|touch] [TURNS=20000] [SECONDS=60] [JOBS=4] [GAME=file]
 
-KIND: sq (squares of 4 x 4), irr (10 to 12 tiles in 4 x 4, goals close together), far (the same, goals anywhere),
+KIND: sq (squares of 4 x 4), irr (10 to 12 tiles in 4 x 4, goals close together), far (the same, goals anywhere), hole (hollow, 4 to 6 across),
 tight (the same, goals closer and fewer pulls, so that crates and goals touch more often). STYLE: hall, cave.
 Every random board can be solved: it begins with the crates at home, and four ants pull them away, by the rules.
 The seeds FROM to TO-1 give a board each. WANT keeps those whose crates touch at the start, or do not.
@@ -16,6 +16,9 @@ D = ((0, -1), (1, 0), (0, 1), (-1, 0))
 box = lambda w, h: [(x, y) for y in range(h) for x in range(w)]
 SQUARE = box(4, 4)
 ELL = [(0, y) for y in range(6)] + [(x, y) for x in range(1, 5) for y in (4, 5)]
+RING = [(x, y) for x, y in SQUARE if {x, y} & {0, 3}]
+FRAME = [(x, y) for x, y in box(6, 6) if {x, y} & {0, 5}]
+ARCH = [(x, y) for x, y in box(8, 6) if y < 2 or x < 2 or x > 5]
 TEE = [(x, y) for x in range(6) for y in (0, 1)] + [(x, y) for x in (2, 3) for y in (2, 3, 4)]
 at = lambda shape, x, y: {(x + u, y + v) for u, v in shape}
 
@@ -24,7 +27,8 @@ def draw(w, h, crates, goals, starts, free=None):
     free = free or {(x, y) for x in range(1, w - 1) for y in range(1, h - 1)}
     own = {p: i for i, c in enumerate(crates) for p in at(*c)}; pads = {p for g in goals for p in at(*g)}
     assert len(own) == sum(len(c[0]) for c in crates) and set(own) | pads <= free and not set(own) & set(map(tuple, starts))
-    return {"rows": ["".join(chr(65 + 2 * own[p] + (p in pads)) if p in own else "c" if p not in free else "j" if p in pads else "b" for p in ((x, y) for x in range(w))) for y in range(h)], "fixedStarts": [list(p) for p in starts]}
+    return {"rows": ["".join(chr(65 + 2 * own[p] + (p in pads)) if p in own else "c" if p not in free else "j" if p in pads else "b" for p in ((x, y) for x in range(w))) for y in range(h)], "fixedStarts": [list(p) for p in starts],
+            "ways": [(g[1] - c[1], g[2] - c[2]) for c, g in zip(crates, goals)]}
 
 def patches(cells):
     left, n = set(cells), 0
@@ -51,6 +55,10 @@ def piece(rng):                                    # 10 to 12 tiles, 4 across bo
             if 0 <= x + a < 4 and 0 <= y + b < 4: s.add((x + a, y + b))
         if {x for x, _ in s} == {y for _, y in s} == {0, 1, 2, 3}: return sorted(s)
 
+def hollow(rng):                                   # a frame one tile thick around a hole, sometimes with a corner tile inside filled
+    w, h = rng.randint(4, 6), rng.randint(4, 6)
+    return [(x, y) for x, y in box(w, h) if x in (0, w - 1) or y in (0, h - 1) or ((x, y) == (1, 1) and w * h > 16 and rng.random() < 0.5)]
+
 def floor(rng, size, style):
     if style == "hall":
         free = {(x, y) for x in range(1, size - 1) for y in range(1, size - 1)}
@@ -69,7 +77,7 @@ def random_board(seed, kind, style, size, k):
     """(board, crates touch?, goals touch?), or None if nothing comes of this seed."""
     rng = random.Random(f"{seed} {kind} {style} {size} {k}")
     for _ in range(100):
-        free = floor(rng, size, style); shapes = [SQUARE if kind == "sq" else piece(rng) for _ in range(k)]
+        free = floor(rng, size, style); shapes = [SQUARE if kind == "sq" else hollow(rng) if kind == "hole" else piece(rng) for _ in range(k)]
         gx, gy = rng.choice(sorted(free)); spread = {"far": size, "tight": 4 + k // 2}.get(kind, 7); pos, used = [], set()
         for s in shapes:
             for _ in range(300):
@@ -108,11 +116,27 @@ NAMED = {                                          # name: board
     # The goals are behind the crate and come into sight only when it has been pushed too far: that takes a reset, and a memory of them.
     "goals-behind-a-crate": draw(16, 6, [(SQUARE, 3, 1)], [(SQUARE, 10, 1)], CORNER),
     "against-a-wall": draw(24, 14, [(box(5, 4), 6, 1)], [(box(5, 4), 15, 1)], CORNER),  # two of its tiles are out of sight
+    # Hollow: only from outside can anyone push, never from the hole.
+    "ring-4x4": draw(24, 18, [(RING, 6, 5)], [(RING, 14, 9)], CORNER),
+    "frame-6x6": draw(30, 24, [(FRAME, 5, 5)], [(FRAME, 18, 12)], CORNER),
+    # The mouth of the arch is shut by a square that is at home in a niche and cannot move.
+    "arch": draw(34, 18, [(ARCH, 6, 5), (SQUARE, 8, 11)], [(ARCH, 20, 5), (SQUARE, 8, 11)], CORNER, at(box(32, 10), 1, 1) | at(SQUARE, 8, 11)),
+    # Behind the long crate stand two pillars: only the four at one end can push it.
+    "bar-12x4-end": draw(18, 22, [(box(12, 4), 3, 12)], [(box(12, 4), 3, 4)], [(3, 18), (4, 18), (5, 18), (6, 18)], at(box(13, 17), 3, 2) - {(7, 16), (10, 16)}),
+    # The four places are a lane one tile wide, open at both ends; from one end to the other it is a walk of 80 tiles.
+    "long-way-round": draw(36, 30, [(SQUARE, 10, 5)], [(SQUARE, 20, 5)], CORNER,
+                           at(box(8, 3), 1, 1) | at(box(1, 9), 9, 1) | at(box(22, 4), 10, 5) | at(box(1, 18), 9, 9) | at(box(25, 1), 9, 26) | at(box(1, 21), 33, 5) | at(box(2, 1), 32, 5)),
+    # Nowhere 3 x 3 tiles for a meeting, neither at first nor after the pushes.
+    "small-pocket": draw(12, 18, [(box(1, 4), 6, 4), (box(1, 4), 6, 10)], [(box(1, 4), 7, 4), (box(1, 4), 7, 10)], [(4, 4), (5, 4), (4, 5), (5, 5)],
+                         at(box(1, 11), 5, 3) | at(box(1, 2), 4, 4) | at(box(2, 4), 6, 4) | at(box(2, 4), 6, 10)),
+    # All that is in sight is at home, but the crate stands in the only door to another room.
+    "home-crate-hides-room": draw(34, 18, [(SQUARE, 9, 4), (SQUARE, 20, 9)], [(SQUARE, 9, 4), (SQUARE, 25, 9)], CORNER,
+                                  at(box(8, 10), 1, 1) | at(SQUARE, 9, 4) | at(box(20, 16), 13, 1)),
 }
 
 def text(name, board, turns):
     g = board["rows"]; s = board["fixedStarts"]
-    return "\n".join(["1", f"{name} {len(g[0])} {len(g)} {len(s)} {turns}", *g, *(f"{x} {y}" for x, y in s)]) + "\n"
+    return "\n".join(["1", f"{name} {len(g[0])} {len(g)} {len(s)} {turns}", *g, *(f"{x} {y}" for x, y in s), *(f"*{x} {y}" for x, y in board["ways"])]) + "\n"
 
 def play(game, name, board, turns=20000, seconds=60):
     """(name, solved, turns, resets, seconds)"""
