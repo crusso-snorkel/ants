@@ -17,15 +17,16 @@ def lines(name, b, *more):                          # with a number of turns: fo
     g = replay.crate_rows(b) if more else ["".join(chr(97 + v) for v in r) for r in replay.tiles(b)]; starts = b["fixedStarts"]
     return [" ".join(map(str, (name, len(g[0]), len(g), len(starts), *more))), *g, *(f"{x} {y}" for x, y in starts)]
 
-def start(task):
-    """A Sokoban board with four starts of our own, drawn from its largest piece of floor."""
-    b = board(task); g = replay.tiles(b); best = []; left = {(x, y) for y, r in enumerate(g) for x, v in enumerate(r) if v & 5 == 1}
+def start(task, small=False):
+    """A Sokoban board with four starts of our own, drawn from its largest piece of floor, or its smallest."""
+    b = board(task); g = replay.tiles(b); pieces = []; left = {(x, y) for y, r in enumerate(g) for x, v in enumerate(r) if v & 5 == 1}
     while left:
         at = [min(left)]; left.discard(at[0])
         for x, y in at:
             for p in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
                 if p in left: left.discard(p); at.append(p)
-        best = max(best, at, key=len)
+        pieces.append(at)
+    best = (min if small else max)(pieces, key=len)
     b["fixedStarts"] = [list(p) for p in random.Random(task).sample(best, 4)]; return b
 
 def noise(seed, size):
@@ -48,8 +49,11 @@ def games():
         b = make_maze(rng, 4); free = [[x, y] for y, r in enumerate(b["map"]) for x, c in enumerate(r) if c == " "
                                        and all(not (0 <= x - l["start"][0] < 4 and 0 <= y - l["start"][1] < 4) for l in b["mazeLoads"])]
         b["fixedStarts"] = rng.sample(free, team); yield f"team{team}", b, 4000, None if team in (30, 34) else False
-    for t in (21, 22, 23, 24): yield f"sokoban{t}", start(t), 6000, False
-    yield "sokoban26", start(26), 2500, True        # a goal that nobody has seen: they meet, and then keep still
+    # 26 and 27 have to look for more first; 30 does not fit into memory at once, and its crates change their numbers.
+    for t in (21, 22, 23, 24, 26, 27, 30, 31, 32): yield f"sokoban{t}", start(t, t == 26), 8000, False
+    b = board(26); b["fixedStarts"] = [[13, 22], [15, 20], [16, 20], [16, 24]]  # one of them could shut another out of the meeting
+    yield "shutout26", b, 3000, False
+    yield "sealed26", start(26), 2500, None        # from the other side of a crate it cannot be done
     for seed in (1, 2, 3): yield f"noise{seed}", noise(seed, 6), 2500, True
 
 def run(job):

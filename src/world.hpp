@@ -174,6 +174,10 @@ inline void mark(int x, int y, int v) {
   unsigned char &g = grid[y][x];
   if (!v || g == v) return;
   if (!g) { g = v; changed = true; return; }
+  if (me.phase == SOKO && me.trail && (g == WALL || v == WALL)) {  // some walls are only a guess after a failed push; see warehouse()
+    if (g == WALL) { g = v; changed = true; }
+    return;
+  }
   if ((g ^ v) & CRATE && (g & 3) == FLOOR && (v & 3) == FLOOR && isMaze()) { moved = true; return; }
   me.errors = 1;
 }

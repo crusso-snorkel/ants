@@ -5,36 +5,41 @@
 static int startX[MAX_CRATES], startY[MAX_CRATES];  // where the crates stand when a search begins
 static int kind[MAX_CRATES], goalX[MAX_CRATES], goalY[MAX_CRATES];  // the first crate of the same shape; the goal of this shape
 
-// Crates that touch look like one, and nobody has seen the tiles between them. If squares of 4 x 4 cover a patch exactly, hidden
-// tiles allowed, then that is what it is: the first tile in reading order must be the corner of one, and so on.
+// Crates that touch look like one, and nobody has seen all of their tiles. If squares of 4 x 4 cover a patch, tiles never seen allowed,
+// then that is what it is, with as few squares as possible. Covers the rest of patch c, up to so many crates in all.
+inline bool cover(int c, int most) {
+  const Shape &s = shapes[c];
+  int i = 0, x, y;
+  while (i < s.w * s.h && (x = homeX[c] + i % s.w, y = homeY[c] + i / s.w, !s.on[i / s.w][i % s.w] || goalTaken[y][x])) i++;
+  if (i == s.w * s.h) return true;
+  if (crates == most) return false;
+  for (i = 0; i < 16; i++) {                      // the first tile left is this one of its square
+    Shape &q = shapes[crates];
+    const int a = homeX[crates] = x - i % 4, b = homeY[crates] = y - i / 4;
+    bool good = true;
+    wipe(q); q.n = 16; q.w = q.h = 4;
+    for (int j : upTo{16}) {
+      int u = q.x[j] = j % 4, v = q.y[j] = j / 4;
+      q.on[v][u] = true;
+      good = good && !goalTaken[b + v][a + u] && (!grid[b + v][a + u] || startCrate(a + u, b + v));
+    }
+    if (!good) continue;
+    findStands(q);
+    stamp(goalTaken, crates++, a, b, true);
+    if (cover(c, most)) return true;
+    stamp(goalTaken, --crates, a, b, false);
+  }
+  return false;
+}
 inline bool tellApart() {
   if (!findCrates(me.box)) return false;
   for (int c = 0, patches = crates; c < patches; c++) {
-    const Shape &s = shapes[c];
     const int had = crates;
-    bool good = true;                             // a square alone goes through this as well: its middle may be hidden
     wipe(goalTaken);
-    for (int i = 0; good && i < s.w * s.h; i++) {
-      int x = homeX[c] + i % s.w, y = homeY[c] + i / s.w;
-      if (!s.on[i / s.w][i % s.w] || goalTaken[y][x]) continue;
-      if (crates == MAX_CRATES) return false;
-      Shape &q = shapes[crates];
-      wipe(q); q.n = 16; q.w = q.h = 4;
-      for (int j : upTo{16}) {
-        int u = q.x[j] = j % 4, v = q.y[j] = j / 4;
-        q.on[v][u] = true;
-        good = good && !goalTaken[y + v][x + u] && (!grid[y + v][x + u] || startCrate(x + u, y + v));
-      }
-      findStands(q);
-      homeX[crates] = x; homeY[crates] = y;
-      stamp(goalTaken, crates++, x, y, true);
-    }
-    if (!good) { crates = had; continue; }
+    for (int most = had; crates == had && ++most <= MAX_CRATES;) cover(c, most);
+    if (crates == had) continue;                  // a shape of its own
     bool filled = false;
-    for (int i = had; i < crates; i++) for (int j : upTo{16}) {
-      auto &t = grid[homeY[i] + j / 4][homeX[i] + j % 4];
-      filled |= !t; t |= FLOOR | CRATE;
-    }
+    each([&](int x, int y) { if (goalTaken[y][x]) { filled |= !grid[y][x]; grid[y][x] |= FLOOR | CRATE; } });
     if (filled) return tellApart();               // hidden tiles can split a patch in two
     shapes[c] = shapes[--crates]; homeX[c] = homeX[crates]; homeY[c] = homeY[crates];
   }
@@ -78,9 +83,10 @@ inline bool need(int bytes, bool grown) {
   }
   return true;
 }
-// From startX, startY, for a crew at (hx, hy), to all of them at home. Writes the legs from number me.legs on, at most
-// most in all. 1: done. 0: there is no way. -1: out of room or patience.
-inline int solve(int hx, int hy, int most, bool grown) {
+// From startX, startY, for a crew at (hx, hy), to all of them at home; or, to look for more, to the first place from which the crew
+// can walk up to something it has not seen. Then a crate may go where nobody has looked yet, but no ant. Writes at most most legs.
+// 1: done. 0: there is no way. -1: out of room or patience.
+inline int solve(int hx, int hy, int most, bool more, bool grown) {
   const Rect &b = me.box;
   const int cells = b.w * b.h, key = 2 * crates + 2, length = sizeof(Node) + key, rows = grown ? 1 << 16 : 1 << 12;
   heap = (unsigned char *)&scratch; heapSize = grown ? 0 : sizeof scratch; heapUsed = 0;
@@ -92,7 +98,11 @@ inline int solve(int hx, int hy, int most, bool grown) {
   int states = 0, low = 0, found = 0;
   auto rewind = [] { copy(nowX, startX); copy(nowY, startY); };
   rewind();
-  auto put = [&](int c, bool on) { stamp(solid, c, nowX[c], nowY[c], on); };
+  auto put = [&](int c, bool on) { for (int i : upTo{shapes[c].n}) { int x = nowX[c] + shapes[c].x[i], y = nowY[c] + shapes[c].y[i]; solid[y][x] = on || !grid[y][x]; } };
+  auto blocked = [&](int c, int x, int y) {
+    for (int i : upTo{shapes[c].n}) if (int u = x + shapes[c].x[i], v = y + shapes[c].y[i]; solid[v][u] && (!more || grid[v][u])) return true;
+    return false;
+  };
   // Are the places of group g for pushing crate c in direction d as told on this map?
   auto places = [&](int c, int x, int y, int d, int g, const bool (&map)[S][S], bool told) {
     const int side = (d + 2) & 3;
@@ -104,16 +114,17 @@ inline int solve(int hx, int hy, int most, bool grown) {
   layObstacles(-1);
   load(false);
   // How many pushes a crate alone needs from everywhere to goal c: pulls it away from there.
-  for (int c : upTo{crates}) {
+  if (!more) for (int c : upTo{crates}) {
     int a, e;
     search(goalX[c], goalY[c], [&](int x, int y) {
-      if (!hits(solid, c, x, y)) for (int i : upTo{4 * STANDS}) if (x + DX[i & 3] == a && y + DY[i & 3] == e && places(c, x, y, i & 3, i / 4, solid, false)) return true;
+      if (!blocked(c, x, y)) for (int i : upTo{4 * STANDS}) if (x + DX[i & 3] == a && y + DY[i & 3] == e && places(c, x, y, i & 3, i / 4, solid, false)) return true;
       return false;
     }, [&](int x, int y) { a = x; e = y; return false; });
     for (int i : upTo{cells}) far[c * cells + i] = seen[b.atY(i)][b.atX(i)] ? dist[b.atY(i)][b.atX(i)] : DEAD;
   }
   // The cheapest way to share out the goals. DEAD or more: some crate cannot get home.
-  auto guess = [&] {
+  auto guess = [&]() -> int {
+    if (more) return 1;
     static int best[1 << MAX_CRATES];
     const int all = (1 << crates) - 1;
     for (int z : upTo{all}) best[z + 1] = 1 << 20;
@@ -130,7 +141,10 @@ inline int solve(int hx, int hy, int most, bool grown) {
     const int to = at[moved];
     for (int i : upTo{crates}) for (int j : upTo{i}) if (kind[i] == kind[j] && at[i] < at[j]) { auto t = at[i]; at[i] = at[j]; at[j] = t; }
     at[crates] = DEAD;
-    for (int i : upTo{tiles}) if (order[i] < at[crates]) at[crates] = order[i];
+    for (int i : upTo{tiles}) {
+      if (order[i] < at[crates]) at[crates] = order[i];
+      if (more && edge(grid, order[i] % S, order[i] / S)) worth = 0;
+    }
     unsigned h = 0;
     for (int i : upTo{crates + 1}) h = mix(h, at[i]);
     h = (h ^ h >> 15) % rows;
@@ -167,7 +181,7 @@ inline int solve(int hx, int hy, int most, bool grown) {
       if (!places(c, x, y, d, g, open_, true)) continue;
       put(c, false);
       nowX[c] += DX[d]; nowY[c] += DY[d];
-      if (!hits(solid, c, nowX[c], nowY[c])) {
+      if (!blocked(c, nowX[c], nowY[c])) {
         put(c, true);
         const int *first = shapes[c].slot[(d + 2) & 3][g][0];
         // Changing to another crate costs a walk. Afterwards all four must be in one area.
