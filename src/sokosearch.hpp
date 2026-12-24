@@ -254,7 +254,9 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
   wipe(crateNow);
   each([](int x, int y) { open_[y][x] = floorAt(x, y); });
   // How many pushes a crate needs from everywhere to goal c, past those that stay: pulls it away from there.
-  for (int c : upTo{crates}) if (!(mine >> c & 1)) put(c, true);
+  // In every other attempt, where some only step aside for those that are wanted, the rest does not count: it will move later. Or no crate
+  // could wait where one that is not home yet still shuts its way.
+  for (int c : upTo{crates}) if (!(mine >> c & 1) && !(me.epoch & 1 && wanted && mine & ~wanted)) put(c, true);
   int kinds = 0;                                   // only these need a way home
   for (int i : upTo{moving}) kinds |= 1 << kind[who[i]];
   if (!more) for (int c : upTo{crates}) if (kinds >> kind[c] & 1) {
@@ -473,7 +475,8 @@ inline bool nextStep(int crew) {
     if (good && tries-- && nextStep(at)) return true;
     me.legs = legs; copy(startX, oldX); copy(startY, oldY);
   }
-  if (int &s = stuck[lap + 1 & 63]; !s) s = left;
+  // In every other attempt a round that brought nobody home leaves no mark: it would hide what earlier ones found out.
+  if (int &s = stuck[lap + 1 & 63]; !s && (left != all || !(me.epoch & 1))) s = left;
   return false;
 }
 // In round after round, with more patience each time.

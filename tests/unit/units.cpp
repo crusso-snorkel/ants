@@ -1137,8 +1137,24 @@ static void deadEnds() {
     CHECK(follow(48, 48) && soko.stand[0] >> 4 == bar && soko.stand[me.legs - 1] >> 4 == bar);
     int others = 0; for (int l = 0; l < me.legs; l++) others |= 1 << (soko.stand[l] >> 4); CHECK(others == 15);
   }
+  // One stands on the goal of another, and a third shuts its own way home, but only for now. In every other attempt it may step aside all the same.
+  const std::vector<std::string> aside = {"##########################################", "#                  #########             #", "#                  #########      ....   #", "#                  #########      ....   #", "#                  #########      ...    #", "#       ****         $$$$         ...    #", "#       ****         $$$$                #", "#       **$          $$$$                #", "#       **$          $$$$                #", "#  $$$$            #########      ....   #", "#  $$$$            #########      ....   #", "#  $$              #########      ....   #", "#  $$              #########      ....   #", "#                  #########             #", "#                  #########             #", "##########################################"};
+  for (int epoch : {0, 1}) {
+    room(40, 40, aside); start(epoch); CHECK(crates == 3);
+    int guest = 0, owner = 0; for (int c : upTo{crates}) { if (homeX[c] == 48) guest = c; if (homeX[c] == 43) owner = c; }
+    CHECK(shapes[guest].n == 14 && shapes[owner].n == 12 && goalX[owner] == homeX[guest] && goalY[owner] == homeY[guest]);
+    int x = 41, y = 41; CHECK(!solve(x, y, 1 << owner, false));
+    budget = MOST_OPENED; wanted = 1 << owner; const bool found = solve(x, y, 1 << owner | 1 << guest, false); wanted = 0;
+    CHECK(found == epoch && home(owner) == found && !home(guest));
+    start(epoch); budget = MOST_OPENED / 2; CHECK(deliver(41, 41, 0) && follow(41, 41));
+  }
+  // Two that cannot move at all: in every other attempt such a round leaves no mark.
+  for (int epoch : {0, 1}) {
+    room(40, 40, {"##################", "#$$$$   $$$$     #", "#$$$$   $$$$     #", "#$$$$   $$$$     #", "#$$$$   $$$$     #", "#                #", "#    ........    #", "#    ........    #", "#    ........    #", "#    ........    #", "#                #", "##################"});
+    start(epoch); wipe(stuck); total = MOST_OPENED; tries = 5; CHECK(!nextStep(49, 46, 0) && stuck[1] == (epoch ? 0 : 3));
+  }
   forget();
-  printf("dead ends: what shuts the hall goes home last, and a cork stays out until all others are in\n");
+  printf("dead ends: what shuts the hall goes home last, a cork stays out until all others are in, and one steps aside though its way home is shut for now\n");
 }
 // Four ants in a room, all of them with meet() alone. The turn in which all four stop waiting for each other, or -1.
 static int gathered(const std::vector<std::string> &rows, std::vector<std::pair<int, int>> at, int *cx = nullptr) {
