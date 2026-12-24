@@ -8,7 +8,9 @@ constexpr int FIFTH = 1000;                       // turns together without a si
 // how: which way to tell the crates apart has worked, see tellApart().
 // since: the turn from which all four agree. stand: group + 4 * side + 16 * crate. The crates are numbered as tellApart() finds them.
 static struct Talk { int job, since, plans; } nearSoko[24];  // all that an ant needs to know of another
-static struct Soko : Talk { int crates, how; unsigned char stand[MOST_LEGS], len[MOST_LEGS]; } soko;
+// own: if the group is OWN, four numbers of places beside the crate, see beside().
+constexpr int OWN = 3;
+static struct Soko : Talk { int crates, how, own[MOST_LEGS + 1]; unsigned char stand[MOST_LEGS + 1], len[MOST_LEGS + 1]; } soko;
 // 6 for the pushes, 4 for the places, and enough for the number of the crate.
 inline constexpr int legBits(int crates) { return 42 - __builtin_clz(((crates - 1) & 15) | 1); }
 template <class IO> constexpr void sokoExtra(IO &io, State &s, Soko &x) {
@@ -29,6 +31,7 @@ template <class IO> constexpr void sokoExtra(IO &io, State &s, Soko &x) {
     int v = x.len[i] | x.stand[i] << 6;
     io(v, legBits(x.crates));
     x.len[i] = v & 63; x.stand[i] = v >> 6;
+    if ((v >> 6 & 3) == OWN) io(x.own[i], 28);
   }
 }
 

@@ -5,7 +5,9 @@
 static int startX[MAX_CRATES], startY[MAX_CRATES],  // where the crates stand when a search begins
     kind[MAX_CRATES], goalX[MAX_CRATES], goalY[MAX_CRATES],  // the first crate of the same shape; the goal of this shape
     group[MAX_CRATES],                             // the crates that have to be moved together with this one, as bits. 0: not known yet
-    tries, budget, heapUsed, heapSize, addedSize;  // searches for one group; how many more states to look at; bytes
+    wanted,                                        // one of those that move at home is enough, and the others only have to have a way there
+    total, tries,                                  // for all searches together: how many more states, and steps
+    budget, heapUsed, heapSize, addedSize;         // how many more states to look at; bytes
 
 // ---- What is a crate? ----
 // Crates that touch look like one, and nobody may have seen all of their tiles. Goals show what shapes there are. So all crate tiles
@@ -181,8 +183,8 @@ inline bool tellApart() {
 
 // ---- The search ----
 // One state is where the crates that may move stand, crates of one shape in reading order, and the first tile of the area that the crew can walk in.
-struct Node { unsigned from, next, twin; unsigned short cost, at[]; } __attribute__((__packed__));  // from: 256 * parent + 16 * place in at + 4 * direction + group
-constexpr int QUEUES = 4096, MOST_OPENED = 400000, HEAP = 14 << 20, DEAD = 65535, MOST_TRIES = 300;
+struct Node { unsigned from, next, twin; unsigned short cost, at[]; } __attribute__((__packed__));  // from: 64 * parent + 4 * place in at + direction
+constexpr int QUEUES = 4096, MOST_OPENED = 400000, HEAP = 14 << 20, DEAD = 65535;
 static unsigned char *heap, *added;
 // In scratch at first; grown: in memory that the engine adds, 2 MiB at a time. All searches of a turn use the same.
 inline bool need(int bytes, bool grown) {
@@ -195,16 +197,29 @@ inline bool need(int bytes, bool grown) {
   }
   return true;
 }
+// The four places of a leg: makes sure that group() knows them. Returns crate, side and group.
+inline int useLeg(int i) {
+  const int stand = soko.stand[i];
+  const int side = stand >> 2 & 3;
+  Shape &s = shapes[stand >> 4];
+  int at[MOST_TILES][2];
+  if ((stand & 3) == OWN) {
+    beside(s, pushDir(side), at);
+    for (int j : upTo{4}) copy(s.slot[side][OWN][j], at[soko.own[i] >> 7 * j & 127]);
+  }
+  return stand;
+}
 // From startX, startY, for a crew at (hx, hy), to the crates mine at home, the others standing still; or, to look for more, to the first
 // place from which the crew can walk up to something it has not seen. Then a crate may go where nobody has looked yet, but no ant.
-// Appends the legs, and leaves the start where they end. False: there is no way, or no room or patience to find it.
-// While the groups are not known, it only finds those.
+// Appends the legs, and leaves the start and the crew where they end. False: there is no way, or no room or patience to find it, and
+// nothing has changed. While the groups are not known, it only finds those.
 inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
   if (budget < 0) return false;
   const Rect b = knownBox();                      // with what tellApart() has filled in
   const int cells = b.w * b.h, moving = count(mine), key = 2 * moving + 2, length = sizeof(Node) + key, rows = grown ? 1 << 16 : 1 << 12;
   heap = grown ? added : (unsigned char *)&scratch; heapSize = grown ? addedSize : sizeof scratch; heapUsed = 0;
-  auto larger = [&] { return !grown && solve(hx, hy, mine, more, true); };
+  // No room at all counts as two more states, so that a glance that ends like this ends without patience: see nextStep().
+  auto larger = [&] { return grown ? budget -= 2, false : solve(hx, hy, mine, more, true); };
   if (!need(4 * (rows + QUEUES) + 2 * cells * crates, grown)) return larger();
   unsigned *row = (unsigned *)heap, *queue = row + rows;
   unsigned short *far = (unsigned short *)(queue + QUEUES);
@@ -220,12 +235,19 @@ inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
     for (int i : upTo{shapes[c].n}) if (int u = x + shapes[c].x[i], v = y + shapes[c].y[i]; !inside(u, v) || crateNow[v][u] || (grid[v][u] ? !floorAt(u, v) : !more)) return true;
     return false;
   };
-  // Are the places of group g for pushing crate c in direction d all on this map?
-  auto places = [&](int c, int x, int y, int d, int g, const bool (&map)[S][S]) {
-    const int side = (d + 2) & 3;
-    if (g >= shapes[c].stands[side]) return false;
-    for (auto &q : shapes[c].slot[side][g]) if (!map[y + q[1]][x + q[0]]) return false;
-    return true;
+  // Every place from which to push crate c in direction d, from its corner, behind how many there are. Any four of them will do.
+  auto rim = (short(*)[4][1 + MOST_TILES])&spare_;  // nobody else needs it now
+  for (int c : upTo{crates}) for (int d : upTo{4}) {
+    int at[MOST_TILES][2];
+    const int n = rim[c][d][0] = beside(shapes[c], d, at);
+    for (int i : upTo{n}) rim[c][d][i + 1] = at[i][1] * S + at[i][0];
+  }
+  // Those that are on open_, into spot. How many?
+  short spot[MOST_TILES];
+  auto places = [&](int c, int x, int y, int d) {
+    int n = 0;
+    for (int i : upTo{rim[c][d][0]}) if (const int to = y * S + x + rim[c][d][i + 1]; ((bool *)&open_)[to]) spot[n++] = to;
+    return n;
   };
   auto load = [&](bool on) { for (int c : upTo{crates}) put(c, on); };
   wipe(crateNow);
@@ -237,7 +259,7 @@ inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
   if (!more) for (int c : upTo{crates}) if (kinds >> kind[c] & 1) {
     int a, e;
     search(goalX[c], goalY[c], [&](int x, int y) {
-      if (!blocked(c, x, y)) for (int i : upTo{4 * STANDS}) if (x + DX[i & 3] == a && y + DY[i & 3] == e && places(c, x, y, i & 3, i / 4, open_)) return true;
+      if (!blocked(c, x, y)) for (int i : upTo{4}) if (x + DX[i] == a && y + DY[i] == e && places(c, x, y, i) > 3) return true;
       return false;
     }, [&](int x, int y) { a = x; e = y; return false; });
     for (int i : upTo{cells}) far[c * cells + i] = seen[b.atY(i)][b.atX(i)] && !blocked(c, goalX[c], goalY[c]) ? dist[b.atY(i)][b.atX(i)] : DEAD;
@@ -251,6 +273,15 @@ inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
     if (more) return 1;
     for (int z : upTo{all}) best[z + 1] = DEAD;
     int least = DEAD;
+    if (wanted) {
+      for (int i : upTo{moving}) {
+        int v = DEAD;
+        for (int g : upTo{crates}) if (price(who[i], g) < v) v = price(who[i], g);
+        if (v == DEAD) return v;
+        if (v < least) least = v;
+      }
+      return least;
+    }
     for (int z : upTo{all + 1}) if (const int i = count(z); best[z] < least) {
       if (i == moving) least = best[z];
       else for (int g : upTo{crates}) if (!(z >> g & 1)) {
@@ -299,7 +330,7 @@ inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
     h = (h ^ h >> 15) % rows;
     for (int i = row[h]; i; i = node(i).twin) if (!__builtin_memcmp(node(i).at, at, key)) return true;
     if (!need(length, grown)) return false;
-    for (int i : upTo{moving}) if (at[i] == to && kind[who[i]] == kind[who[moved]]) from += i << 4;  // two shapes can have the same corner
+    for (int i : upTo{moving}) if (at[i] == to && kind[who[i]] == kind[who[moved]]) from += i << 2;  // two shapes can have the same corner
     int q = (cost + "\10\24\3"[me.epoch % 3] * worth) / 4;  // near enough to the shortest, and much faster. After a reset: another way
     if (q >= QUEUES) q = QUEUES - 1;
     if (q < low) low = q;
@@ -310,19 +341,18 @@ inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
     if (!worth) found = states;
     return true;
   };
-  // All tiles that the crew can walk to, into seen and order, and how many. Most of the time goes here, so it does no more than that.
+  // All tiles that the crew can walk to from this one, into seen and order, and how many. Most of the time goes here, so it does no more than that.
   each([](int x, int y) { solid[y][x] = !inside(x, y) || !floorAt(x, y); });
-  auto area = [&](int x, int y) {
+  auto area = [&](int from) {
     auto *done = (unsigned char *)&seen, *wall = (unsigned char *)&solid, *crate = (unsigned char *)&crateNow;  // the bytes of the whole grids
     int tail = 1;
     wipe(seen);
-    if (!inside(x, y)) return 0;
-    done[order[0] = y * S + x] = 1;
+    done[order[0] = from] = 1;
     for (int head = 0; head < tail; head++) for (int step : {1, -1, S, -S}) if (const int to = order[head] + step; !done[to] && !wall[to] && !crate[to]) { done[to] = 1; order[tail++] = to; }
     return tail;
   };
   load(true);
-  if (!add(area(hx, hy), 0, 0, 0, guess())) return larger();
+  if (!add(area(hy * S + hx), 0, 0, 0, guess())) return larger();
   load(false);
   for (; !found; budget--) {
     while (low < QUEUES && !queue[low]) low++;
@@ -333,19 +363,25 @@ inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
     queue[low] = n.next;
     for (int i : upTo{moving}) { nowX[who[i]] = n.at[i] % S; nowY[who[i]] = n.at[i] / S; }
     load(true);
-    area(n.at[moving] % S, n.at[moving] / S);
+    area(n.at[moving]);
     copy(open_, seen);
-    for (int j = 0; j < 16 * moving && !found; j++) {  // after a reset in another order, for a look that did no good last time
-      const int i = (j + 5 * me.epoch) % (16 * moving), c = who[i / 16], d = i / 4 % 4, g = i % 4, x = nowX[c], y = nowY[c];
-      if (!places(c, x, y, d, g, open_)) continue;
+    for (int j = 0; j < 4 * moving && !found; j++) {  // after a reset in another order, for a look that did no good last time
+      const int i = (j + 5 * me.epoch) % (4 * moving), c = who[i / 4], d = i % 4, x = nowX[c], y = nowY[c];
+      int left = places(c, x, y, d);
+      const int step = DY[d] * S + DX[d];
+      if (left < 4) continue;
       put(c, false);
       nowX[c] += DX[d]; nowY[c] += DY[d];
       if (!blocked(c, nowX[c], nowY[c])) {
         put(c, true);
-        const int *first = shapes[c].slot[(d + 2) & 3][g][0];
-        // Changing to another crate costs a walk. Afterwards all four must be in one area.
-        if (int v = guess(); v < DEAD) if (int tiles = area(nowX[c] + first[0], nowY[c] + first[1]); places(c, nowX[c], nowY[c], d, g, seen))
-          if (!add(tiles, id << 8 | d << 2 | g, i / 16, n.cost + 1 + (id > 1 && i / 16 != (n.from >> 4 & 15) ? 20 : 0), v)) return larger();
+        // Changing to another crate costs a walk. Afterwards all four must be in one area: where the crate shuts a door, each part of the
+        // places counts for itself.
+        if (int v = guess(); v < DEAD) while (left > 3) {
+          const int tiles = area(spot[0] + step), all = left;
+          left = 0;
+          for (int k : upTo{all}) if (!((bool *)&seen)[spot[k] + step]) spot[left++] = spot[k];
+          if (all - left > 3 && !add(tiles, id << 6 | d, i / 4, n.cost + 1 + (id > 1 && i / 4 != (n.from >> 2 & 15) ? 20 : 0), v)) return larger();
+        }
         put(c, false);
       }
       nowX[c] = x; nowY[c] = y;
@@ -355,32 +391,91 @@ inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
   }
   // Back to the start, and then forwards with the crates themselves instead of places in reading order.
   rewind();
-  for (int i = found, up; i > 1; i = up) { up = node(i).from >> 8; node(up).next = i; }
+  for (int i = found, up; i > 1; i = up) { up = node(i).from >> 6; node(up).next = i; }
+  // A leg goes on for as long as the same four places will do: common are those that have done so far, by number.
+  int common[MOST_TILES], some = 0, before = -1, last = 0;
   for (int i = 1; i != found;) {
+    auto walk = [&] { load(true); area(node(i).at[moving]); load(false); };
+    walk();
+    copy(open_, seen);
     i = node(i).next;
-    const int push = node(i).from & 255, d = push >> 2 & 3, to = node(i).at[push >> 4];
+    const int push = node(i).from & 63, d = push & 3, step = DY[d] * S + DX[d], to = node(i).at[push >> 2];
     int c = 0;
-    while (c < crates - 1 && (kind[c] != kind[who[push >> 4]] || (nowY[c] + DY[d]) * S + nowX[c] + DX[d] != to)) c++;
+    while (c < crates - 1 && (kind[c] != kind[who[push >> 2]] || nowY[c] * S + nowX[c] + step != to)) c++;
+    const int side = (d + 2) & 3, was = nowY[c] * S + nowX[c], now = c << 4 | side << 2;
     nowX[c] += DX[d]; nowY[c] += DY[d];
-    const int stand = c << 4 | ((d + 2) & 3) << 2 | (push & 3), last = me.legs - 1;
-    auto &q = shapes[c].group(stand & 15)[0];
-    hx = nowX[c] + q[0]; hy = nowY[c] + q[1];
-    if (last >= 0 && soko.stand[last] == stand && soko.len[last] < 63) { soko.len[last]++; continue; }
-    if (me.legs < MOST_LEGS) { soko.stand[me.legs] = stand; soko.len[me.legs++] = 1; }
+    walk();
+    auto good = [&](int k) { const int at = was + rim[c][d][k + 1]; return ((bool *)&open_)[at] && ((bool *)&seen)[at + step]; };
+    if (before != now) some = 0;                   // these numbers are for one side of one crate
+    before = now;
+    int still = 0, n = 0;
+    for (int k : upTo{some}) still += good(common[k]);
+    const bool on = still > 3;
+    for (int k : upTo{on ? some : rim[c][d][0]}) if (const int at = on ? common[k] : k; good(at)) common[n++] = at;
+    some = n;
+    if (!on || soko.len[last] == 63) {
+      soko.len[last = me.legs] = 0;                // what is too much goes into a leg that nobody walks
+      me.legs += me.legs < MOST_LEGS;
+    }
+    soko.len[last]++;
+    // One of the groups that have a number, or else the four that are closest together.
+    int number = OWN, first = 0;
+    for (int g = shapes[c].stands[side]; g--;) {
+      int found = 0;
+      for (auto &q : shapes[c].slot[side][g]) for (int k : upTo{some}) found += rim[c][d][common[k] + 1] == q[1] * S + q[0];
+      if (found == 4) number = g;
+    }
+    for (int k : upTo{some - 3}) if (common[k + 3] - common[k] < common[first + 3] - common[first]) first = k;
+    soko.stand[last] = before | number;
+    soko.own[last] = 0;
+    for (int k : upTo{number == OWN ? 4 : 0}) soko.own[last] |= common[first + k] << 7 * k;
   }
+  hx = node(found).at[moving] % S; hy = node(found).at[moving] / S;
   copy(startX, nowX); copy(startY, nowY);
   return true;
 }
-// One group after the other, in any order that works. Many groups have far too many orders to try them all.
-inline bool solveGroups(int left, int hx, int hy) {
+// The next step for those that are not at home: a few crates, while all others stand still. First one alone; when none can get home
+// like this, two together, and so on. One that is home already may step aside and come back. So with every step there are more at
+// home. Where that ends, the last step is taken back. Every round goes in another order, and one of three ways:
+// 0: up to two get home. 1: of up to four at least one gets home, and the others may stay anywhere, to be out of the way. 2: up to three get home.
+// In the first no step may leave one without a way home. -1: only the groups, if they are not large: a search for many hardly ever ends.
+inline bool nextStep(int hx, int hy, int round) {
+  const int all = (1 << crates) - 1, way = round % 3, legs = me.legs;
+  int left = all, oldX[MAX_CRATES], oldY[MAX_CRATES];
+  for (int c : upTo{crates}) for (int g : upTo{crates}) if (kind[c] == kind[g] && startX[c] == goalX[g] && startY[c] == goalY[g]) left &= ~(1 << c);
   if (!left) return true;
-  int oldX[MAX_CRATES], oldY[MAX_CRATES];
   copy(oldX, startX); copy(oldY, startY);
-  const int legs = me.legs;
-  for (int c : upTo{crates}) if (const int m = group[c]; left >> c & 1 && !(m & ((1 << c) - 1)) && budget >= 0 && tries++ < MOST_TRIES) {
+  for (int k = 0; k < (way < 0 ? 1 : 4) * (all + 1) && total > 0 && tries > 0; k++) {
+    const int some = (k & all) ^ (way < 0 ? 0 : (round + 7 * me.epoch) * 37 & all), n = count(some);
+    const bool free = way == 1 && !(some & ~left);  // none of them is at home
+    bool fits = way >= 0 && n == (k >> crates) + 1 && n < (free ? 5 : way > 1 ? 4 : 3);
+    for (int c : upTo{crates}) fits |= way < 0 && group[c] == some && n < 6 && some != all;  // all together come later
+    if (!fits || !(some & left)) continue;
     int x = hx, y = hy;
-    if (solve(x, y, m, false) && solveGroups(left & ~m, x, y)) return true;
-    copy(startX, oldX); copy(startY, oldY); me.legs = legs;
+    budget = (38400 >> crates) * (round + 1);
+    if (way < 0 || budget > total) budget = total >> 5 * (n > 4);  // five hardly ever get anywhere
+    total -= budget + 50;                          // to begin a search takes time, too
+    wanted = free;
+    bool good = solve(x, y, some, false);
+    wanted = 0;
+    total += budget;
+    if (good && !way && left & ~some) {
+      budget = 1;                                  // a glance: with these where they are now, is there a way home for the rest?
+      if (solve(x, y, left & ~some, false)) return true;
+      total += budget - 1;
+      good = budget < 0;
+    }
+    if (good && tries-- && nextStep(x, y, round)) return true;
+    me.legs = legs; copy(startX, oldX); copy(startY, oldY);
   }
+  return false;
+}
+// In round after round, with more patience each time.
+inline bool deliver(int hx, int hy, int round) {
+  total = budget;
+  do {
+    tries = crates + 2;                            // few: to begin again in another order does more good than to take back many steps
+    if (nextStep(hx, hy, round)) return true;
+  } while (round++ >= 0 && total > 0);
   return false;
 }

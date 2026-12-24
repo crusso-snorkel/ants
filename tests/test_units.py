@@ -73,7 +73,9 @@ def games():
     for seed in (1, 2, 3): yield f"noise{seed}", noise(seed, 6), 2500, None  # they may ask for resets, but never end it together
 
 MADE_UP = [(200, "irr", "hall", 24, 3), (202, "tight", "hall", 24, 3), (30, "tight", "hall", 20, 2), (1, "irr", "hall", 22, 3), (11, "irr", "hall", 22, 3), (15, "tight", "hall", 26, 4),
-           (203, "irr", "hall", 28, 4), (202, "far", "cave", 40, 5), (200, "sq", "cave", 44, 5), (0, "sq", "hall", 34, 6), (5, "irr", "hall", 34, 7)]
+           (203, "irr", "hall", 28, 4), (202, "far", "cave", 40, 5), (200, "sq", "cave", 44, 5), (0, "sq", "hall", 34, 6), (5, "irr", "hall", 34, 7),
+           # In the first two no crate can go home while the others stand still. The next to last takes more than 350 pushes.
+           (7019, "tight", "hall", 26, 6), (8077, "irr", "hall", 30, 7), (8043, "irr", "hall", 28, 7), (4, "irr", "cave", 48, 8), (19, "irr", "hall", 34, 8)]
 
 def run(job):
     kind, tool, text = job

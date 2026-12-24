@@ -20,6 +20,8 @@ RING = [(x, y) for x, y in SQUARE if {x, y} & {0, 3}]
 FRAME = [(x, y) for x, y in box(6, 6) if {x, y} & {0, 5}]
 ARCH = [(x, y) for x, y in box(8, 6) if y < 2 or x < 2 or x > 5]
 TEE = [(x, y) for x in range(6) for y in (0, 1)] + [(x, y) for x in (2, 3) for y in (2, 3, 4)]
+AITCH = [(x, y) for x, y in box(10, 6) if x < 2 or x > 7 or y in (2, 3)]
+WIDE = [(x, y) for x, y in box(8, 8) if {x, y} & {0, 7}]
 at = lambda shape, x, y: {(x + u, y + v) for u, v in shape}
 
 def draw(w, h, crates, goals, starts, free=None):
@@ -103,6 +105,10 @@ def random_board(seed, kind, style, size, k):
                 patches(cells) < k, patches(used) < k)
 
 CORNER = [(1, 1), (2, 1), (1, 2), (2, 2)]
+def posts(shape, x, y, dx, dy, keep):
+    """Walls on all places outside from which to push the crate in this direction, but for those with these numbers along its side."""
+    here = at(shape, x, y); side = sorted((a - dx, b - dy) for a, b in here if not any((a - i * dx, b - i * dy) in here for i in range(1, 24)))
+    return {p for i, p in enumerate(side) if i not in keep}
 NAMED = {                                          # name: board
     "touching-ell-tee": draw(34, 24, [(ELL, 5, 5), (TEE, 10, 8)], [(ELL, 5, 15), (TEE, 22, 15)], CORNER),
     "touching-square-ell": draw(34, 24, [(SQUARE, 5, 5), (ELL, 9, 4)], [(SQUARE, 5, 15), (ELL, 22, 15)], CORNER),
@@ -129,6 +135,15 @@ NAMED = {                                          # name: board
     # Nowhere 3 x 3 tiles for a meeting, neither at first nor after the pushes.
     "small-pocket": draw(12, 18, [(box(1, 4), 6, 4), (box(1, 4), 6, 10)], [(box(1, 4), 7, 4), (box(1, 4), 7, 10)], [(4, 4), (5, 4), (4, 5), (5, 5)],
                          at(box(1, 11), 5, 3) | at(box(1, 2), 4, 4) | at(box(2, 4), 6, 4) | at(box(2, 4), 6, 10)),
+    # Many places to push from, and four of them open, but no four neighbours: pillars stand on the others. The lane fits the crate, so it can go only one way.
+    "bar-with-pillars": draw(16, 24, [(box(12, 3), 2, 6)], [(box(12, 3), 2, 16)], CORNER, at(box(14, 22), 1, 1) - posts(box(12, 3), 2, 6, 0, 1, {0, 3, 8, 11})),
+    "aitch-with-pillars": draw(14, 26, [(AITCH, 2, 6)], [(AITCH, 2, 17)], CORNER, at(box(12, 24), 1, 1) - posts(AITCH, 2, 6, 0, 1, {0, 1, 8, 9})),
+    "frame-with-pillars": draw(12, 26, [(WIDE, 2, 6)], [(WIDE, 2, 16)], CORNER, at(box(10, 24), 1, 1) - posts(WIDE, 2, 6, 0, 1, {0, 2, 5, 7})),
+    # The same with a crate that is at home in a niche and cannot move, instead of pillars.
+    "frame-behind-a-square": draw(32, 18, [(WIDE, 6, 5), (SQUARE, 2, 7)], [(WIDE, 20, 5), (SQUARE, 2, 7)], CORNER, at(box(4, 5), 1, 1) | at(box(4, 5), 1, 12) | at(box(27, 10), 4, 4) | at(SQUARE, 2, 7)),
+    # Four and four change places: every goal is under another crate, so no crate can go home while the others stand still. More than 300 pushes.
+    "eight-change-places": draw(58, 26, [(ELL, x, y) for x in (4, 13) for y in (4, 14)] + [(TEE, x, y) for x in (40, 49) for y in (4, 14)],
+                                [(ELL, x, y) for x in (40, 49) for y in (4, 14)] + [(TEE, x, y) for x in (4, 13) for y in (4, 14)], CORNER),
     # All that is in sight is at home, but the crate stands in the only door to another room.
     "home-crate-hides-room": draw(34, 18, [(SQUARE, 9, 4), (SQUARE, 20, 9)], [(SQUARE, 9, 4), (SQUARE, 25, 9)], CORNER,
                                   at(box(8, 10), 1, 1) | at(SQUARE, 9, 4) | at(box(20, 16), 13, 1)),

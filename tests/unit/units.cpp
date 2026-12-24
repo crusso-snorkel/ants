@@ -3,8 +3,12 @@
 #include <algorithm>
 #include "ants.hpp"
 #include "../../src/main.cpp"
+#include <map>
 #include <random>
 #include <vector>
+#if __has_feature(address_sanitizer)
+#include <sanitizer/asan_interface.h>
+#endif
 #define CHECK(x) do { if (!(x)) { printf("FAILED line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 static std::mt19937 rng(1);
 static int pick(int n) { return (int)(rng() % (unsigned)n); }
@@ -289,10 +293,14 @@ static void sokoban() {
     if (k.job == PUSHING) {
       k.crates = 1 + pick(MAX_CRATES);
       s.slot = pick(4); s.begun = pick(1 << 15); s.fill = pick(512); s.acks = pick(16); s.pushed = pick(64);
-      s.legs = (CAPACITY - SOKO_BITS - 8 * s.size) / legBits(k.crates);    // as planLegs() counts it
+      int bits = SOKO_BITS + 8 * s.size, any = pick(2);                    // as planLegs() counts it
+      while (true) {
+        const int stand = pick(k.crates) << 4 | (any ? pick(16) : pick(4) << 2 | pick(OWN)), own = (stand & 3) == OWN;
+        if ((bits += legBits(k.crates) + 28 * own) > CAPACITY) break;
+        CHECK(s.legs < MOST_LEGS);
+        k.stand[s.legs] = stand; k.len[s.legs] = pick(64); k.own[s.legs++] = own ? 1 + pick((1 << 28) - 1) : 0;
+      }
       if (s.legs) s.leg = pick(s.legs);
-      CHECK(s.legs <= MOST_LEGS);
-      for (int i = 0; i < s.legs; i++) { k.stand[i] = pick(k.crates) << 4 | pick(16); k.len[i] = pick(64); }
     }
     memories[1].clear(); Writer w; fields(w, s); sokoExtra(w, s, k);
     for (int i = 0; i < s.size; i++) { raw[i] = pick(256); int b = raw[i]; w(b, 8); }
@@ -360,7 +368,8 @@ static bool follow(int hx, int hy) {
   copy(x, homeX); copy(y, homeY);
   auto full = [&](int a, int b) { if (!floorAt(a, b)) return true; for (int c = 0; c < crates; c++) if (shapes[c].has(a - x[c], b - y[c])) return true; return false; };
   for (int l = 0; l < me.legs; l++) {
-    const int c = soko.stand[l] >> 4, stand = soko.stand[l] & 15, d = pushDir(stand / 4);
+    const int stand = useLeg(l) & 15, c = soko.stand[l] >> 4, d = pushDir(stand / 4);
+    for (int i = 0; i < 4; i++) for (int j = 0; j < i; j++) CHECK(__builtin_memcmp(shapes[c].group(stand)[i], shapes[c].group(stand)[j], sizeof(int[2])));
     const Shape &s = shapes[c];
     reach(hx, hy, [&](int a, int b) { return !full(a, b); });
     for (auto &q : s.group(stand)) CHECK(seen[y[c] + q[1]][x[c] + q[0]]);
@@ -369,7 +378,10 @@ static bool follow(int hx, int hy) {
       for (int i = 0; i < s.n; i++) { int a = x[c] + s.x[i] + DX[d], b = y[c] + s.y[i] + DY[d]; CHECK(s.has(a - x[c], b - y[c]) || !full(a, b)); }
       x[c] += DX[d]; y[c] += DY[d];
     }
+    // Wherever the four are now, they are together.
     hx = x[c] + s.group(stand)[0][0]; hy = y[c] + s.group(stand)[0][1];
+    reach(hx, hy, [&](int a, int b) { return !full(a, b); });
+    for (auto &q : s.group(stand)) CHECK(seen[y[c] + q[1]][x[c] + q[0]]);
   }
   for (int c = 0; c < crates; c++) for (int i = 0; i < shapes[c].n; i++) if (!(grid[y[c] + shapes[c].y[i]][x[c] + shapes[c].x[i]] & GOAL)) return false;
   return true;
@@ -433,11 +445,11 @@ static void groupsOfCrates() {
   CHECK(alone >= 0);
   for (int c = 0; c < 3; c++) CHECK(group[c] == (c == alone ? 1 << c : 7 ^ 1 << alone));
   // Only the crates of the group move, though the others look the same; then the next group goes on from there.
-  int x = 21, y = 21; CHECK(solve(x, y, group[alone], false) && startX[alone] == 48 && (x != 21 || y != 21));
+  int x = 21, y = 21; CHECK(solve(x, y, group[alone], false) && startX[alone] == 48 && me.legs);
   for (int c = 0; c < 3; c++) if (c != alone) CHECK(startX[c] == homeX[c] && startY[c] == homeY[c]);
   copy(startX, homeX); copy(startY, homeY); me.legs = 0;
-  tries = MOST_TRIES; CHECK(!solveGroups(7, 21, 21) && !me.legs); tries = 0;
-  CHECK(solveGroups(7, 21, 21) && follow(21, 21));
+  budget = 0; CHECK(!deliver(21, 21, 0) && !me.legs);
+  for (int round : {-1, 0}) { budget = MOST_OPENED; me.legs = 0; copy(startX, homeX); copy(startY, homeY); CHECK(deliver(21, 21, round) && follow(21, 21)); }
   // They do not touch, but the way of the left one leads over the other.
   room(40, 40, {"############################", "#                          #", "#                          #", "#  $$$$    $$$$     ....   #", "#  $$$$    $$$$     ....   #", "#  $$$$    $$$$     ....   #", "#  $$$     $$$$     ...    #",
                 "#                          #", "#          ....            #", "#          ....            #", "#          ....            #", "#          ....            #", "#                          #", "############################"});
@@ -832,34 +844,266 @@ static void pushPlaces() {
     for (int y = 0; y < s.h; y++) for (int x = 0; x < s.w && s.n < MOST_TILES; x++) if (pick(5)) { s.on[y][x] = true; s.x[s.n] = x; s.y[s.n++] = y; }
     Shape t = s; findStands(s); asEver(t); CHECK(!__builtin_memcmp(&s, &t, sizeof s));
   }
-  // Sokoban: on every side there are four places that a crew outside can come to, both ends of a long side count, and no place is used twice.
+  // Sokoban: the first group of every side can be reached from outside, and no place is used twice. The number after the last group is free for useLeg().
   forms = 1;
   for (auto &rows : OUTLINES) {
     Shape s = outline(rows); findStands(s);
     reach(40, 40, [&](int x, int y) { return x < 80 && y < 80 && !s.has(x - 50, y - 50); });
     for (int side = 0; side < 4; side++) {
-      const int d = pushDir(side), most = DX[d] ? s.h : s.w; int good = 0, low = 99, high = -1;
+      const int d = pushDir(side), most = DX[d] ? s.h : s.w; int good = 0; CHECK(s.stands[side] <= OWN);
       for (int g = 0; g < s.stands[side]; g++) {
         int here = 0;
         for (int i = 0; i < 4; i++) {
-          auto &q = s.slot[side][g][i]; const int along = DX[d] ? q[1] : q[0];
+          auto &q = s.slot[side][g][i];
           CHECK(s.has(q[0] + DX[d], q[1] + DY[d]) && !s.has(q[0], q[1]) && !s.has(q[0] - DX[d], q[1] - DY[d]));
           for (int j = 0; j < i; j++) CHECK(q[0] != s.slot[side][g][j][0] || q[1] != s.slot[side][g][j][1]);
           here += seen[50 + q[1]][50 + q[0]];
-          if (along < low) low = along;
-          if (along > high) high = along;
         }
         good += here == 4;
       }
-      if (most >= 4) CHECK(good && !low && high == most - 1);
+      if (most >= 4) CHECK(good);
     }
   }
-  // Five places: a pillar behind the middle one does not matter.
-  Shape s = outline(std::vector<std::string>(5, "###")); findStands(s); int around = 0; CHECK(s.stands[3] == STANDS);
-  for (int g = 0; g < STANDS; g++) { bool middle = false; for (auto &q : s.slot[3][g]) middle |= q[1] == 2; around += !middle; }
-  CHECK(around == 1);
   forget();
-  printf("places: as ever for mazes; hollow crates pushed from outside, long sides from end to end, one of five left out\n");
+  printf("places: as ever for mazes; hollow crates pushed from outside\n");
+}
+// ---- Sokoban: any four places, and crates that are all in each other's way ----
+// Can one crate get from its corner to a goal, by the rules, with any four places? Tries everything: a state is its corner and the area of the crew.
+static int splits;                                  // pushes after which the places are no longer in one area
+static bool canPush(const Shape &s, int x0, int y0, int hx, int hy, int gx, int gy) {
+  std::map<std::vector<int>, bool> done; std::vector<std::vector<int>> todo;
+  auto area = [&](int x, int y, int a, int b) {                // its first tile
+    reach(a, b, [&](int u, int v) { return floorAt(u, v) && !s.has(u - x, v - y); });
+    int first = S * S; each([&](int u, int v) { if (seen[v][u] && v * S + u < first) first = v * S + u; }); return first;
+  };
+  auto add = [&](int x, int y, int a, int b) { std::vector<int> t{x, y, area(x, y, a, b)}; if (!done[t]) { done[t] = true; todo.push_back(t); } };
+  add(x0, y0, hx, hy);
+  for (size_t n = 0; n < todo.size(); n++) {
+    const int x = todo[n][0], y = todo[n][1], home = todo[n][2];
+    if (x == gx && y == gy) return true;
+    for (int d = 0; d < 4; d++) {
+      std::vector<std::pair<int, int>> at;
+      area(x, y, home % S, home / S);
+      bool open = true;
+      for (int i = 0; i < s.n; i++) {
+        const int u = x + s.x[i], v = y + s.y[i], a = u - DX[d], b = v - DY[d];
+        open = open && floorAt(u + DX[d], v + DY[d]);
+        if (!s.has(a - x, b - y) && !s.has(a - DX[d] - x, b - DY[d] - y) && seen[b][a]) at.push_back({u, v});  // stands on the crate's tile afterwards
+      }
+      if (open) for (auto &p : at) {
+        area(x + DX[d], y + DY[d], p.first, p.second);
+        int together = 0; for (auto &q : at) together += seen[q.second][q.first];
+        splits += together < (int)at.size();
+        if (together > 3) add(x + DX[d], y + DY[d], p.first, p.second);
+      }
+    }
+  }
+  return false;
+}
+static void anyFour() {
+  // Twelve, ten and eight places, with walls on all but four that are no neighbours. The lane has no room to push from anywhere else.
+  const std::vector<std::vector<std::string>> boards = {
+    {"################", "#              #", "#              #", "#  ## #### ##  #", "# $$$$$$$$$$$$ #", "# $$$$$$$$$$$$ #", "# $$$$$$$$$$$$ #", "#              #", "#              #", "# ............ #", "# ............ #", "# ............ #", "################"},
+    {"##############", "#            #", "#            #", "#            #", "# $$      $$ #", "# $$######$$ #", "# $$$$$$$$$$ #", "# $$$$$$$$$$ #", "# $$      $$ #", "# $$      $$ #", "#            #", "# ..      .. #", "# ..      .. #", "# .......... #", "# .......... #", "# ..      .. #", "# ..      .. #", "##############"},
+    {"############", "#          #", "#          #", "#  # ## #  #", "# $$$$$$$$ #", "# $      $ #", "# $      $ #", "# $      $ #", "# $      $ #", "# $      $ #", "# $      $ #", "# $$$$$$$$ #", "#          #", "# ........ #", "# .      . #", "# .      . #", "# .      . #", "# .      . #", "# .      . #", "# .      . #", "# ........ #", "############"}};
+  for (auto &rows : boards) {
+    room(40, 40, rows); CHECK(tellApart() && crates == 1 && findHomes());
+    reach(41, 41, freeFloor);                                      // none of the groups will do
+    for (int g = 0; g < shapes[0].stands[0]; g++) { bool shut = false; for (auto &q : shapes[0].slot[0][g]) shut |= !seen[homeY[0] + q[1]][homeX[0] + q[0]]; CHECK(shut); }
+    CHECK(solveAll(41, 41, false) && me.legs == 1 && (soko.stand[0] & 15) == OWN && soko.own[0] && follow(41, 41));
+    CHECK(solveAll(41, 41, true) && follow(41, 41));               // the same in the larger memory
+    // The ants know the same four places when they carry it out, from what they remember alone.
+    int four[4][2]; copy(four, shapes[0].group(OWN));
+    me.x = me.y = 41; me.phase = SOKO; me.T = 2000; CHECK(keepMap() && tellApart() && planLegs(41, 41)); const int own = soko.own[0], fill = me.fill;
+    tellApart(); CHECK(useLeg(0) == OWN && soko.own[0] == own && !__builtin_memcmp(four, shapes[0].group(OWN), sizeof four));
+    int order = 0; for (int i = 0; i < 4; i++) order |= 1 << (fill >> 2 * i & 3); CHECK(order == 15);
+  }
+  // Random crates between random pillars: there is a plan if and only if there is a way.
+  int ways = 0, none = 0, own = 0;
+  for (int n = 0; n < 1500; n++) {
+    std::vector<std::string> rows(17, std::string(17, ' '));
+    for (int i = 0; i < 17; i++) rows[0][i] = rows[16][i] = rows[i][0] = rows[i][16] = '#';
+    for (int i = pick(45); i--;) rows[1 + pick(15)][1 + pick(15)] = '#';
+    std::vector<std::string> form(2 + pick(5), std::string(5 + pick(5), '#'));
+    for (int i = pick(4); i--;) { int a = pick((int)form[0].size()), b = pick((int)form.size()); for (int y = b; y < b + 2 && y < (int)form.size(); y++) for (int x = a; x < a + 3 && x < (int)form[0].size(); x++) form[y][x] = '.'; }
+    Shape s = outline(form); if (s.n < 8) continue;
+    const int d = pick(4), far = 1 + pick(2), x = 4 + pick(2), y = 5 + pick(3), gx = x + far * DX[d], gy = y + far * DY[d];
+    for (int i = 0; i < s.n; i++) { rows[y + s.y[i]][x + s.x[i]] = '$'; rows[gy + s.y[i]][gx + s.x[i]] = ' '; }
+    room(40, 40, rows);
+    for (int i = 0; i < s.n; i++) grid[40 + gy + s.y[i]][40 + gx + s.x[i]] |= GOAL;
+    if (!tellApart() || crates != 1 || shapes[0].n != s.n || !findHomes() || goalX[0] != 40 + homeX[0] - 40 + far * DX[d] || goalY[0] != homeY[0] + far * DY[d]) continue;
+    int hx, hy; do hx = 41 + pick(15), hy = 41 + pick(15); while (!freeFloor(hx, hy));
+    const bool way = canPush(shapes[0], homeX[0], homeY[0], hx, hy, goalX[0], goalY[0]), found = solveAll(hx, hy, n & 1);
+    CHECK(way == found);
+    if (found) { ways++; for (int i = 0; i < me.legs; i++) own += (soko.stand[i] & 3) == OWN; CHECK(follow(hx, hy)); } else none++;
+  }
+  CHECK(ways > 100 && none > 100 && own > 20);
+  // The first push shuts the way around the crate, and a wall in its recess parts the places from then on; behind a flat side they would stay
+  // together. Four in one room will do, and no mixed four; two and two will not.
+  for (int gap : {3, 5}) {
+    std::vector<std::string> rows = {"###############"};
+    for (int y = 1; y < 12; y++) rows.push_back(y == 1 || y == 11 ? "#        ######" : y > 3 && y < 4 + gap ? "#######$      #" : "#    $$$      #");
+    rows.push_back(rows[0]); room(40, 40, rows);
+    CHECK(findCrates(me.box) && crates == 1); for (int i = 0; i < shapes[0].n; i++) grid[homeY[0] + shapes[0].y[i]][homeX[0] + shapes[0].x[i] + 1] |= GOAL;
+    CHECK(tellApart() && crates == 1 && shapes[0].w == 3 && findHomes() && goalX[0] == homeX[0] + 1);
+    splits = 0; const bool way = canPush(shapes[0], homeX[0], homeY[0], 41, 41, goalX[0], goalY[0]);
+    CHECK(splits && way == (gap == 3) && solveAll(41, 41, false) == way);
+    if (way) { CHECK(follow(41, 41) && me.legs == 1 && soko.len[0] == 1); for (auto &q : shapes[0].group(useLeg(0) & 15)) CHECK(q[1] > 4); }
+  }
+  // Room for a leg with one of the groups, but not for one with places of its own: no plan.
+  for (int fits : {0, 1}) {
+    room(40, 40, boards[0]); me.x = me.y = 41; me.phase = SOKO; me.T = 2000; CHECK(keepMap() && tellApart());
+    me.size = (CAPACITY - SOKO_BITS - legBits(1) - 28 * fits) / 8; CHECK(planLegs(41, 41) == fits);
+  }
+  // The next leg is on the same side with four other places: the ants have to walk there first. With the same four they do not.
+  for (int other : {0, 1}) {
+    room(40, 40, boards[0]); me.x = me.y = 41; me.phase = SOKO; me.T = 2000; CHECK(keepMap() && tellApart() && planLegs(41, 41));
+    me.legs = 2; soko.len[0] = soko.len[1] = 2; soko.stand[1] = soko.stand[0]; soko.own[1] = soko.own[0] ^ other; me.pushed = 2;
+    clearView(); look(); warehouse(); CHECK((me.begun == me.T) == other);
+  }
+  // What nobody sees in the hole of a wide crate counts as floor, and only there; the map that is kept does not change.
+  room(40, 40, {"#####################", "#                   #", "# $$$$$$$$          #", "# $  ??  $          #", "# $ ???? $          #", "# $ ???? $          #", "# $ ???? $          #", "# $ ???? $          #", "# $  ??  $          #", "# $$$$$$$$          #", "#                   #", "#####################"});
+  for (int i = 0; i < 28; i++) { const int x = i < 8 ? i : i < 16 ? i - 8 : i < 22 ? 0 : 7, y = i < 8 ? 0 : i < 16 ? 7 : i < 22 ? i - 15 : i - 21; grid[42 + y][51 + x] |= GOAL; }
+  me.x = me.y = 41; me.phase = SOKO; me.T = 2000; CHECK(keepMap() && tellApart() && planLegs(41, 41) && me.legs == 1 && soko.len[0] == 9);
+  readMap(); CHECK(!grid[45][45]);
+  // It may also be a goal: a frame that has to move by one, with the goals for its right side in its own hole, where nobody has seen the middle one.
+  room(40, 40, {"##########", "#        #", "# $$$$$$ #", "# $    $ #", "# $  ? $ #", "# $    $ #", "# $$$$$$ #", "#        #", "##########"});
+  for (int x = 41; x < 47; x++) for (int y : {42, 46}) grid[y][x] |= GOAL;
+  for (int y = 43; y < 46; y++) for (int x : {41, 46}) grid[y][x] |= GOAL;
+  grid[44][46] = 0; grid[44][45] = FLOOR;
+  me.x = me.y = 41; me.phase = SOKO; me.T = 2000; CHECK(keepMap() && tellApart() && planLegs(41, 41) && me.legs == 1 && soko.len[0] == 1 && pushDir(soko.stand[0] >> 2 & 3) == 3);
+  forget();
+  printf("any four: %d pushes past pillars found and %d ruled out, as by trying everything; %d legs with places of their own\n", ways, none, own);
+}
+static void inEachOthersWay() {
+  // An ell and a tee change places: each goal is under the other crate.
+  const std::vector<std::string> rows = {"############################", "#                          #", "#                          #", "#                          #", "#     $$$$        $$$$     #", "#     $$$$        $$$$     #", "#     $$            $$     #", "#     $$            $$     #", "#                          #", "#                          #", "#                          #", "#                          #", "############################"};
+  auto start = [&] { room(40, 40, rows); each([](int x, int y) { if (startCrate(x, y)) grid[y][x] |= GOAL; });
+    for (int y = 46; y < 48; y++) { grid[y][46] &= ~GOAL; grid[y][47] &= ~GOAL; grid[y][48] |= GOAL; grid[y][49] |= GOAL; grid[y][60] &= ~GOAL; grid[y][61] &= ~GOAL; grid[y][58] |= GOAL; grid[y][59] |= GOAL; }
+    CHECK(tellApart() && crates == 2 && kind[1] == 1 && findHomes()); copy(startX, homeX); copy(startY, homeY); me.legs = 0; soko = Soko{}; group[0] = 1; };
+  start();
+  for (int c = 0; c < 2; c++) { budget = MOST_OPENED; int x = 41, y = 41; CHECK(!solve(x, y, 1 << c, false) && !me.legs); }  // neither alone
+  budget = MOST_OPENED; CHECK(deliver(41, 41, 0) && follow(41, 41));
+  // One of them at home is enough, if the other still has a way there.
+  start(); budget = MOST_OPENED; wanted = 3; int x = 41, y = 41; CHECK(solve(x, y, 3, false)); wanted = 0;
+  int home = 0; for (int c = 0; c < 2; c++) home += startX[c] == goalX[c] && startY[c] == goalY[c]; CHECK(home == 1);
+  // No way at all: it ends soon, within the budget, and leaves everything as it was.
+  room(40, 40, {"##################", "#$$$$   $$$$     #", "#$$$$   $$$$     #", "#$$$$   $$$$     #", "#$$$$   $$$$     #", "#                #", "#    ........    #", "#    ........    #", "#    ........    #", "#    ........    #", "#                #", "##################"});
+  CHECK(tellApart() && findHomes()); copy(startX, homeX); copy(startY, homeY); me.legs = 0; group[0] = 1; budget = MOST_OPENED;
+  CHECK(!deliver(49, 46, 0) && !me.legs && !__builtin_memcmp(startX, homeX, crates * sizeof(int)) && !__builtin_memcmp(startY, homeY, crates * sizeof(int)) && total <= 0 && total > -MOST_OPENED / 4);
+  // One can go home, the other never: what was done for the first is taken back.
+  room(40, 40, {"##################", "#$$$$            #", "#$$$$   $$$$     #", "#$$$$   $        #", "#$$$$   $        #", "#       $        #", "#       $        #", "#                #", "# ....  ....     #", "# ....  .        #", "# ....  .        #", "# ....  .        #", "#       .        #", "#                #", "##################"});
+  CHECK(tellApart() && crates == 2 && findHomes()); copy(startX, homeX); copy(startY, homeY); me.legs = 0; group[0] = 1;
+  int alone = 0; for (int c = 0; c < 2; c++) { budget = MOST_OPENED; int a = 47, b = 41; alone += solve(a, b, 1 << c, false); copy(startX, homeX); copy(startY, homeY); me.legs = 0; } CHECK(alone == 1);
+  budget = MOST_OPENED; CHECK(!deliver(47, 41, 0) && !me.legs && !__builtin_memcmp(startX, homeX, crates * sizeof(int)) && !__builtin_memcmp(startY, homeY, crates * sizeof(int)));
+  forget();
+  printf("in each other's way: two change places, one goes home while the other waits, and no way ends within the budget\n");
+}
+// ---- Sokoban: what the review of any four places and of the delivery step by step found ----
+static void stepByStep() {
+  auto begin = [] { CHECK(tellApart() && findHomes()); copy(startX, homeX); copy(startY, homeY); me.legs = 0; soko = Soko{}; for (int c : upTo{crates}) group[c] = 1 << c; budget = MOST_OPENED; wanted = 0; tries = 9; };
+  auto same = [] { return !me.legs && !__builtin_memcmp(startX, homeX, crates * sizeof(int)) && !__builtin_memcmp(startY, homeY, crates * sizeof(int)); };
+  // From a side with twelve places to one with four, of another crate: the numbers of the twelve say nothing about the four. The lane is as wide as
+  // the first crate, and only its push opens the doors to the second one. What is not a place would be read from anywhere.
+  room(40, S - EDGE - 16, {"##########################", "###########            ###", "###########            ###", "#          $$$$$$$$$$$$###", "#          $$$$$$$$$$$$###", "#         #            ###", "#   $$$$  #............###", "#   $$$$  #............###", "#   $$$$  #            ###", "#   $$$$  #            ###", "#         ################", "#   ....  ################", "#   ....  ################", "#   ....  ################", "#   ....  ################", "##########################"});
+  begin(); CHECK(crates == 2);
+#if __has_feature(address_sanitizer)
+  { const int small = shapes[0].n == 16 ? 0 : 1, was = startY[small] * S + startX[small]; short bad = 0;  // what was never written leads to a byte that the sanitizer guards, behind the tables: so the board lies far down
+    for (int k = -32768; k < 32768 && !bad; k++) if (__asan_address_is_poisoned((char *)&open_ + was + k)) bad = k;
+    CHECK(bad); for (size_t i = 0; i < sizeof spare_ / 2; i++) ((short *)&spare_)[i] = bad; }
+#endif
+  CHECK(solveAll(55, S - EDGE - 15, false) && me.legs >= 2 && soko.stand[0] >> 4 != soko.stand[1] >> 4 && follow(55, S - EDGE - 15));
+
+  // Two together, though one of them is at home already: it steps aside and comes back. In this order they are the last two that round 1 looks at.
+  const std::vector<std::string> niche = {"######################", "######               #", "######               #", "#     $$$$   $$$$    #", "#     $$$$   $$$$    #", "#     $$$$   $$$$    #", "#     $$$$   $$$$    #", "######$$$$           #", "######               #", "######               #", "######               #", "######               #", "######               #", "######               #", "######               #", "######################"};
+  auto shut = [&] { room(40, 40, niche); for (int y = 43; y < 47; y++) for (int x = 41; x < 45; x++) grid[y][x] |= GOAL; for (int y = 43; y < 48; y++) for (int x = 46; x < 50; x++) grid[y][x] |= GOAL; begin(); };
+  shut(); CHECK(crates == 2 && kind[1] == 1);
+  int away = startX[0] == goalX[0] && startY[0] == goalY[0]; CHECK(startX[!away] == goalX[!away] && startX[away] != goalX[away]);
+  { int x = 58, y = 41; CHECK(!solve(x, y, 1 << away, false)); }
+  begin(); total = MOST_OPENED; CHECK(nextStep(58, 41, 1) && follow(58, 41));
+
+  // The glance at the rest. It solves the rest: then this is the way, and no further step is needed.
+  auto row = [&](int n, int w, int h, bool stuck) {                // n squares, each one push from home; the last one may be in a corner
+    std::vector<std::string> rows(h, std::string(w, ' '));
+    for (int x = 0; x < w; x++) rows[0][x] = rows[h - 1][x] = '#';
+    for (int y = 0; y < h; y++) rows[y][0] = rows[y][w - 1] = '#';
+    for (int c = 0; c < n; c++) for (int i = 0; i < 16; i++) rows[(stuck && c == n - 1 ? 1 : 3) + i / 4][(stuck && c == n - 1 ? w - 5 : 3 + 7 * c) + i % 4] = '$';
+    room(EDGE, EDGE, rows);
+    for (int c = 0; c < n; c++) for (int i = 0; i < 16; i++) grid[EDGE + (stuck && c == n - 1 ? 7 : 4) + i / 4][EDGE + (stuck && c == n - 1 ? w - 5 : 3 + 7 * c) + i % 4] |= GOAL;
+    begin(); CHECK(crates == n); for (int c = 0; c < n && !stuck; c++) CHECK(goalX[c] == startX[c] && goalY[c] == startY[c] + 1);
+  };
+  row(2, 20, 14, false); total = MOST_OPENED; tries = 5; CHECK(nextStep(EDGE + 1, EDGE + 1, 0) && tries == 5 && follow(EDGE + 1, EDGE + 1));
+  // It shows that there is no way: the step is not taken, and all is as before.
+  row(2, 20, 14, true); total = MOST_OPENED; tries = 5; CHECK(!nextStep(EDGE + 1, EDGE + 1, 0) && tries == 5 && same());
+  // It ends without patience: that says nothing, and the step is taken.
+  row(4, 40, 16, false); total = MOST_OPENED; tries = 5; CHECK(nextStep(EDGE + 1, EDGE + 1, 0) && tries < 5 && follow(EDGE + 1, EDGE + 1));
+  // It ends without room, for the engine gives nothing: that says nothing either. The board is so large that there is just enough for one crate at a time.
+  int w = 0, h = 0;
+  for (int a = 60; a <= SPAN; a++) for (int b = 20; b <= SPAN; b++) if (const int rest = (int)sizeof scratch - 4 * ((1 << 12) + QUEUES) - 10 * a * b; rest >= 160 && rest < 200 && !w) { w = a; h = b; }
+  CHECK(w);
+  row(5, w, h, false); const int away_ = 31 ^ 1; { int x = EDGE + 1, y = EDGE + 1; grownMost = 0; CHECK(solve(x, y, 1, false)); budget = 1; CHECK(!solve(x, y, away_, false) && budget < 0); }
+  begin(); total = MOST_OPENED; tries = 5; CHECK(nextStep(EDGE + 1, EDGE + 1, 0) && tries < 5 && follow(EDGE + 1, EDGE + 1)); grownMost = 224;
+  // To begin costs 50, every state 1, and the glance is paid for, too.
+  row(4, 40, 16, false); { int x = EDGE + 1, y = EDGE + 1; budget = 1000; CHECK(solve(x, y, 1, false)); } const int cost = 1000 - budget;
+  begin(); total = 9000; tries = 1; CHECK(!nextStep(EDGE + 1, EDGE + 1, 0) && !tries && same() && total == 9000 - 50 - cost - 2);
+  // No search gets more than what is left for all of them: the way is too long for 30 states.
+  room(40, 40, {"##############################################################", "#                                                            #", "#  $$$$                                               ....   #", "#  $$$$                                               ....   #", "#  $$$$                                               ....   #", "#  $$$$                                               ....   #", "#                                                            #", "##############################################################"});
+  for (int most : {30, 3000}) { begin(); total = most; CHECK(nextStep(41, 41, 0) == (most > 30)); CHECK(most > 30 || (total <= 0 && total >= -51)); }
+
+  // Five that belong together, and one more: they go home as a group. All six at once are left to others, and so are five when there are no more.
+  row(6, 60, 16, false); for (int c = 0; c < 6; c++) group[c] = c < 5 ? 31 : 32; CHECK(deliver(EDGE + 1, EDGE + 1, -1) && follow(EDGE + 1, EDGE + 1));
+  for (int n : {4, 5, 6}) { row(n, 60, 16, false); for (int &m : group) m = (1 << n) - 1; CHECK(!deliver(EDGE + 1, EDGE + 1, -1) && same() && total == MOST_OPENED); }
+
+  // The first push parts the places into four and four, and from one of the two rooms there is no way on. Upside down it is the other room.
+  for (int turn_ : {0, 1}) {
+    std::vector<std::string> rows = {"############", "#          #"};
+    for (int y = 2; y < 6; y++) rows.push_back("#    $$$$$ #");
+    for (int y = 6; y < 9; y++) rows.push_back("#########$ #");
+    for (int y = 9; y < 12; y++) rows.push_back("#    $$$$$ #");
+    rows.push_back("#          #"); rows.push_back("############");
+    rows[8] = "#        $ #";                                       // here the lower part goes up afterwards; a fourth place for the lower room
+    if (turn_) std::reverse(rows.begin(), rows.end());
+    room(40, 40, rows); CHECK(findCrates(me.box) && crates == 1); const int up = turn_ ? 1 : -1;
+    for (int i = 0; i < shapes[0].n; i++) grid[homeY[0] + shapes[0].y[i] + up][homeX[0] + shapes[0].x[i] + 1] |= GOAL;
+    CHECK(tellApart() && crates == 1 && findHomes() && goalX[0] == homeX[0] + 1 && goalY[0] == homeY[0] + up);
+    int at[MOST_TILES][2], open = 0, upper = 0; const int n = beside(shapes[0], 1, at);
+    for (int i = 0; i < n; i++) if (floorAt(homeX[0] + at[i][0], homeY[0] + at[i][1])) { open++; upper += at[i][1] < 5; } CHECK(open == 8 && upper == 4);
+    splits = 0; CHECK(canPush(shapes[0], homeX[0], homeY[0], 41, 41, goalX[0], goalY[0]) && splits);
+    CHECK(solveAll(41, 41, false) && me.legs == 2 && follow(41, 41));
+    for (auto &q : shapes[0].group(useLeg(0) & 15)) CHECK((q[1] < 5) == turn_);
+  }
+
+  // A frame goes right and then down. For the second leg the four walk through where nobody has seen the middle of its hole: it counts as floor in
+  // every turn, not only while they plan. A wall that somebody sees there meanwhile does not stop them, for they need not go that way.
+  for (int wall : {0, 1}) {
+    room(40, 40, {"####################", "#                  #", "# $$$$$$$$         #", "# $      $         #", "# $ ???? $         #", "# $ ???? $         #", "# $ ???? $         #", "# $ ???? $         #", "# $      $         #", "# $$$$$$$$         #", "#                  #", "#                  #", "#                  #", "#                  #", "#                  #", "####################"});
+    for (int i = 0; i < 64; i++) if (const int x = i % 8, y = i / 8; !(x % 7 && y % 7)) grid[46 + y][48 + x] |= GOAL;
+    me.x = me.y = 41; me.phase = SOKO; me.T = 2000; me.id = 0; me.roster = 15; me.family = SOLIDS; CHECK(keepMap() && tellApart() && crates == 1 && planLegs(41, 41) && me.legs == 2);
+    const int stand = useLeg(0) & 15, d = pushDir(stand / 4), len = soko.len[0]; auto q = shapes[0].group(stand)[0];
+    bool inside_ = false; for (auto &p : shapes[0].group(stand)) { const int x = homeX[0] + p[0] + len * DX[d], y = homeY[0] + p[1] + len * DY[d]; inside_ |= x > 43 && x < 48 && y > 43 && y < 48; } CHECK(inside_);
+    me.slot = 0; me.x = homeX[0] + q[0] + len * DX[d]; me.y = homeY[0] + q[1] + len * DY[d]; me.pushed = len;
+    const int cx = homeX[0] + len * DX[d] - me.x, cy = homeY[0] + len * DY[d] - me.y;
+    memories[0].clear(); opened = false; clearView(); look();
+    for (int v = 0; v < 5; v++) for (int u = 0; u < 5; u++) if (shapes[0].has(u - 2 - cx, v - 2 - cy)) view[v][u] = Object::BlockA;
+    CHECK(openMap()); int hidden = 0; for (int v = 0; v < 5; v++) for (int u = 0; u < 5; u++) if (!grid[me.y + v - 2][me.x + u - 2] && view[v][u] == Object::Empty) { hidden++; if (wall && hidden == 1) view[v][u] = Object::Wall; } CHECK(hidden);
+    warehouse(); CHECK(soko.job == PUSHING && me.leg == 1 && !me.abort && dance.length > 0);
+  }
+
+  // A push that fails after others have worked: all four are in their places, seen or not. But one that is seen to be free is free.
+  for (int moved : {0, 1}) for (int free_ : {0, 1}) {
+    room(40, 40, {"######################", "#                    #", "#  $$$$$$$$          #", "#  $$$$$$$$          #", "#  $$$$$$$$          #", "#                    #", "#                    #", "#                    #", "#                    #", "#                    #", "######################"});
+    for (int y = 45; y < 48; y++) for (int x = 43; x < 51; x++) grid[y][x] |= GOAL;
+    me.x = me.y = 41; me.phase = SOKO; me.T = 2000; me.id = 0; me.roster = 15; me.family = SOLIDS; CHECK(keepMap() && tellApart() && planLegs(41, 41) && me.legs == 1);
+    int at[MOST_TILES][2]; CHECK(beside(shapes[0], 2, at) == 8); soko.stand[0] = 0 << 2 | OWN; soko.own[0] = 0 | 1 << 7 | 6 << 14 | 7 << 21; useLeg(0);
+    me.pushed = moved; me.slot = 0; me.x = homeX[0]; me.y = homeY[0] - 1 + moved;
+    const int ax = homeX[0] + 3, ay = homeY[0] + 3 + moved; grid[ay][ax] = 0; opened = true; CHECK(keepMap());
+    clearView(); look(); for (int v = 0; v < 5; v++) for (int u = 0; u < 5; u++) if (startCrate(me.x + u - 2, me.y + v - 2 - moved)) view[v][u] = Object::BlockA;
+    if (!free_) view[2][3] = Object::Player;
+    me.last = me.T; me.T += 1000; const int ox = ax - me.x, oy = ay - me.y; memories[0].clear(); warehouse(); CHECK(soko.job == MEET);
+    openMap(); CHECK(grid[me.y + oy][me.x + ox] == (moved && !free_ ? WALL : 0));
+  }
+  forget();
+  printf("step by step: from wide to narrow crates, one steps aside, three ends of a glance, groups of five, places in two rooms, a frame around a corner, a wall behind a wide crate\n");
 }
 // Four ants in a room, all of them with meet() alone. The turn in which all four stop waiting for each other, or -1.
 static int gathered(const std::vector<std::string> &rows, std::vector<std::pair<int, int>> at, int *cx = nullptr) {
@@ -1001,4 +1245,4 @@ static void findingOut() {
 }
 
 int main() { codec(); storage(); neighbours(); headers(); resets(); late();
-  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); edgesOfTheMap(); stopping(); solvedBoards(); sokobanResets(); manyShapes(); standingStill(); goalsRemembered(); pushPlaces(); smallRooms(); detours(); findingOut(); puts("ok"); }
+  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); edgesOfTheMap(); stopping(); solvedBoards(); sokobanResets(); manyShapes(); standingStill(); goalsRemembered(); pushPlaces(); anyFour(); inEachOthersWay(); stepByStep(); smallRooms(); detours(); findingOut(); puts("ok"); }

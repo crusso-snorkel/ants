@@ -2,7 +2,7 @@
 
 Updated Dec 24, 2026.
 
-**Stage C Sokoban is in `src/`: the generalization fixes, the keyword `#define` aliases, the review fixes, and the outlier fixes.** `build/program.cpp` is 72,066 minified bytes (1,713 under the 73,779 cap), 232,886 bytes of WASM, 12 start pages, SHA-256 `451878df839e6f76ff3af2e3eda0c22073304daf3c7d1f531c5a1746b72f1d68`.
+**Stage C Sokoban is in `src/`: the generalization fixes, the keyword `#define` aliases, the review fixes, the outlier fixes, any-4 contact-tile stands with step-by-step delivery, and the review fixes for those two.** `build/program.cpp` is 73,711 minified bytes (68 under the 73,779 cap), 241,663 bytes of WASM, 12 start pages, SHA-256 `1471388990af9dda95ed6c8bdee74d21303f44db8a75580e212066a266afcf63`.
 
 - **Generalization:** goal-shape templates cut touching irregular crates, solid 5x5 and 8x4 crates, and most boards where crates and goals both touch. Hidden crate tiles count as goals. The search tries weight 20 before 3 after a reset, counts fixed crates in `far` and leaves them out of stored states. A joint reset waits 8 turns, varies the split and keeps walls and goals every other reset. Plans are capped at 24, and `SOLVED` and full-map exploring ants can vote for a reset.
 - **Keyword aliases:** `tools/build.py` renames frequent keywords to short names with `#define` lines placed after the includes. On `e87768e` this cut 73,736 bytes to 67,982 with the same WASM. Source files still may not contain `#`. The build now enforces 73,779 bytes and 12 start pages.
@@ -22,8 +22,14 @@ Updated Dec 24, 2026.
   - Discovering map tiles refreshes the progress timer.
   - Seated ants may shift the other way after 128 turns.
   - The review audits are in `docs/reviews/2026-12-24-{codex,agy}-sokoban-outliers.md`.
-- **Development checks on this build:** all 11 development Sokoban boards are solved in the engine in the same turns as before. All 14 development mazes are solved in the same turns as before. `tests/warehouses.py` solves 62 of 64 synthetic boards, 17 of 17 named boards (10 earlier and 7 new), and 32 of 40 hollow-crate boards. The ASan+UBSan unit and whole-game tests pass in all 4 parts, `faults` passes 21 of 21, `safety 36 41 51 60` passes 4 of 4, and random starts on the development Sokoban boards pass 226 of 226 with no resets.
-- **Open:** the two synthetic boards that fail have touching crates and touching goals. 8 of the 40 hollow-crate boards still fail. Wrapping the epoch to 4 makes long unsolved boards somewhat slower, and the slowest measured unsolved run took about 300 seconds.
+- **Any-4 stands and step-by-step delivery:**
+  - A Sokoban push can use any four contact tiles on a side that are mutually reachable in one connected component before and after the push, not only the fixed precomputed groups. The longest-lived 4-tile stand is chosen when a leg is converted, and a non-default group is stored in 28 extra bits (`OWN`).
+  - Unseen tiles inside hollow-crate holes count as possible hidden goals, and they are marked as floor again on each turn of the plan.
+  - The planner delivers one crate at a time. It moves on to subsets of 2 to 4 crates with temporary parking only when needed, requires more crates home after each step, and backtracks and restarts with another order. The full joint search is used only for 5 or fewer crates.
+  - The review fixes clear old contact-tile indices when the crate or side changes, include the last 2-crate pairs, allow 5-crate groups on boards with 6 or more crates at a small budget, cap each search by the remaining total budget and charge look-ahead for the states it uses, and let ants infer a wall behind a wide stand after a successful push.
+  - Smaller rewrites save bytes, such as making `wanted` a `bool` and caching `count(some)`.
+- **Development checks on this build:** all 11 development Sokoban boards are solved in the engine, in the same turns as before except board 30 (+3 turns), board 31 (-38 turns) and board 32 (-16 turns). All 14 development mazes are solved in the same turns as before. `tests/warehouses.py` solves 62 of 64 synthetic boards, 22 of 22 named boards (the 17 earlier ones and 5 new ones), and 38 of 40 hollow-crate boards. The ASan+UBSan unit and whole-game tests pass in all 4 parts, `faults` passes 21 of 21, `safety 36 41 51 60` passes 4 of 4, and random starts on the development Sokoban boards pass 226 of 226 with no resets.
+- **Open:** the two synthetic boards that fail have touching crates and touching goals. 2 of the 40 hollow-crate boards still fail. The first push of a plan cannot yet infer a wall behind a stand wider than 5 tiles. Wrapping the epoch to 4 makes long unsolved boards somewhat slower, and the slowest measured unsolved run took about 300 seconds.
 - **`chuck1` is uploaded (score `1,139,640`, 11 hidden tasks solved in a row).** Packaged at `submissions/20261222_2019_chuck1/submission.json` from commit `a711adb` (Stage A + review fixes, `60,371` source bytes). It has no depot.
 - Piano Movers and ARC are not solved yet.
 - `experiments/splits.json` is fixed: 479 development and 204 held-out tasks.

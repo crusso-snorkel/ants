@@ -8,33 +8,42 @@ constexpr int MOST_PLANS = 24;                    // in one attempt. Whoever nee
 // Is there anything unseen that the crew could walk up to from here, if no crate were in the way?
 inline bool fog(int x, int y) { return search(x, y, floorAt, [](int x, int y) { return edge(grid, x, y); }) >= 0; }
 
+// What nobody has seen in the hole of a crate is floor, or no crate with a wide hole would ever get far, and may be a
+// goal. If it is a wall, a push fails. The map does not keep this: it is worked out again in every turn of the plan.
+inline void fillHoles() {
+  reach(EDGE, EDGE, [](int x, int y) { return !startCrate(x, y); });  // from outside, and through walls: a room behind a crate is no hole
+  each([](int x, int y) { if (inside(x, y) && !grid[y][x] && !seen[y][x]) grid[y][x] = FLOOR | HIDDEN; });
+}
+
 // Plans from here, for four of whom one is at (hx, hy). All four get the same legs. What does not fit is planned later. If it is not
 // clear yet what goes where, or there is no way as far as anyone can see, they look for more first.
 inline bool planLegs(int hx, int hy) {
-  const int most = (CAPACITY - SOKO_BITS - 8 * me.size) / legBits(crates), all = (1 << crates) - 1;
+  const int all = (1 << crates) - 1;
+  int fit = 0, bits = SOKO_BITS + 8 * me.size;
+  fillHoles();
   copy(startX, homeX); copy(startY, homeY);
-  wipe(group);
   me.legs = 0;
   int x = hx, y = hy;
   // How patient? Half as much after every second reset: a board that cannot be solved must not use up the time of all the others.
-  auto with = [&](int share) { tries = 0; budget = MOST_OPENED / share >> me.epoch / 2; return true; };
-  if (most < 1 || ++soko.plans > MOST_PLANS) return false;
-  // First one crate after the other, which costs little; then in groups; then all at once; and then a look for more.
+  auto with = [&](int share) { budget = MOST_OPENED / share >> me.epoch / 2; return true; };
+  if (bits + legBits(crates) > CAPACITY || ++soko.plans > MOST_PLANS) return false;
+  // First a few crates at a time, for a while; then those together that are in each other's way; then all at once, if
+  // they are not many; then a few again, for longer; and then a look for more.
   auto plan = [&] {
-    if (!findHomes() || !with(8)) return false;
-    for (int c : upTo{crates}) group[c] = 1 << c;
-    if (solveGroups(all, x, y)) return true;
+    group[0] = 1;
+    if (!findHomes() || (with(32) && deliver(x, y, 0))) return me.legs > 0;
     wipe(group);
-    return with(1) && solve(x, y, all, false) && (solveGroups(all, x, y) || (group[0] != all && with(1) && solve(x, y, all, false)));
+    return with(1) && solve(x, y, all, false) && (deliver(x, y, -1) || (crates < 6 && with(1) && solve(x, y, all, false)) || (with(2) && deliver(x, y, 0)));
   };
   if (!(plan() && me.legs) && !(fog(hx, hy) && with(1) && solve(x, y, all, true))) return false;
-  if (me.legs > most) me.legs = most;
+  for (; fit < me.legs && (bits += legBits(crates) + 28 * !!soko.own[fit]) <= CAPACITY;) fit++;
+  me.legs = fit;
   if (!me.legs) return false;
   copy(nowX, homeX); copy(nowY, homeY);
   soko.job = PUSHING; soko.crates = crates;
   me.leg = me.pushed = me.begun = me.acks = me.sync = 0;
   me.slot = me.id;                                // a place each: whoever finds a deeper one free moves on to it
-  const int stand = soko.stand[0] & 15, c = soko.stand[0] >> 4;
+  const int stand = useLeg(0) & 15, c = soko.stand[0] >> 4;
   layObstacles(c);
   me.last = me.T + 2 * fillOrder(shapes[c], nowX[c], nowY[c], shapes[c].group(stand), hx, hy, me.fill);
   return true;
@@ -103,7 +112,7 @@ inline Action warehouse() {
   for (int i = 0; i <= me.leg; i++) {
     if (i == me.leg) for (int j : upTo{4}) { auto &q = shapes[c].group(stand)[j]; from[j][0] = nowX[c] + q[0]; from[j][1] = nowY[c] + q[1]; }
     if (i == me.legs) break;
-    c = soko.stand[i] >> 4; stand = soko.stand[i] & 15;
+    c = soko.stand[i] >> 4; stand = useLeg(i) & 15;
     const int d = pushDir(stand / 4), n = i < me.leg ? soko.len[i] : me.pushed;
     nowX[c] += n * DX[d]; nowY[c] += n * DY[d];
   }
@@ -111,15 +120,16 @@ inline Action warehouse() {
   tooLong = false;
   const bool known = asExpected();
   if (me.leg < me.legs) {
+    fillHoles();                                  // only now: a wall in there that somebody sees need not be in the way
     layObstacles(c);
     me.cx = nowX[c]; me.cy = nowY[c];
     for (auto &q : from) { q[0] -= me.cx; q[1] -= me.cy; }
-    if (next && soko.stand[me.leg] != soko.stand[me.leg - 1]) me.begun = me.T;  // and they set off together
+    if (next && (soko.stand[me.leg] != soko.stand[me.leg - 1] || soko.own[me.leg] != soko.own[me.leg - 1])) me.begun = me.T;  // and they set off together
     bool together = known;
     for (int i : upTo{nears}) together &= nearSoko[i].job == PUSHING;  // one has given up: so do all
     Action out = together ? carry(shapes[c], stand, from, !me.leg && !me.pushed) : giveUp();
     if (!me.abort) return out;
-    for (auto &q : shapes[c].group(stand)) if (const int x = me.cx + q[0], y = me.cy + q[1]; !antAt(x, y)) tooLong = false;  // who does not see all four cannot tell
+    for (auto &q : shapes[c].group(stand)) if (const int x = me.cx + q[0], y = me.cy + q[1]; !antAt(x, y) && (inView(x, y) || !(me.leg + me.pushed))) tooLong = false;  // before the first push, who does not see all four cannot tell
   }
   if (!me.leg && !me.pushed) soko.plans += 3;      // they did not even get to their places: soon time for another way
   // The plan is at its end. A new map shows the crates where they are now, and only what somebody has seen.
