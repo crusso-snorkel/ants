@@ -109,6 +109,13 @@ def posts(shape, x, y, dx, dy, keep):
     """Walls on all places outside from which to push the crate in this direction, but for those with these numbers along its side."""
     here = at(shape, x, y); side = sorted((a - dx, b - dy) for a, b in here if not any((a - i * dx, b - i * dy) in here for i in range(1, 24)))
     return {p for i, p in enumerate(side) if i not in keep}
+def shutters(squares):
+    """A hall, with squares in alcoves beside it and a room at its end where two crates have to change places. Every square is home with one
+    short push, and shuts the hall for good: first the two, then the squares from the far end to the near one."""
+    free, crates, goals = at(box(3 + 8 * squares, 4), 1, 8), [], []
+    for x in range(5, 5 + 8 * squares, 8): free |= at(box(5, 6), x - 1, 2); crates.append((SQUARE, x, 3)); goals.append((SQUARE, x, 8))
+    x = 4 + 8 * squares; one, two = box(4, 2) + [(0, 2), (1, 2), (0, 3), (1, 3)], box(4, 2) + [(2, 2), (3, 2), (2, 3), (3, 3)]
+    return draw(x + 27, 17, crates + [(one, x + 5, 5), (two, x + 17, 5)], goals + [(one, x + 17, 5), (two, x + 5, 5)], [(1, 8), (2, 8), (1, 9), (2, 9)], free | at(box(26, 14), x, 2))
 NAMED = {                                          # name: board
     "touching-ell-tee": draw(34, 24, [(ELL, 5, 5), (TEE, 10, 8)], [(ELL, 5, 15), (TEE, 22, 15)], CORNER),
     "touching-square-ell": draw(34, 24, [(SQUARE, 5, 5), (ELL, 9, 4)], [(SQUARE, 5, 15), (ELL, 22, 15)], CORNER),
@@ -135,6 +142,8 @@ NAMED = {                                          # name: board
     # Nowhere 3 x 3 tiles for a meeting, neither at first nor after the pushes.
     "small-pocket": draw(12, 18, [(box(1, 4), 6, 4), (box(1, 4), 6, 10)], [(box(1, 4), 7, 4), (box(1, 4), 7, 10)], [(4, 4), (5, 4), (4, 5), (5, 5)],
                          at(box(1, 11), 5, 3) | at(box(1, 2), 4, 4) | at(box(2, 4), 6, 4) | at(box(2, 4), 6, 10)),
+    # What is easiest to bring home shuts out the rest. The planner has to learn that from a dead end, not from trying every order.
+    "four-shutters": shutters(4), "five-shutters": shutters(5),
     # Many places to push from, and four of them open, but no four neighbours: pillars stand on the others. The lane fits the crate, so it can go only one way.
     "bar-with-pillars": draw(16, 24, [(box(12, 3), 2, 6)], [(box(12, 3), 2, 16)], CORNER, at(box(14, 22), 1, 1) - posts(box(12, 3), 2, 6, 0, 1, {0, 3, 8, 11})),
     "aitch-with-pillars": draw(14, 26, [(AITCH, 2, 6)], [(AITCH, 2, 17)], CORNER, at(box(12, 24), 1, 1) - posts(AITCH, 2, 6, 0, 1, {0, 1, 8, 9})),

@@ -225,7 +225,7 @@ static void room(int x0, int y0, const std::vector<std::string> &rows) {
   forget();
   for (int y = 0; y < (int)rows.size(); y++) for (int x = 0; x < (int)rows[y].size(); x++) {
     char c = rows[y][x];
-    grid[y0 + y][x0 + x] = c == '#' ? WALL : c == '?' ? 0 : FLOOR | (c == '$' ? CRATE : 0) | (c == '.' ? GOAL : 0);
+    grid[y0 + y][x0 + x] = c == '#' ? WALL : c == '?' ? 0 : FLOOR | (c == '$' || c == '*' ? CRATE : 0) | (c == '.' || c == '*' ? GOAL : 0);
   }
   me.box = {x0, y0, (int)rows[0].size(), (int)rows.size()};
 }
@@ -386,6 +386,10 @@ static bool follow(int hx, int hy) {
   for (int c = 0; c < crates; c++) for (int i = 0; i < shapes[c].n; i++) if (!(grid[y[c] + shapes[c].y[i]][x[c] + shapes[c].x[i]] & GOAL)) return false;
   return true;
 }
+// The planner counts tiles; the tests have a place.
+static bool solve(int &x, int &y, int mine, bool more, bool grown = false) { int at = y * S + x; const bool found = solve(at, mine, more, grown); x = at % S; y = at / S; return found; }
+static bool nextStep(int x, int y, int round) { lap = round; return nextStep(y * S + x); }
+static bool deliver(int x, int y, int round) { return deliver(y * S + x, round); }
 // All crates from where they stand, as one group. The start is where they stand, before and after.
 static bool solveAll(int hx, int hy, bool grown) {
   copy(startX, homeX); copy(startY, homeY); me.legs = 0; soko = Soko{}; budget = MOST_OPENED;
@@ -1105,6 +1109,37 @@ static void stepByStep() {
   forget();
   printf("step by step: from wide to narrow crates, one steps aside, three ends of a glance, groups of five, places in two rooms, a frame around a corner, a wall behind a wide crate\n");
 }
+// ---- Sokoban: dead ends ----
+// What is easy to bring home can shut out the rest, and nobody sees that at a glance.
+static void deadEnds() {
+  auto start = [](int epoch) { me.epoch = epoch; CHECK(tellApart() && findHomes()); copy(startX, homeX); copy(startY, homeY); me.legs = 0; soko = Soko{}; group[0] = 1; };
+  auto home = [](int c) { for (int g : upTo{crates}) if (kind[g] == kind[c] && startX[c] == goalX[g] && startY[c] == goalY[g]) return true; return false; };
+  // Four squares, each one short push from home, where it shuts the hall for good; and at its end two crates that have to change places.
+  room(40, 40, {"###############################################################", "####     ###     ###     ###     ###                          #", "#### $$$$### $$$$### $$$$### $$$$###                          #", "#### $$$$### $$$$### $$$$### $$$$###                          #", "#### $$$$### $$$$### $$$$### $$$$###     ****        ****     #", "#### $$$$### $$$$### $$$$### $$$$###     ****        ****     #", "####     ###     ###     ###     ###     $$..        ..$$     #", "#    ....    ....    ....    ....        $$..        ..$$     #", "#    ....    ....    ....    ....                             #", "#    ....    ....    ....    ....                             #", "#    ....    ....    ....    ....                             #", "####################################                          #", "####################################                          #", "####################################                          #", "####################################                          #"});
+  start(0); CHECK(crates == 6);
+  int first = 0, near = 0; for (int c : upTo{crates}) { if (homeX[c] == 45) first = c; if (homeX[c] == 53) near = c; }
+  int x = 41, y = 47; CHECK(solve(x, y, 1 << near, false) && home(near));
+  budget = 1; CHECK(!solve(x, y, 63 ^ 1 << near, false) && budget < 0);                // a glance finds nothing wrong: one can still be pushed
+  for (int c : upTo{crates}) if (homeX[c] > homeX[near]) { int a = x, b = y; budget = MOST_OPENED; CHECK(!solve(a, b, 1 << c, false) && budget >= 0); }  // but none of those beyond it has a way
+  { int a = x, b = y; budget = MOST_OPENED; CHECK(!solve(a, b, 63 ^ 1 << near, false) && budget > 0); }  // nor have all of them together
+  // The first attempt finds the right order: a round that ends like this tells the next one with whom to begin.
+  start(0); budget = MOST_OPENED / 2; CHECK(deliver(41, 47, 0) && follow(41, 47));
+  CHECK(shapes[soko.stand[0] >> 4].n != 16 && soko.stand[me.legs - 1] >> 4 == first); int learned = 0; for (int s : stuck) learned += s != 0; CHECK(lap > 0 && learned >= lap);
+  start(0); budget = MOST_OPENED / 2; deliver(41, 47, 0); const int legs = me.legs, laps = lap; start(0); budget = MOST_OPENED / 2; CHECK(deliver(41, 47, 0) && me.legs == legs && lap == laps);  // nothing is left over from the plan before
+
+  // A cork: the bar is at home in the only door, with the crew inside and three squares outside. Once it is back nobody gets it out again. So one that is
+  // at home has to leave and to stay away while the others go home, which only every other attempt allows.
+  const std::vector<std::string> cork = {"################################################", "#                #####                         #", "#  ....          #####      $$$$   $$$$        #", "#  ....          #####      $$$$   $$$$        #", "#  ....          #####      $$$$   $$$$        #", "#  ....          #####      $$$$   $$$$        #", "#                #####                         #", "#                #####                         #", "#  ....          *****                         #", "#  ....    #     *****                         #", "#  ....          *****                         #", "#  ....          *****                         #", "#                #####                         #", "#                #####                         #", "#  ....          #####      $$$$               #", "#  ....          #####      $$$$               #", "#  ....          #####      $$$$               #", "#  ....          #####      $$$$               #", "#                #####                         #", "################################################"};
+  for (int epoch : {0, 1}) {
+    room(40, 40, cork); start(epoch); CHECK(crates == 4); int bar = 0; for (int c : upTo{crates}) if (shapes[c].n == 20) bar = c;
+    CHECK(home(bar)); budget = MOST_OPENED / 32; const bool found = deliver(48, 48, 0); CHECK(found == epoch);
+    if (!found) { CHECK(!me.legs && home(bar)); continue; }
+    CHECK(follow(48, 48) && soko.stand[0] >> 4 == bar && soko.stand[me.legs - 1] >> 4 == bar);
+    int others = 0; for (int l = 0; l < me.legs; l++) others |= 1 << (soko.stand[l] >> 4); CHECK(others == 15);
+  }
+  forget();
+  printf("dead ends: what shuts the hall goes home last, and a cork stays out until all others are in\n");
+}
 // Four ants in a room, all of them with meet() alone. The turn in which all four stop waiting for each other, or -1.
 static int gathered(const std::vector<std::string> &rows, std::vector<std::pair<int, int>> at, int *cx = nullptr) {
   int since[4] = {}, old[4]; std::vector<std::pair<int, int>> next;
@@ -1245,4 +1280,4 @@ static void findingOut() {
 }
 
 int main() { codec(); storage(); neighbours(); headers(); resets(); late();
-  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); edgesOfTheMap(); stopping(); solvedBoards(); sokobanResets(); manyShapes(); standingStill(); goalsRemembered(); pushPlaces(); anyFour(); inEachOthersWay(); stepByStep(); smallRooms(); detours(); findingOut(); puts("ok"); }
+  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); edgesOfTheMap(); stopping(); solvedBoards(); sokobanResets(); manyShapes(); standingStill(); goalsRemembered(); pushPlaces(); anyFour(); inEachOthersWay(); stepByStep(); deadEnds(); smallRooms(); detours(); findingOut(); puts("ok"); }

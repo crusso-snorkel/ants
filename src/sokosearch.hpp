@@ -5,7 +5,8 @@
 static int startX[MAX_CRATES], startY[MAX_CRATES],  // where the crates stand when a search begins
     kind[MAX_CRATES], goalX[MAX_CRATES], goalY[MAX_CRATES],  // the first crate of the same shape; the goal of this shape
     group[MAX_CRATES],                             // the crates that have to be moved together with this one, as bits. 0: not known yet
-    wanted,                                        // one of those that move at home is enough, and the others only have to have a way there
+    wanted,                                        // if not 0: one of these at home is enough, and the others only have to have a way there
+    lap, stuck[64],                                // the round at hand, see nextStep(); who was left where each of the last rounds first got stuck
     total, tries,                                  // for all searches together: how many more states, and steps
     budget, heapUsed, heapSize, addedSize;         // how many more states to look at; bytes
 
@@ -209,17 +210,17 @@ inline int useLeg(int i) {
   }
   return stand;
 }
-// From startX, startY, for a crew at (hx, hy), to the crates mine at home, the others standing still; or, to look for more, to the first
+// From startX, startY, for a crew at tile crew, to the crates mine at home, the others standing still; or, to look for more, to the first
 // place from which the crew can walk up to something it has not seen. Then a crate may go where nobody has looked yet, but no ant.
 // Appends the legs, and leaves the start and the crew where they end. False: there is no way, or no room or patience to find it, and
 // nothing has changed. While the groups are not known, it only finds those.
-inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
+inline bool solve(int &crew, int mine, bool more, bool grown = false) {
   if (budget < 0) return false;
   const Rect b = knownBox();                      // with what tellApart() has filled in
   const int cells = b.w * b.h, moving = count(mine), key = 2 * moving + 2, length = sizeof(Node) + key, rows = grown ? 1 << 16 : 1 << 12;
   heap = grown ? added : (unsigned char *)&scratch; heapSize = grown ? addedSize : sizeof scratch; heapUsed = 0;
   // No room at all counts as two more states, so that a glance that ends like this ends without patience: see nextStep().
-  auto larger = [&] { return grown ? budget -= 2, false : solve(hx, hy, mine, more, true); };
+  auto larger = [&] { return grown ? budget -= 2, false : solve(crew, mine, more, true); };
   if (!need(4 * (rows + QUEUES) + 2 * cells * crates, grown)) return larger();
   unsigned *row = (unsigned *)heap, *queue = row + rows;
   unsigned short *far = (unsigned short *)(queue + QUEUES);
@@ -278,7 +279,7 @@ inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
         int v = DEAD;
         for (int g : upTo{crates}) if (price(who[i], g) < v) v = price(who[i], g);
         if (v == DEAD) return v;
-        if (v < least) least = v;
+        if (wanted >> who[i] & 1 && v < least) least = v;
       }
       return least;
     }
@@ -352,7 +353,7 @@ inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
     return tail;
   };
   load(true);
-  if (!add(area(hy * S + hx), 0, 0, 0, guess())) return larger();
+  if (!add(area(crew), 0, 0, 0, guess())) return larger();
   load(false);
   for (; !found; budget--) {
     while (low < QUEUES && !queue[low]) low++;
@@ -366,7 +367,7 @@ inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
     area(n.at[moving]);
     copy(open_, seen);
     for (int j = 0; j < 4 * moving && !found; j++) {  // after a reset in another order, for a look that did no good last time
-      const int i = (j + 5 * me.epoch) % (4 * moving), c = who[i / 4], d = i % 4, x = nowX[c], y = nowY[c];
+      const int i = (j + 5 * (me.epoch + (lap & 63))) % (4 * moving), c = who[i / 4], d = i % 4, x = nowX[c], y = nowY[c];
       int left = places(c, x, y, d);
       const int step = DY[d] * S + DX[d];
       if (left < 4) continue;
@@ -430,7 +431,7 @@ inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
     soko.own[last] = 0;
     for (int k : upTo{number == OWN ? 4 : 0}) soko.own[last] |= common[first + k] << 7 * k;
   }
-  hx = node(found).at[moving] % S; hy = node(found).at[moving] / S;
+  crew = node(found).at[moving];
   copy(startX, nowX); copy(startY, nowY);
   return true;
 }
@@ -439,43 +440,48 @@ inline bool solve(int &hx, int &hy, int mine, bool more, bool grown = false) {
 // home. Where that ends, the last step is taken back. Every round goes in another order, and one of three ways:
 // 0: up to two get home. 1: of up to four at least one gets home, and the others may stay anywhere, to be out of the way. 2: up to three get home.
 // In the first no step may leave one without a way home. -1: only the groups, if they are not large: a search for many hardly ever ends.
-inline bool nextStep(int hx, int hy, int round) {
-  const int all = (1 << crates) - 1, way = round % 3, legs = me.legs;
+// What is easy to bring home can shut out the rest. So stuck keeps who was left at the first dead end of every round, and
+// the next steps are for those of the latest such round that are not home yet. In every other attempt 1 also lets those at home leave and stay away.
+inline bool nextStep(int crew) {
+  const int all = (1 << crates) - 1, way = lap % 3, legs = me.legs;
   int left = all, oldX[MAX_CRATES], oldY[MAX_CRATES];
   for (int c : upTo{crates}) for (int g : upTo{crates}) if (kind[c] == kind[g] && startX[c] == goalX[g] && startY[c] == goalY[g]) left &= ~(1 << c);
   if (!left) return true;
   copy(oldX, startX); copy(oldY, startY);
+  int aim = left;                                  // the next step is for one of these
+  for (int s : stuck) if (left & s) aim = left & s;
   for (int k = 0; k < (way < 0 ? 1 : 4) * (all + 1) && total > 0 && tries > 0; k++) {
-    const int some = (k & all) ^ (way < 0 ? 0 : (round + 7 * me.epoch) * 37 & all), n = count(some);
-    const bool free = way == 1 && !(some & ~left);  // none of them is at home
+    const int some = (k ^ (lap + 7 * me.epoch) * 37) & all, n = count(some);
+    const bool free = way == 1 && (me.epoch & 1 || !(some & ~left));  // none of them is at home, or it may leave again
     bool fits = way >= 0 && n == (k >> crates) + 1 && n < (free ? 5 : way > 1 ? 4 : 3);
     for (int c : upTo{crates}) fits |= way < 0 && group[c] == some && n < 6 && some != all;  // all together come later
-    if (!fits || !(some & left)) continue;
-    int x = hx, y = hy;
-    budget = (38400 >> crates) * (round + 1);
+    if (!fits || !(some & aim)) continue;
+    int at = crew;
+    budget = (38400 >> crates) * (lap + 1);
     if (way < 0 || budget > total) budget = total >> 5 * (n > 4);  // five hardly ever get anywhere
     total -= budget + 50;                          // to begin a search takes time, too
-    wanted = free;
-    bool good = solve(x, y, some, false);
+    wanted = free * aim;
+    bool good = solve(at, some, false);
     wanted = 0;
     total += budget;
     if (good && !way && left & ~some) {
       budget = 1;                                  // a glance: with these where they are now, is there a way home for the rest?
-      if (solve(x, y, left & ~some, false)) return true;
+      if (solve(at, left & ~some, false)) return true;
       total += budget - 1;
       good = budget < 0;
     }
-    if (good && tries-- && nextStep(x, y, round)) return true;
+    if (good && tries-- && nextStep(at)) return true;
     me.legs = legs; copy(startX, oldX); copy(startY, oldY);
   }
+  if (int &s = stuck[lap + 1 & 63]; !s) s = left;
   return false;
 }
 // In round after round, with more patience each time.
-inline bool deliver(int hx, int hy, int round) {
-  total = budget;
+inline bool deliver(int crew, int round) {
+  total = budget; lap = round; wipe(stuck);
   do {
     tries = crates + 2;                            // few: to begin again in another order does more good than to take back many steps
-    if (nextStep(hx, hy, round)) return true;
-  } while (round++ >= 0 && total > 0);
+    if (nextStep(crew)) return true;
+  } while (lap++ >= 0 && total > 0);
   return false;
 }

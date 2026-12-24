@@ -22,8 +22,8 @@ inline bool planLegs(int hx, int hy) {
   int fit = 0, bits = SOKO_BITS + 8 * me.size;
   fillHoles();
   copy(startX, homeX); copy(startY, homeY);
-  me.legs = 0;
-  int x = hx, y = hy;
+  me.legs = lap = 0;
+  int at = hy * S + hx;
   // How patient? Half as much after every second reset: a board that cannot be solved must not use up the time of all the others.
   auto with = [&](int share) { budget = MOST_OPENED / share >> me.epoch / 2; return true; };
   if (bits + legBits(crates) > CAPACITY || ++soko.plans > MOST_PLANS) return false;
@@ -31,11 +31,11 @@ inline bool planLegs(int hx, int hy) {
   // they are not many; then a few again, for longer; and then a look for more.
   auto plan = [&] {
     group[0] = 1;
-    if (!findHomes() || (with(32) && deliver(x, y, 0))) return me.legs > 0;
+    if (!findHomes() || (with(32) && deliver(at, 0))) return me.legs > 0;
     wipe(group);
-    return with(1) && solve(x, y, all, false) && (deliver(x, y, -1) || (crates < 6 && with(1) && solve(x, y, all, false)) || (with(2) && deliver(x, y, 0)));
+    return with(1) && solve(at, all, false) && (deliver(at, -1) || (crates < 6 && with(1) && solve(at, all, false)) || (with(2) && deliver(at, 0)));
   };
-  if (!(plan() && me.legs) && !(fog(hx, hy) && with(1) && solve(x, y, all, true))) return false;
+  if (!(plan() && me.legs) && !(fog(hx, hy) && with(1) && solve(at, all, true))) return false;
   for (; fit < me.legs && (bits += legBits(crates) + 28 * !!soko.own[fit]) <= CAPACITY;) fit++;
   me.legs = fit;
   if (!me.legs) return false;
