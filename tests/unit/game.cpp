@@ -56,7 +56,7 @@ int main() {
           f.object = c >= 100 ? 4 : c >= 2 ? 2 : c;
           if (c >= 100) f.ant = c - 100;
         }
-        current = i; grownPages = 0; soko = Soko{}; for (auto &k : nearSoko) k = Soko{}; me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0;
+        current = i; grownPages = addedSize = 0; soko = Soko{}; for (auto &k : nearSoko) k = Soko{}; me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0;
         for (auto &r : grid) for (auto &g : r) g = 0;
         auto t0 = std::chrono::steady_clock::now();
         act[i] = step();

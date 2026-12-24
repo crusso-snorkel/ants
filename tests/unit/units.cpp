@@ -9,7 +9,7 @@ static std::mt19937 rng(1);
 static int pick(int n) { return (int)(rng() % (unsigned)n); }
 
 // Every turn starts with fresh C++ state in the engine.
-static void forget() { grownPages = 0; soko = Soko{}; for (auto &k : nearSoko) k = Soko{}; me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0; codeSize = 0; wasReset = false; __builtin_memset(grid, 0, sizeof grid); }
+static void forget() { grownPages = addedSize = 0; added = nullptr; soko = Soko{}; for (auto &k : nearSoko) k = Soko{}; me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0; codeSize = 0; wasReset = false; __builtin_memset(grid, 0, sizeof grid); }
 static Action turn(int ant) { forget(); current = ant; return step(); }
 static void clearView() { for (auto &t : tiles) t = FakeTile{}; tiles[12].object = 4; }
 static void put(int ant, int dx, int dy) { tiles[12 + 5 * dy + dx].object = 4; tiles[12 + 5 * dy + dx].ant = ant; }
@@ -370,6 +370,14 @@ static bool follow(int hx, int hy) {
   for (int c = 0; c < crates; c++) for (int i = 0; i < shapes[c].n; i++) if (!(grid[y[c] + shapes[c].y[i]][x[c] + shapes[c].x[i]] & GOAL)) return false;
   return true;
 }
+// All crates from where they stand, as one group. The start is where they stand, before and after.
+static bool solveAll(int hx, int hy, bool grown) {
+  copy(startX, homeX); copy(startY, homeY); me.legs = 0; soko = Soko{};
+  for (int &m : group) m = (1 << crates) - 1;
+  const bool found = solve(hx, hy, (1 << crates) - 1, false, grown);
+  copy(startX, homeX); copy(startY, homeY);
+  return found;
+}
 static void severalCrates() {
   // Touching squares, with tiles that nobody can see: one hidden column splits the patch in two.
   room(40, 40, {"####################", "#                  #", "#  $??$            #", "#  $??$$$$$        #", "#  $??$$$$$        #", "#  $?$$$$$$        #", "#      $$$$        #",
@@ -380,15 +388,13 @@ static void severalCrates() {
   wipe(goalTaken); CHECK(cutGoals(0) && goalY[0] == 49 && goalY[1] == 49 && goalX[0] + goalX[1] == 44 + 48);
   int pushes[2];
   for (int grown : {0, 1}) {                                       // the same plan in either memory
-    copy(startX, homeX); copy(startY, homeY); me.legs = 0; soko = Soko{}; grownPages = 0;
-    CHECK(solve(41, 41, MOST_LEGS, false, grown) == 1 && follow(41, 41));
+    grownPages = addedSize = 0;
+    CHECK(solveAll(41, 41, grown) && follow(41, 41));
     CHECK((heapSize == (int)sizeof scratch) == !grown && grownPages == 32 * grown);
     pushes[grown] = 0; for (int l = 0; l < me.legs; l++) pushes[grown] += soko.len[l];
-    CHECK(!__builtin_memcmp(nowX, homeX, crates * sizeof *nowX));  // and the crates are back where they stand
   }
   CHECK(pushes[0] == pushes[1]);
-  grownMost = 0; CHECK(solve(41, 41, MOST_LEGS, false, true) == -1); grownMost = 192;      // the engine gives nothing
-  me.legs = 0; CHECK(solve(41, 41, 3, false, false) == 1 && me.legs == 3); // no room for more
+  grownMost = grownPages = addedSize = 0; CHECK(!solveAll(41, 41, true)); grownMost = 192;  // the engine gives nothing
   // Two shapes, goals that touch: the first tile cannot be the corner of the square, so it is the other one's.
   room(40, 40, {"##################", "#                #", "# $$$$    $$$$   #", "# $$$$    $$$$   #", "# $$$$    $      #", "# $$$$    $      #", "#         $      #", "#                #",
                 "#   ........     #", "#   ........     #", "#   .   ....     #", "#   .   ....     #", "#   .            #", "#                #", "#                #", "##################"});
@@ -399,10 +405,56 @@ static void severalCrates() {
   // A crate in a corner cannot get out.
   room(40, 40, {"############", "#$$$$      #", "#$$$$      #", "#$$$$      #", "#$$$$      #", "#          #", "#     .... #", "#     .... #", "#     .... #", "#     .... #", "############"});
   CHECK(tellApart()); wipe(goalTaken); CHECK(cutGoals(0));
-  copy(startX, homeX); copy(startY, homeY); me.legs = 0; CHECK(solve(48, 43, MOST_LEGS, false, false) == 0);
+  CHECK(!solveAll(48, 43, false));
   printf("sokoban: touching crates and goals told apart; two crates pushed home by the rules, in either memory\n");
 }
 
+// Which crates belong together, and one group after the other.
+static void groupsOfCrates() {
+  auto split = [](int hx, int hy) {
+    CHECK(tellApart()); wipe(goalTaken); CHECK(cutGoals(0));
+    copy(startX, homeX); copy(startY, homeY); wipe(group); me.legs = 0; soko = Soko{};
+    CHECK(solve(hx, hy, (1 << crates) - 1, false));
+    CHECK(!me.legs && !__builtin_memcmp(startX, homeX, crates * sizeof *homeX));  // nothing is pushed yet
+  };
+  // Two that touch, and one far from them. All are squares, and each goes to the goals on its own side.
+  const std::vector<std::string> hall = {"##############################################", "#                                            #", "#                                            #",
+    "#  $$$$$$$$                 ....    $$$$     #", "#  $$$$$$$$                 ....    $$$$     #", "#  $$$$$$$$                 ....    $$$$     #", "#  $$$$$$$$                 ....    $$$$     #",
+    "#                                            #", "#  ........                                  #", "#  ........                                  #", "#  ........                                  #", "#  ........                                  #",
+    "#                                            #", "##############################################"};
+  room(20, 20, hall); split(21, 21);
+  CHECK(crates == 3);
+  int alone = -1;
+  for (int c = 0; c < 3; c++) if (homeX[c] == 56) alone = c;
+  CHECK(alone >= 0);
+  for (int c = 0; c < 3; c++) CHECK(group[c] == (c == alone ? 1 << c : 7 ^ 1 << alone));
+  // Only the crates of the group move, though the others look the same; then the next group goes on from there.
+  int x = 21, y = 21; CHECK(solve(x, y, group[alone], false) && startX[alone] == 48 && (x != 21 || y != 21));
+  for (int c = 0; c < 3; c++) if (c != alone) CHECK(startX[c] == homeX[c] && startY[c] == homeY[c]);
+  copy(startX, homeX); copy(startY, homeY); me.legs = 0;
+  tries = MOST_TRIES; CHECK(!solveGroups(7, 21, 21) && !me.legs); tries = 0;
+  CHECK(solveGroups(7, 21, 21) && follow(21, 21));
+  // They do not touch, but the way of the left one leads over the other.
+  room(40, 40, {"############################", "#                          #", "#                          #", "#  $$$$    $$$$     ....   #", "#  $$$$    $$$$     ....   #", "#  $$$$    $$$$     ....   #", "#  $$$     $$$$     ...    #",
+                "#                          #", "#          ....            #", "#          ....            #", "#          ....            #", "#          ....            #", "#                          #", "############################"});
+  split(41, 41); CHECK(crates == 2 && kind[1] == 1 && group[0] == 3 && group[1] == 3);
+  // Four change sides, and one of them stands on a place that the others cannot get past: it has to stay there.
+  room(40, 40, {"####################", "#                  #", "#                  #", "#            $$$ ###", "#           $$$ ####", "#            $$  ###", "#            $$   ##", "#                 ##", "####################"});
+  CHECK(findCrates(me.box) && crates == 1);
+  copy(nowX, homeX); copy(nowY, homeY); layObstacles(0);
+  const int from[4][2] = {{2, 4}, {1, 4}, {0, 2}, {3, 1}}, to[4][2] = {{4, 0}, {3, 1}, {3, 2}, {3, 3}};
+  CHECK(homeX[0] == 52 && homeY[0] == 43);
+  CHECK(rehearse(shapes[0], 52, 43, from, to, true) && dance.to[3] == 1 && !dance.arrive[3]);
+  for (int n = 1; n <= dance.length; n++) for (int i = 0; i < 4; i++) {
+    const int a = dance.at[i][n - 1], b = dance.at[i][n];
+    CHECK(steps(a % S - b % S, a / S - b / S) <= 1 && !solid[b / S][b % S] && !startCrate(b % S, b / S));
+    if (a != b) for (int j = 0; j < 4; j++) CHECK(j == i || (dance.at[j][n - 1] != b && dance.at[j][n] != b));
+  }
+  int places = 0; for (int i = 0; i < 4; i++) { places |= 1 << dance.to[i]; auto &q = to[dance.to[i]]; CHECK(dance.at[i][dance.length] == (43 + q[1]) * S + 52 + q[0]); }
+  CHECK(places == 15);
+  forget();
+  printf("sokoban: crates that touch or cross go together, the others one group after the other\n");
+}
 // Not everything is known yet: what a patch may be, a push that shows more, and a push that fails.
 static void lookingForMore() {
   // Of the upper crate only the bottom row is in sight, and not all of it. The lower one is whole.
@@ -444,4 +496,4 @@ static void lookingForMore() {
 }
 
 int main() { codec(); storage(); neighbours(); headers(); resets(); late();
-  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); lookingForMore(); puts("ok"); }
+  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); puts("ok"); }

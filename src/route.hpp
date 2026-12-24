@@ -9,8 +9,9 @@ static struct { int length, most, to[4], arrive[4]; unsigned short at[4][STROLL 
 
 // Fills dance. Ants are interchangeable, so the farthest free place is filled first, by the nearest ant.
 // roam: over the whole board. Each takes the shortest way past those who still wait and the places already filled, and sets off as
-// soon as it can go through without a stop.
-inline bool rehearse(const Shape &s, int cx, int cy, const int (*from)[2], const int (*to)[2], bool roam = false) {
+// soon as it can go through without a stop. If that fails, once more with whoever stands on a place already staying there.
+inline bool rehearse(const Shape &s, int cx, int cy, const int (*from)[2], const int (*to)[2], bool roam = false, bool stay = false) {
+  auto failed = [&] { return roam && !stay && rehearse(s, cx, cy, from, to, true, true); };
   int ox = cx - PAD, oy = cy - PAD;
   auto cell = [&](int x, int y) { return (y - oy) * FIELD + x - ox; };
   auto open = [&](int x, int y) {
@@ -42,8 +43,9 @@ inline bool rehearse(const Shape &s, int cx, int cy, const int (*from)[2], const
         if (d < far[j]) { far[j] = d; nearest[j] = i; }
       }
     }
+    for (int j : upTo{4}) if (stay && !far[j]) far[j] = 9999;
     for (int j : upTo{4}) if (!filled[j] && nearest[j] >= 0 && (best < 0 || far[j] > far[best])) best = j;
-    if (best < 0) return false;
+    if (best < 0) return failed();
     who = nearest[best];
     // Search in space and time. No tile may be used within one turn of another ant using it, because
     // an ant cannot enter a tile that was occupied when the turn began.
@@ -102,7 +104,7 @@ inline bool rehearse(const Shape &s, int cx, int cy, const int (*from)[2], const
         if (k < 4) at -= DY[k] * S + DX[k];
       }
     }
-    if (end < 0) return false;
+    if (end < 0) return failed();
     dance.to[who] = best; dance.arrive[who] = end;
     if (end > dance.length) dance.length = end;
     planned[who] = filled[best] = true;

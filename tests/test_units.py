@@ -50,7 +50,8 @@ def games():
                                        and all(not (0 <= x - l["start"][0] < 4 and 0 <= y - l["start"][1] < 4) for l in b["mazeLoads"])]
         b["fixedStarts"] = rng.sample(free, team); yield f"team{team}", b, 4000, None if team in (30, 34) else False
     # 26 and 27 have to look for more first; 30 does not fit into memory at once, and its crates change their numbers.
-    for t in (21, 22, 23, 24, 26, 27, 30, 31, 32): yield f"sokoban{t}", start(t, t == 26), 8000, False
+    # 28 and 34 are too large for one search: their crates are solved in groups.
+    for t in (21, 22, 23, 24, 26, 27, 28, 30, 31, 32, 34): yield f"sokoban{t}", start(t, t == 26), 8000, False
     b = board(26); b["fixedStarts"] = [[13, 22], [15, 20], [16, 20], [16, 24]]  # one of them could shut another out of the meeting
     yield "shutout26", b, 3000, False
     yield "sealed26", start(26), 2500, None        # from the other side of a crate it cannot be done

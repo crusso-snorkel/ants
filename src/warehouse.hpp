@@ -8,16 +8,20 @@ constexpr int FIFTH = 1000;                       // turns together without a si
 // Plans from here, for four of whom one is at (hx, hy). All four get the same legs. What does not fit is planned later. If it is not
 // clear yet what goes where, or there is no way as far as anyone can see, they look for more first.
 inline bool planLegs(int hx, int hy) {
-  const int most = (CAPACITY - SOKO_BITS - 8 * me.size) / legBits(crates);
-  int found = 0;
+  const int most = (CAPACITY - SOKO_BITS - 8 * me.size) / legBits(crates), all = (1 << crates) - 1;
   copy(startX, homeX); copy(startY, homeY);
-  wipe(goalTaken);
-  me.legs = 0;
-  for (int more = !cutGoals(0); !found && more < 2; more++) {
-    found = solve(hx, hy, most, more, false);
-    if (found < 0) found = solve(hx, hy, most, more, true);
+  wipe(goalTaken); wipe(group);
+  me.legs = tries = 0;
+  bool found = cutGoals(0) && solve(hx, hy, all, false);
+  if (found && !solveGroups(all, hx, hy)) {
+    found = group[0] != all; tries = 0;
+    for (int &m : group) m = all;                 // then all together
+    found = found && solveGroups(all, hx, hy);
   }
-  if (found < 1 || me.legs < 1) return false;
+  int x = hx, y = hy;
+  if ((!found && !solve(x, y, all, true)) || !me.legs) return false;
+  if (me.legs > most) me.legs = most;
+  copy(nowX, homeX); copy(nowY, homeY);
   soko.job = PUSHING; soko.crates = crates;
   me.leg = me.pushed = me.begun = me.acks = me.sync = 0;
   me.slot = me.id;                                // a place each: whoever finds a deeper one free moves on to it
