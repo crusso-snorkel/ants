@@ -81,8 +81,7 @@ inline Action meet() {
   if (me.T - soko.since >= (me.trail || me.epoch || me.family == PIANO ? 8 : FIFTH)) {  // over for good when a crate has moved, or after a reset: that took all the ants there are
     if (me.family == PIANO) {
       if (beginHaul()) return wait();
-      if (!soko.pins && !me.epoch && !roams) return halt(NO_ROUTE);
-      soko.job = REST; me.last = me.T;            // some gate may hang at its other end, or stand wrong: once more from the start
+      soko.job = REST; me.last = me.T;            // some gate may hang at its other end, or stand wrong, or another order may do: once more from the start
       return wait();
     }
     if (allHome() && (soko.crates || !fog(hx, hy))) { soko.job = SOLVED; me.last = me.T; }

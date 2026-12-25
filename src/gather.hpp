@@ -4,7 +4,7 @@
 
 static int places[IDS][2];
 inline Action meet();
-inline bool isPiece();
+inline int isPiece();
 
 // ---- A fifth ant ----
 // It is shut up in a room of its own. The first wall one tile thick, in reading order, with floor on both sides and no way from one to the other: ants beside it can
@@ -36,7 +36,7 @@ inline bool explore(Action &out, int cx = 0, int cy = 0, int r = S, bool walls =
       const int u = x - 2 + i % 5, v = y - 2 + i / 5;
       looks |= !grid[v][u] && startCrate(u + DX[k], v + DY[k]);
     }
-    for (int k : upTo{walls * 4}) if (const int u = x + 2 * DX[k], v = y + 2 * DY[k]; box.has(u, v)) looks |= !grid[v][u] && grid[y + DY[k]][x + DX[k]] == WALL;
+    for (int k : upTo{walls * 4}) if (const int u = x + 2 * DX[k], v = y + 2 * DY[k]; !me.family || box.has(u, v)) looks |= !grid[v][u] && grid[y + DY[k]][x + DX[k]] == WALL;
     return looks && by(x, y, cx, cy, r);
   };
   auto open = [](int x, int y) { return freeFloor(x, y) && !crateAt(x, y); };
@@ -216,12 +216,14 @@ inline Action agree() {
 
 inline Action gather() {
   Action out = wait();
+  auto either = [](int x, int y) { return y * S + x == lodge || y * S + x == window; };
   if (!me.whole) {
-    if (explore(out)) return out;
+    if (explore(out) || (!me.family && explore(out, 0, 0, S, true))) return out;
+    // Nobody else and nothing at all in here: a room of its own. It waits where somebody may see it.
+    if (!me.family && bridge()) return towards(search(me.x, me.y, freeFloor, either));
     if (me.family == PIANO && !me.phase) {         // meet() comes a turn later, for this uses up the search
       if (!me.epoch) {                            // later on it is one, and the maps are not the same before they meet
-        const bool good = isPiece();
-        auto either = [](int x, int y) { return y * S + x == lodge || y * S + x == window; };
+        const int good = isPiece();
         auto near2 = [](int x, int y) { return by(x, y, lodge % S, lodge / S, 2); };
         unlay();
         lodge = 0;
@@ -234,9 +236,9 @@ inline Action gather() {
           bool ready = me.roster < 16 || (me.roster == FIVE && whole(lodge) && whole(window)), told = near2(me.x, me.y) && me.roster < 16;
           for (int i : upTo{nears}) told |= lodger(i);
           reach(me.x, me.y, freeFloor);
-          int sides = on(seen, lodge) * 3;        // is there a room of its own at all? The others have been on both sides of it, or it is only the next room
-          for (int x : upTo{S}) if (seen[lodge / S][x]) sides |= x < lodge % S ? 1 : 2;
-          if (sides > 2 && (!ready || !(told || on(seen, lodge)))) if (const int at = search(me.x, me.y, freeFloor, near2); at >= 0) return towards(at);
+          int sides = on(seen, lodge) * 3;        // is there a room of its own at all? The others have been on both sides of it, or it is only the next room behind a gate
+          for (int i : upTo{S}) sides |= seen[lodge / S][i] << (i > lodge % S) | seen[i][lodge % S] << 2 + (i > lodge / S);
+          if ((good > 1 || sides % 4 > 2 || sides > 11) && (!ready || !(told || on(seen, lodge)))) if (const int at = search(me.x, me.y, freeFloor, near2); at >= 0) return towards(at);
         }
       }
       me.phase = SOKO; soko.since = me.T;

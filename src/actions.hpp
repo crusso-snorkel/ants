@@ -78,8 +78,7 @@ inline bool joinsWindow() {
   // Sokoban: no plan, or four that have not come to agree for a long time, because one of them is lost. They do not know why. The same
   // if only some think that all is done, or if one cannot finish its map, also after a push: a reset takes all four.
   // Four in a line: the two in the middle hear of it a turn later, and nobody counts on in the turn of the paint. So 1 to 3.
-  // Piano: only where there was a plan, for only then it is sure that this board can be solved.
-  if (me.phase == SOKO) return (me.family == PIANO ? me.trail || me.epoch : me.family == SOLIDS) && (soko.job == REST || (!soko.job && (me.T - soko.since < 4 || me.T - soko.since > FIFTH + 200) && me.T - me.last > (me.trail || me.epoch ? 700 : 1200)) || (soko.job == SOLVED && me.T - me.last > 600));
+  if (me.phase == SOKO) return me.family && (soko.job == REST || (!soko.job && (me.T - soko.since < 4 || me.T - soko.since > FIFTH + 200) && me.T - me.last > (me.trail || me.epoch ? 700 : 1200)) || (soko.job == SOLVED && me.T - me.last > 600));
   if (me.phase == EXPLORE && me.family == SOLIDS && me.roster == 15 && me.T - me.born * WINDOW > SLOW) return true;
   // A plan that someone never confirms, because they got lost, would hold the whole team for good.
   bool stalled = me.phase == EXPLORE && me.plan.hash && !me.plan.go && me.T - me.last > (me.plan.pack ? 800 : 64);
@@ -87,8 +86,8 @@ inline bool joinsWindow() {
   bool atWork = me.phase == CREW && !me.abort && me.T - me.last < 1200;
   bool joins = stalled || me.phase == SPARE || me.phase == LATE || me.phase == LOST || (me.phase == CREW && !atWork) || me.why == NO_ROUTE ||
                (!me.plan.pack && (end == FALLBACK1 || end == FALLBACK2));  // four that are about to leave with a pack hold it up
-  // Voting paints, and paint can be an answer. So nobody votes who does not know for sure that this is a maze; see lost(). Piano: as above.
-  bool supported = (isMaze() || (me.phase == LOST && (me.family == SOLIDS ? me.roster == 15 : me.family == PIANO && (me.trail || me.epoch)))) && (me.why == NONE || me.why == CONFLICT || me.why == NO_ROUTE);
+  // Voting paints, and paint can be an answer. So nobody votes who does not know for sure that this is a maze; see lost().
+  bool supported = (isMaze() || (me.phase == LOST && (me.family == PIANO || (me.family && me.roster == 15)))) && (me.why == NONE || me.why == CONFLICT || me.why == NO_ROUTE);
   return joins && supported && !atWork;
 }
 inline bool crowded(int x, int y) {

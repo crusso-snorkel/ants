@@ -98,15 +98,35 @@ def mirrored(name, turns, rows, starts, pieces, how):
     tiles = {to(x, y): rows[y][x] for y in range(h) for x in range(w)}; W, H = (h, w) if how & 4 else (w, h)
     return name, turns, ["".join(tiles[x, y] for x in range(W)) for y in range(H)], [to(*p) for p in starts], [move(*p) for p in pieces]
 
+def hall(w, h, *walls):                            # walls: (x, y, w, h, tile) in it
+    g = [["#" if x in (0, w - 1) or y in (0, h - 1) else " " for x in range(w)] for y in range(h)]
+    for x, y, a, b, c in walls:
+        for v in range(y, y + b): g[v][x:x + a] = c * a
+    return ["".join(r) for r in g]
+
+def synthetic():
+    """(name, rows, starts, pieces): one little board for each thing that a planner must not take for granted."""
+    pin, gate, four, five, three, bar = (0, 0, -1), [".....######"], ["####"] * 4, ["#####"] * 5, ["###"] * 3, ["#" * 9] * 3
+    row = lambda y: [[2, y], [3, y], [4, y], [5, y]]; two = hall(40, 16, (20, 1, 1, 4, "#"), (20, 11, 1, 4, "#")); beside = (gate, (32, 12, 90), pin)
+    # Two that must pass each other in a bay, without a pinned piece anywhere; and one that is at home, but in the door that the other has to go through.
+    yield "bay", hall(40, 13, (1, 1, 38, 5, "#"), (12, 1, 8, 5, " ")), [[8, 8], [9, 8], [8, 9], [9, 9]], [(four, (5, 9, 0), (33, 9, 0)), (["#####"] * 4, (32, 9, 0), (6, 9, 0))]
+    yield "cork", hall(42, 16, (20, 1, 2, 4, "#"), (20, 11, 2, 4, "#")), row(13), [(four, (9, 7, 0), (35, 5, 0)), (four, (21, 7, 0), (21, 7, 0))]
+    # One goal is in sight and the other behind a gate; and a part of the only goal can be seen past the gate.
+    yield "tworooms", two, row(13), [(five, (5, 9, 0), (14, 12, 0)), (three, (10, 8, 0), (28, 8, 0)), (gate, (20, 5, 90), pin)]
+    yield "peek", two, row(13), [(five, (8, 7, 0), (23, 7, 0)), (gate, (20, 5, 90), pin)]
+    # Askew at the start or in the end, next to another piece.
+    yield "askew-start", hall(36, 20), row(17), [(bar, (9, 8, 15), (26, 8, 0)), beside]
+    yield "askew-goal", hall(36, 20), row(17), [(bar, (9, 8, 0), (26, 8, 30)), beside]
+    yield "askew-two", hall(40, 20), row(17), [(bar, (9, 8, 30), (30, 5, 0)), (["##.."] * 3 + ["####"] * 2, (20, 8, 0), (30, 13, 90))]
+    # A fifth ant in a room at the edge, and in one so large that it sees nothing of the others.
+    yield "fifth-edge", hall(36, 24, (1, 9, 3, 1, "#"), (3, 9, 1, 6, "#"), (1, 14, 3, 1, "#")), [[9, 18], [10, 18], [9, 19], [10, 19], [1, 11]], [(five, (8, 5, 0), (28, 18, 0)), (gate, (32, 3, 90), pin)]
+    yield "fifth-empty", hall(40, 24, (1, 14, 9, 1, "#"), (9, 14, 1, 9, "#")), [[14, 18], [15, 18], [14, 19], [15, 19], [4, 19]], [(five, (8, 5, 0), (28, 18, 0))]
+
 def refused():
-    """Boards of kinds that the solver does not know yet: nobody may push, paint or ask for a reset. Small pieces that touch where no goal shows how to cut them, bars that begin askew without a wall to hang in, and a goal
-    in sight that no piece fits, next to a gate that would lead on."""
-    hall = lambda w, h: ["#" * w] + ["#" + " " * (w - 2) + "#"] * (h - 2) + ["#" * w]
+    """Boards of kinds that the solver does not know yet: nobody may push, paint or ask for a reset. Small pieces that touch where no goal shows how to cut them, and bars that begin askew without a wall to hang in."""
     square, three, gate = ["#" * 5] * 5, ["###"] * 3, [".....######"]; pin = (0, 0, -1)
-    wall = [r[:20] + ("#" if y < 5 or y > 10 else " ") + r[21:] for y, r in enumerate(hall(40, 16))]
     yield "touching", hall(40, 16), [[2, 13], [3, 13], [4, 13], [5, 13]], [(square, (5, 6, 0), (34, 6, 0)), (three, (12, 6, 0), (20, 3, 0)), (["##"] * 2, (15, 6, 0), (20, 6, 0)), (gate, (26, 2, 90), pin)]
     yield "askew", hall(30, 20), [[2, 17], [3, 17], [4, 17], [5, 17]], [(square, (5, 6, 0), (24, 6, 0)), ([".########"], (15, 12, 315), pin)]
-    yield "misfit", wall, [[2, 13], [3, 13], [4, 13], [5, 13]], [(square, (5, 6, 0), (14, 5, 0)), (three, (9, 12, 0), (30, 6, 0)), (gate, (20, 5, 90), pin)]
 
 def games(seeds, several=()):
     """(name, game) for each. All of the made-up ones from tests/test_units.py can be solved."""
@@ -118,6 +138,9 @@ def games(seeds, several=()):
     for t in PINNED: b = board(t); yield f"piano{t}", many(f"piano{t}", 20000, b["map"], b["fixedStarts"], pinned(t))
     # Mirrored, other hinges are the likely ones, and other gates open first.
     for t, how in MIRRORED: b = board(t); yield f"piano{t}-{how}", many(*mirrored(f"piano{t}-{how}", 20000, b["map"], b["fixedStarts"], pinned(t), how))
+    # Here half a plan was followed by its reverse, again and again.
+    b = board(40); yield "piano40-3", many(*mirrored("piano40-3", 6000, b["map"], b["fixedStarts"], SEVERAL[40][1], 3))
+    for name, *b in synthetic(): yield name, many(name, 6000, *b)
     # Two small ones that touch: the goals show how to cut them, and only the large one can push them.
     square, three = ["#" * 5] * 5, ["###"] * 3
     yield "touching", many("touching", 6000, ["#" * 40] + ["#" + " " * 38 + "#"] * 20 + ["#" * 40], [[2, 13], [3, 13], [4, 13], [5, 13]], [(square, (5, 6, 0), (34, 10, 0)), (three, (12, 6, 0), (20, 6, 0)), (three, (12, 9, 0), (16, 9, 0)), ([".....######"], (37, 7, 270), (0, 0, -1))])

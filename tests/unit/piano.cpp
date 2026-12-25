@@ -73,7 +73,7 @@ template <class W> static std::vector<Pose> contact(const std::vector<std::vecto
   }
   return next;
 }
-static void several(); static void reviewed(); static void pinned(); static void locked(); static void pushed();
+static void general(); static void several(); static void reviewed(); static void pinned(); static void locked(); static void pushed();
 static int arrivals = 0;                           // places that are out only because something swings in where the ant would step to
 // One case of tests/piano_reference.mjs: what a piece strikes and sets off. shove() must do as the kit does, and so must contact() below.
 static int touch(int n) {
@@ -137,11 +137,12 @@ static int rules() {
   pinned();
   locked();
   pushed();
+  general();
   // The memory: what a mover writes is read back, and never needs more than planned for.
   for (int legs : {0, 1, 60}) for (int wrong : {0, (int)0x9000d00b}) {
     State s{}, r{}; Soko a{}, c{}; s.family = PIANO; s.phase = SOKO; s.act = WALK; s.box = {400, 401, 60, 50}; s.cx = 412; s.cy = 477; const int count = legs ? 5 : 1; s.wrong = wrong; s.roster = 15; s.fill = 3; s.begun = 19999; s.slot = 3; s.leg = legs / 2; s.legs = legs; s.pushed = 30;
     a.job = PUSHING; a.crates = count; a.how = 3; for (int i = 0; i < count; i++) a.at[i] = 599999 - i; for (int i = 0; i < 8; i++) a.place[i] = i * 8001; for (int i = 0; i < legs; i++) { a.stand[i] = i % 7; a.len[i] = 31 - i % 30; }
-    Writer w; fields(w, s); sokoExtra(w, s, a); CHECK(w.at <= HAUL_BITS - 31 * !wrong + 20 * count + moveBits(a.pins) * legs);
+    Writer w; fields(w, s); sokoExtra(w, s, a); CHECK(w.at <= HAUL_BITS - 31 * !wrong + 20 * count + moveBits(count) * legs);
     memories[0].clear(); current = 0; for (int i = 0; i * 31 < w.at; i++) memories[0][std::string(1, KEYS[i])] = (int)outgoing[i];
     Reader<ants::Memory> q{memory}; fields(q, r); sokoExtra(q, r, c);
     CHECK(r.cx == s.cx && r.cy == s.cy && r.wrong == s.wrong && r.begun == s.begun && r.slot == 3 && r.roster == 15 && r.fill == 3 && r.leg == s.leg && r.legs == legs && r.pushed == 30 && c.how == 3 && c.crates == count);
@@ -622,10 +623,10 @@ static void locked() {
   // A chain that runs into a wall is not one, and what does not work moves nothing.
   fresh(lane); chain[0] = 1; chain[1] = 3; copy(was, pose); CHECK(goThrough(2, ~0) && !memcmp(was, pose, sizeof was)); for (int i = 0; i < 9; i++) chain[i] = 3; CHECK(!goThrough(9, ~0)); copy(pose, was);
 
-  // One who is lost joins the others when they ask for a reset, but only where there has been a plan.
+  // One who is lost joins the others when they ask for a reset, whether there has been a plan or not.
   for (int family : {(int)PIANO, (int)SOLIDS}) for (bool trail : {false, true}) for (int epoch : {0, 2}) {
-    me = State{}; me.family = family; me.phase = LOST; me.why = CONFLICT; me.T = 2 * WINDOW - 1; me.trail = trail; me.epoch = epoch; me.roster = 7; CHECK(joinsWindow() == (family == PIANO && (trail || epoch)));
-    me.roster = 15; CHECK(joinsWindow() == (family == SOLIDS || trail || epoch)); me.T -= 9; CHECK(!joinsWindow());
+    me = State{}; me.family = family; me.phase = LOST; me.why = CONFLICT; me.T = 2 * WINDOW - 1; me.trail = trail; me.epoch = epoch; me.roster = 7; CHECK(joinsWindow() == (family == PIANO));
+    me.roster = 15; CHECK(joinsWindow()); me.T -= 9; CHECK(!joinsWindow());
   }
   me = State{}; opened = false;
   printf("piano: the reviewed cases of pinned pieces, %d places that something swings in behind\n", arrivals);
@@ -716,5 +717,66 @@ static void pushed() {
   }
   lodge = 0; me = State{}; soko = Soko{}; opened = false;
   printf("piano: pieces that others push, bars askew, and a fifth ant\n");
+}
+// What the planner took for granted, one by one.
+static void general() {
+  auto fresh = [](const std::vector<std::string> &rows, int idea = 0) {
+    draw(rows); grownPages = addedSize = trapsSet = lodge = bans = who = fails = dive = 0; added = nullptr; haste = 1; doubt = ~0; soko = Soko{}; budget = 3 << 20; me.box = knownBox(); me.size = 60; return findPieces(idea);
+  };
+  auto tile = [](int x, int y) { return (40 + y) * S + 40 + x; };
+  auto play = [&](int n) { for (int k = 0; k < n; k++) CHECK(shove(chain[k] >> 3, chain[k] & 7)); };
+  auto room = [](int w, int h) { std::vector<std::string> r(h, "#" + std::string(w - 2, ' ') + "#"); r.front() = r.back() = std::string(w, '#'); return r; };
+  auto fill = [](std::vector<std::string> &rows, int x, int y, int w, int h, char c) { for (int v = 0; v < h; v++) for (int u = 0; u < w; u++) rows[y + v][x + u] = c; };
+
+  // No pinned piece: they pass each other all the same, whichever way comes first; and what goes into memory says for each leg which piece moves.
+  auto lane = room(40, 13); fill(lane, 1, 1, 38, 5, '#'); fill(lane, 12, 1, 8, 5, ' '); fill(lane, 3, 7, 4, 4, 'A'); fill(lane, 31, 7, 5, 4, 'B');
+  for (int epoch : {0, 1}) {
+    CHECK(fresh(lane) && pieces == 2 && frees == 2); me.epoch = epoch; goal[0] = pose[0] + 28 * ANGLES; goal[1] = pose[1] - 26 * ANGLES;
+    for (int plans = 0, crew = tile(9, 8); pose[0] != goal[0] || pose[1] != goal[1]; crew = wayCrew) { CHECK(plans++ < 6); budget = 3 << 20; const int n = nextMoves(crew); CHECK(n > 0); play(n); }
+  }
+  CHECK(moveBits(1) == 9 && moveBits(2) == 13);
+
+  // The search for all at once leaves patience for whatever comes next, also if it runs out of memory.
+  for (int most : {0, 224}) for (int all : {400, 4000}) {
+    fresh(lane); goal[0] = pose[0] + 28 * ANGLES; goal[1] = pose[1] - 26 * ANGLES + 1; grownMost = most; budget = all; int was[MOST_PIECES]; copy(was, pose);
+    CHECK((bothHome(tile(9, 8)) < 0 || (most && all > 400)) && budget >= all / 5 && !memcmp(was, pose, sizeof was)); for (const Body &b : part) CHECK(!b.listed); grownMost = 224;
+  }
+
+  // Both lie as they have to in the end, but one has to turn in between to get through the door: only the second search does that.
+  { auto rows = room(22, 24); fill(rows, 1, 11, 20, 2, '#'); fill(rows, 8, 11, 6, 2, ' '); fill(rows, 7, 3, 8, 4, 'A'); fill(rows, 3, 17, 4, 4, 'B');
+    fresh(rows); CHECK(frees == 2); goal[0] = pose[0] + 14 * S * ANGLES; goal[1] = pose[1] - ANGLES;
+    CHECK(survey() && seekGroup(tile(10, 8), ALL, 3) < 0); unlist(); budget = 3 << 20;
+    const int n = bothHome(tile(10, 8)); CHECK(n > 0); play(n); CHECK(pose[0] == goal[0] && pose[1] == goal[1]); }
+
+  // Through a door into a room of less than a quarter: a late dive does not mind.
+  { auto rows = room(50, 20); fill(rows, 38, 1, 1, 18, '#'); fill(rows, 38, 6, 1, 8, ' '); fill(rows, 20, 7, 5, 5, 'A'); fill(rows, 30, 8, 3, 3, 'B'); fill(rows, 44, 8, 3, 3, '.'); fill(rows, 38, 1, 11, 4, '#');
+    fresh(rows); CHECK(small == 2); goal[1] = pose[1] + 14 * ANGLES; CHECK(survey()); dive = 6; const int n = seekGroup(tile(10, 9), 1, 3); unlist(); dive = 0; CHECK(n > 0); play(n); CHECK(covered(1)); }
+
+  // A bar looks the same from two sides and a square from four, and whoever is at home the other way round is at home.
+  { auto rows = room(40, 14); fill(rows, 3, 4, 6, 4, 'A'); fill(rows, 13, 4, 4, 4, 'B'); fill(rows, 20, 4, 6, 4, '.'); fill(rows, 30, 4, 4, 4, '.');
+    CHECK(fresh(rows) && findSlots()); for (int i : {0, 1}) { setEnds(i); CHECK(ends == (i ? 4 : 2)); for (int k : upTo{ends}) CHECK(lies(i, endPose[k]) == lies(i, goal[i])); }
+    setEnds(0); const int first = goal[0], turned_ = endPose[0] == first ? endPose[1] : endPose[0]; CHECK(turned_ != first); pose[0] = turned_; CHECK(findSlots() && goal[0] == turned_ && covered(0)); }
+
+  // Three gates on the shortest way, and another way round that has none.
+  { auto rows = room(44, 22); fill(rows, 12, 7, 20, 7, '#'); fill(rows, 12, 1, 20, 6, ' '); for (int i : {0, 1, 2}) fill(rows, 14 + 7 * i, 1, 1, 6, '0' + i); fill(rows, 4, 3, 4, 4, 'A');
+    fresh(rows); CHECK(frees == 1 && pieces == 4); goal[0] = pose[0] + 31 * ANGLES; int was[MOST_PIECES]; copy(was, pose);
+    CHECK(!gatesFor(0, tile(3, 10), ~0)); const int n = wayHome(0, tile(3, 10)); CHECK(n > 0 && gates == 0); play(n); CHECK(pose[0] / ANGLES == goal[0] / ANGLES); for (int i : {1, 2, 3}) CHECK(pose[i] == was[i]); }
+
+  // Late attempts pack another way, and only those: two alike whose goals can be swapped.
+  { auto rows = room(40, 14); fill(rows, 3, 4, 4, 4, 'A'); fill(rows, 11, 4, 4, 4, 'B'); fill(rows, 20, 4, 4, 4, '.'); fill(rows, 30, 4, 4, 4, '.');
+    std::set<bool> swapped; for (int idea = 0; idea < 16; idea++) { CHECK(fresh(rows, idea) && findSlots()); const bool s = goal[0] % (S * ANGLES) > goal[1] % (S * ANGLES); if (idea < 5 || !(idea & 1)) CHECK(!s && !other); swapped.insert(s); }
+    CHECK(swapped.size() == 2);
+    // And they cut a patch another way, or not at all.
+    rows = room(40, 14); fill(rows, 3, 4, 4, 4, 'A'); fill(rows, 20, 4, 2, 2, '.'); std::set<int> cuts; for (int idea = 0; idea < 16; idea++) { fresh(rows, idea); cuts.insert(frees); if (idea < 5) CHECK(frees == 4); } CHECK(cuts.count(1) && cuts.count(4)); }
+
+  // Whoever has no plan in the first attempt asks for a reset, and so do all others: nobody waits for good. Too many plans in a row are no plan.
+  for (int job : {(int)REST, (int)MEET, (int)SOLVED}) { me = State{}; me.family = PIANO; me.phase = SOKO; me.roster = 15; me.T = 8 * WINDOW - 1; me.last = 1; soko = Soko{}; soko.job = job; soko.since = job ? 0 : me.T; CHECK(joinsWindow()); }
+  me.last = me.T; soko.job = MEET; CHECK(!joinsWindow());
+  { auto rows = room(30, 14); fill(rows, 4, 4, 4, 4, 'A'); fill(rows, 18, 4, 4, 4, '.'); fill(rows, 24, 4, 1, 5, '0'); fresh(rows); for (int i = 0; i < 4; i++) from[i] = tile(3 + i, 10);
+    CHECK(planHaul() && soko.plans == 1); soko.plans = 30; CHECK(planHaul() && soko.plans == 31 && !planHaul()); }
+  // A bar askew has no rectangle, so its hinge is never written anywhere.
+  { std::vector<std::string> rows = room(21, 17); for (auto &r : rows) r[10] = '#'; for (int k = -3; k <= 3; k++) rows[8 + k][10 + k] = '0'; fresh(rows); for (int y = 1; y < 16; y++) for (int x = 14; x < 21; x++) grid[40 + y][40 + x] = 0; CHECK(findPieces(0) && !bar[0].w && openUp(tile(3, 8)) == -1); pose[0]++; me.x = 43; me.y = 48; CHECK(!looksOn()); }
+  lodge = 0; me = State{}; soko = Soko{}; opened = false;
+  printf("piano: what the planner may not take for granted\n");
 }
 int main(int n, char **all) { return n > 1 ? games(all[1][0] == 'v') : rules(); }

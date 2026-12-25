@@ -406,7 +406,7 @@ void doubtPins(int tile) {
     me.wrong ^= LEFTIES;
     hinged(r, 0);
     footprint(a * 15 + 180, [&](int t) { t += hinge; there |= t == tile; good = good && (!inView(t % S, t / S) || crateAt(t % S, t / S)); });
-    if (good && there == crateAt(tile % S, tile / S)) return;
+    if (good && there == crateAt(tile % S, tile / S)) { me.noticed = me.T; return; }
     me.wrong ^= LEFTIES;
     prove(r, hinge == endTile(r, 0, 0));
   });
@@ -432,14 +432,15 @@ inline bool slant(int x, int y) {
 }
 // Pieces that touch look like one. Each patch of goals shows what a piece may look like, so a patch of pieces, the tiles in news with a 1, is cut into those, the
 // largest first, each turned as it has to be. They get the numbers from first on. Only those of least to most tiles. False: there is no way.
-static int moulds, mouldSize[MOST_FREE + 1], cutting;
+static int moulds, mouldSize[MOST_FREE + 1], cutting,
+    other;                                        // not 0: the likely way to cut and to pack them did not work, so this one is another, see findPieces()
 inline Body *mould() { return (Body *)&scratch; }   // nothing is searched, and no map is coded meanwhile
 inline bool cut(int first, int least, int most) {
   int at = 0;
   while (at < S * S && on(news, at) != 1) at++;
   if (at == S * S) return true;
   if (first > MOST_FREE + 2 || cutting-- < 0) return false;
-  for (int i : upTo{4 * moulds}) if (const int size = mouldSize[i / 4]; size >= least && size <= most) {
+  for (int k : upTo{4 * moulds}) if (const int i = (k + other) % (4 * moulds), size = mouldSize[i / 4]; size >= least && size <= most) {
     int from = S * S, n = 0, tiles[MOST_AREA];
     bool good = true;
     body = mould()[i / 4];
@@ -455,8 +456,26 @@ inline bool cut(int first, int least, int most) {
   }
   return false;
 }
+// A piece that begins askew: n tiles, those in news with a k, now in order[]. They look like a goal that has been turned by less than a quarter. Takes it in hand and returns its pose, or 0.
+inline int askew(int n, int k, int idea) {
+  const int at = order[0];
+  for (int i : upTo{moulds}) {
+    int size = 0;
+    const Body b = mould()[i];
+    for (int j : upTo{b.h * MOST_WIDE}) if (b.on(j)) order[size++] = (j / MOST_WIDE + MOST_WIDE) * S + j % MOST_WIDE + MOST_WIDE;
+    const Rect r{MOST_WIDE, MOST_WIDE, b.w, b.h};
+    draw(r, size, quarter(r, idea));
+    for (int l : upTo{ANGLES}) if (const Mask &m = maskOf(l = l / 4 + l % 4 * 6); m.n == n) {
+      int good = 0;
+      for (int j : upTo{n}) good += on(news, clip(at - m.at[0] + m.at[j])) == k;
+      if (good == n) return l % 6 ? (at - m.at[0]) * ANGLES + l : 0;
+    }
+  }
+  return 0;
+}
 // Finds the pieces, in reading order. With several each patch is one, turned by a multiple of 90 degrees, and me.wrong says which ideas of
-// it are out, four bits for each.  The first of the others counts. The pinned ones come last, where they were at the start or have been turned to.
+// it are out, four bits for each. The first of the others counts. idea then says how to cut them, and how to pack them: only the likely way at first, and from 5 on others,
+// too, for nobody has a second chance after done(). The pinned ones come last, where they were at the start or have been turned to.
 inline bool findSlots();
 inline bool findPieces(int idea, bool fine = false) {
   bool good = true, fork = false;            // two of a kind side by side look like a goal for two of a kind side by side: then what covers the goals counts
@@ -464,6 +483,7 @@ inline bool findPieces(int idea, bool fine = false) {
   hideCaps();
   fillHoles();
   pieces = frees = small = 0;
+  other = idea > 4 && idea & 1 ? idea : 0;
   wipe(crateNow);                                 // what has been looked at
   moulds = 0;
   each([&](int x, int y) {
@@ -496,20 +516,27 @@ inline bool findPieces(int idea, bool fine = false) {
         if (n < 2) good = slant(x, y); else if ((r.w > 1 && r.h > 1) || n > MOST_WIDE / 2) good = gears(); else hang(r);
         return;
       }
-      bool some = cutUp(1, n - 1);
+      bool some = other % 4 < 3 && cutUp(1, n - 1);  // or not at all
       if (some && !fine) {
         for (int i : upTo{S * S}) if (on(news, i)) on(news, i) = 1;
         if (cutUp(n, n)) fork = true; else cutUp(1, n - 1);
       }
       for (int k = some ? 2 : 1; good; k++) {     // the pieces of it, or all in one
-        int n = 0;
-        r = Rect{};
-        each([&](int x, int y) { if (news[y][x] == k) { r.add(x, y); order[n++] = y * S + x; } });
+        int n;
+        auto take = [&] {
+          n = 0; r = Rect{};
+          each([&](int x, int y) { if (news[y][x] == k) { r.add(x, y); order[n++] = y * S + x; } });
+        };
+        take();
         if (!n) return;
         good = pieces < MOST_FREE && r.w <= MOST_WIDE && r.h <= MOST_WIDE && n < MOST_AREA / 2;
         if (!good) return;
-        pose[pieces] = began[pieces] = draw(r, n, quarter(r, ideaOf(me.wrong, pieces)));
-        small |= (r.w < 4 && r.h < 4) << pieces;
+        const int idea = ideaOf(me.wrong, pieces);
+        int p = askew(n, k, idea);
+        take();                                   // that has used order[]
+        if (!p) p = draw(r, n, quarter(r, idea));
+        pose[pieces] = began[pieces] = p;
+        small |= (body.w < 4 && body.h < 4) << pieces;
         part[pieces++] = body;
       }
     });
@@ -557,6 +584,7 @@ inline bool leavesRoom(int c) {
 static int cheapest, coverings, bestGoal[MOST_PIECES];
 // Covers the goal tiles with all pieces, each turned by a multiple of 90 degrees: some piece begins at the first tile that is left. Of all
 // ways the one with the least to move.
+static int quarters;                              // or by any other angle, if it is not 4
 inline void cover(int used, int cost) {
   int at = 0;
   constexpr int MIDDLE = (S * S + S) / 2;
@@ -564,13 +592,15 @@ inline void cover(int used, int cost) {
   if (cost >= cheapest || coverings-- < 0) return;
   if (at == S * S) {
     if (used != (1 << frees) - 1) return;
+    if (other) for (int i : upTo{frees}) cost = roll(cost ^ goal[i] ^ other) >> 14;  // any
     if (!leavesRoom(-1)) cost += 1 << 19;         // only if there is no other: it may still work with turns
     if (cost < cheapest) { cheapest = cost; copy(bestGoal, goal); }
     return;
   }
-  for (int i : upTo{frees}) if (!(used >> i & 1)) for (int k : upTo{4}) {
+  for (int i : upTo{frees}) if (!(used >> i & 1)) for (int k : upTo{quarters}) {
+    const int a = k * ANGLES / quarters;
     int from = S * S;
-    bool good = !passive(i) || k * 6 == began[i] % ANGLES;  // nobody can turn it, and those that are alike come one after the other
+    bool good = !passive(i) || a == began[i] % ANGLES;  // nobody can turn it, and those that are alike come one after the other
     for (int j : upTo{i}) good = good && (kindOf[j] != kindOf[i] || used >> j & 1);
     if (!good) continue;
     auto look = [&](int t) {                      // in reading order, so the first tile comes first
@@ -578,21 +608,31 @@ inline void cover(int used, int cost) {
       t += from;
       good = good && (unsigned)t < S * S && marked(t, 0) && !on(ran, t);
     };
-    tilesOf(i, MIDDLE * ANGLES + k * 6, look);
+    tilesOf(i, MIDDLE * ANGLES + a, look);
     if (!good) continue;
-    goal[i] = (MIDDLE + from) * ANGLES + k * 6;
+    goal[i] = (MIDDLE + from) * ANGLES + a;
     tilesOf(i, goal[i], [](int t) { on(ran, t) = true; });
     cover(used | 1 << i, cost + apart(began[i], goal[i]));
     tilesOf(i, goal[i], [&](int t) { on(ran, t) = false; });
   }
 }
+inline unsigned trace(int i, int pose) {          // the same for all poses in which piece i covers the same tiles
+  unsigned h = 0;
+  tilesOf(i, pose, [&](int t) { const unsigned v = roll(t); h += v * (v >> 15); });
+  return h;
+}
 // Finds out where each piece belongs. With one that is known already.
 inline bool findSlots() {
   if (!frees) return false;                       // all that is in sight is pinned
   if (pieces == 1) return true;
-  cheapest = 1 << 20; coverings = 20000;
-  wipe(ran);
-  cover(0, 0);
+  cheapest = 1 << 20;
+  quarters = 4;
+  do {                                            // and then with all 24 angles
+    coverings = 80000 / quarters;
+    wipe(ran);
+    cover(0, 0);
+  } while (cheapest == 1 << 20 && (quarters ^= 28) > 4);
   copy(goal, bestGoal);
+  for (int i : upTo{frees}) if (trace(i, pose[i]) == trace(i, goal[i])) goal[i] = pose[i];  // it is at home, only another way round
   return cheapest < 1 << 20;
 }

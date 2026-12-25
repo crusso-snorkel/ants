@@ -243,7 +243,7 @@ inline short &fieldAt(int j, int pose) { return on(((Field *)(heap + ways))[j], 
 inline bool covered(int j) { for (int i : upTo{frees}) if (kindOf[i] == kindOf[j] && pose[i] == goal[j]) return true; return false; }
 // Lists the tiles of all pieces at each degree, for that makes everything faster by far, until unlist(). Then a field for each goal of a passive piece: how many pushes it is
 // away from there, if all else is off the board but one piece that pushes, from wherever that one can get to. What stands behind another one of its kind can be pushed by that.
-// Free ones only slide here. FARTHEST: there is no way. False: no room.
+// Free ones only slide here, as they lie, and if the likely ways did not work, then also after each quarter turn. FARTHEST: there is no way. False: no room.
 inline void unlist() { for (Body &b : part) b.listed = 0; body.listed = high = 0; tall = S; }
 inline bool survey() {
   heap = added; heapSize = addedSize; heapUsed = sizeof(List);
@@ -274,11 +274,12 @@ inline bool survey() {
     const int turn = start[j] % ANGLES;
     auto fits = [&](int at) { bool good = true; tilesOf(j, at * ANGLES + turn, [&](int t) { good = good && floorAt(t % S, t / S); }); return good; };
     wipe(keepOff());                              // the directions that one of this kind can be pushed in from each tile, as bits
-    for (int c : upTo{pieces}) if (!passive(c)) {
+    for (int c : upTo{pieces}) for (int k : upTo{passive(c) ? 0 : c < frees && other ? 4 : 1}) {
       int n = 1;
       const int first = c < frees ? 0 : TURN;
       wipe(crateNow);                             // where it has been; a pinned one: at which angles
-      todo[0] = start[c];
+      todo[0] = start[c] / ANGLES * ANGLES + (start[c] + k * 6) % ANGLES;
+      tilesOf(c, todo[0], [&](int t) { n &= !k || floorAt(t % S, t / S); });
       for (int i = 0; i < n; i++) for (int m = first; m < first + 4 - first / 2; m++) {
         const int now = pose[c] = todo[i];
         if (!shove(c, m, false, 1 << c)) continue;
@@ -325,17 +326,16 @@ inline bool survey() {
   return true;
 }
 // The moves until goal aim is covered and one more than now; or, ALL: until all are. After survey(). No other end for the passive pieces than those in traps[]. tier: 0 and 1: only the gates near
-// that goal move, unless they are struck; 1 and 3: free pieces may turn. dive: every other one makes straight for the goal, and each prefers other ways among those that are about as good.
+// that goal move, unless they are struck; 1 and 3: free pieces may turn, and 7: also away from their goals. dive: every other one makes straight for the goal, and each prefers other ways among those that are about as good.
 constexpr int ALL = -1;
 static unsigned traps[32];
 static int trapsSet, dive, seed;
 inline int seekGroup(int crew, int aim, int tier) {
   heapUsed = surveyed;
-  int start[MOST_PIECES], here[MOST_PIECES], length = 0, found = 0, waiting = 0, low = 0, idle = 0, want = -1, floods = 0;
+  int start[MOST_PIECES], here[MOST_PIECES], length = 0, found = 0, waiting = 0, low = 0, idle = 0, want = aim >> 31, floods = 0;
   copy(start, pose); copy(here, pose);
   auto homes = [&] { int n = 0; for (int j : upTo{frees}) n += (aim == ALL || passive(j)) && (want < 0 || covered(j)); return n; };
-  want = aim < 0 ? homes() : 0;
-  if (aim >= 0) want = homes() + 1;
+  want = homes() + (aim >= 0);
   auto end = [&](int n) { copy(pose, start); return n; };
   auto apart2 = [](int p, int q) { return apart(p - p % ANGLES, q - q % ANGLES) / 2; };
   for (int i = frees; i < pieces && !(tier & 2); i++) {
@@ -372,15 +372,14 @@ inline int seekGroup(int crew, int aim, int tier) {
   // How far it is, more or less: each passive piece goes to another goal. NONE_BEST: one of them is where nothing can push it home from, as far as survey() knows.
   auto left = [&] {
     int h = 0, best[1 << MOST_FREE], n = 0, close = NONE_BEST;
-    const int all = small;
-    for (int m : upTo{all + 1}) best[m] = m ? FARTHEST : 0;
+    for (int m : upTo{small + 1}) best[m] = m ? FARTHEST : 0;
     for (int i : upTo{frees}) if (passive(i)) {
-      for (int m : upTo{all + 1}) if (count(m) == n && best[m] < FARTHEST)
-        for (int j : upTo{frees}) if (all & ~m & 1 << j && kindOf[j] == kindOf[i]) { int &b = best[m | 1 << j]; const int v = best[m] + fieldAt(j, pose[i]); if (v < b) b = v; }
+      for (int m : upTo{small + 1}) if (count(m) == n && best[m] < FARTHEST)
+        for (int j : upTo{frees}) if (small & ~m & 1 << j && kindOf[j] == kindOf[i]) { int &b = best[m | 1 << j]; const int v = best[m] + fieldAt(j, pose[i]); if (v < b) b = v; }
       n++;
       if (aim >= 0 && kindOf[i] == kindOf[aim] ) for (int j : upTo{frees}) if (!passive(j)) { const int v = 20 * fieldAt(aim, pose[i]) + apart2(pose[i], pose[j]); if (v < close) close = v; }
     } else h += apart(pose[i], goal[i]) / 2;
-    return best[all] >= FARTHEST && dive < 6 ? NONE_BEST : aim < 0 ? h * (small ? 1 : 30) + 40 * best[all] : close << 2 * (seed & 1);
+    return best[small] >= FARTHEST && dive < 6 ? NONE_BEST : aim < 0 ? h * (small ? 1 : 30) + 40 * best[small] : close << 2 * (seed & 1);
   };
   auto bits = [&](Joint &n, int &at, int i, unsigned v) {  // puts v where piece i is in the key, or, 0: what is there
     unsigned w;
@@ -418,7 +417,7 @@ inline int seekGroup(int crew, int aim, int tier) {
           q = to[0] + stepTo(m);
           size = flood(q, most);
           if (!size) { shift(pose, here); fails = 0; return; }
-          for (int k : upTo{m < TURN ? 4 : 2}) if (4 * size <= room || tide[to[k] + stepTo(m)] != floods) q = 0;
+          for (int k : upTo{m < TURN ? 4 : 2}) if ((small && dive < 6 && 4 * size <= room) || tide[to[k] + stepTo(m)] != floods) q = 0;
           if (size <= most) size = -1;
         }
         copy(failed[fails], to);
@@ -461,7 +460,7 @@ inline int seekGroup(int crew, int aim, int tier) {
       for (int m = c < frees ? 0 : TURN; m < (c < frees && !(tier & 1) ? +TURN : +LOOK); m++) {
         bool good = true;
         const int off = (goal[c] - here[c] % ANGLES + ANGLES) % ANGLES;
-        if (!small && c < frees && m >= TURN) good = off && (off > 12) == (m == BACK);  // else there is too much to look at
+        if (!small && !(tier & 4) && c < frees && m >= TURN) good = off && (off > 12) == (m == BACK);  // else there is too much to look at
         for (int k : upTo{bans}) good = good && (unsigned)banned[k] != edgeOf(c, m, n.move);
         body = part[c];
         if (good && runsOver(m, true)) put(i, c, m);
@@ -503,7 +502,7 @@ inline int pushOn(int crew, int base) {
     if (n >= 0 && (n += base) <= MOST_CHAIN) for (int k = base; k < n; k++) kept[k] = chain[k - base]; else n = -1;
   };
   if (!away || (away < 3 && roams < 99)) look(ALL, 3, rest);
-  else for (int tier = 0; tier < 3; tier++) for (int last = 0;;) {
+  else for (int tier = 0; tier < 4; tier++) for (int last = 0;;) {
     int aim = ALL;
     for (int j : upTo{frees}) if (far[j] > 0 && !(last >> j & 1) && (aim < 0 || far[j] < far[aim])) aim = j;
     if (aim < 0) break;
@@ -515,7 +514,7 @@ inline int pushOn(int crew, int base) {
       n = pushOn(wayCrew, n);
       if (trapsSet < 32) traps[trapsSet++] = lying(small);
       copy(pose, start);
-      if (n >= 0 || (tries == 2 && ends++)) return n;
+      if (n >= 0 || (tries == 2 && ends++ && dive < 6)) return n;
       if (exhausted && nodes > 9999) break;       // it has seen all that there is from there, and that is much the same from the next end
     }
   }
