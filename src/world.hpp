@@ -105,7 +105,7 @@ inline void settle() {
     if (shared && !me.id) me.moves = (me.moves + (me.phase == DEPOT ? 2 : 1)) & 7;  // elsewhere next time, at once if the depot failed
     if (me.errors || me.frame >= 32 || me.sx < 8) { me.sx = me.sy = MID; me.frame = me.id; me.errors = 0; }
     if (drop) { me.box = Rect{}; me.hash = me.whole = me.size = 0; }
-    me.x = me.sx; me.y = me.sy; me.epoch = me.epoch == 15 && me.roster == 15 ? 4 : (me.epoch + 1) & 15;  // Sokoban: four of them later patient again, but never as at first
+    me.x = me.sx; me.y = me.sy; me.epoch = me.epoch == 15 && (me.roster == 15 || me.family == PIANO) ? 4 : (me.epoch + 1) & 15;  // Sokoban: four of them later patient again, but never as at first
     me.phase = EXPLORE; me.why = NONE; me.last = me.T; me.born = me.T / WINDOW;
     me.trail = me.present = me.acks = me.abort = 0;
     me.plan = Plan{}; soko = Soko{};
@@ -198,7 +198,7 @@ inline void mark(int x, int y, int v) {
   if (!g) { g = v; changed = true; return; }
   // Sokoban, after a push or a reset, which keeps walls and goals: some walls are only a guess after a failed push; see warehouse().
   // And a tile of a crate that nobody could see has come along with the others.
-  if ((me.phase == SOKO && me.trail) || (me.epoch && me.roster == 15)) {
+  if ((me.phase == SOKO && me.trail) || (me.epoch && (me.roster == 15 || me.family == PIANO))) {
     v = v == WALL ? g : g == WALL ? v : g | v;
     changed |= v != g;
     g = v;

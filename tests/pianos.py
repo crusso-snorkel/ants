@@ -1,4 +1,4 @@
-"""Piano Movers boards with free pieces, for tests/unit/piano.cpp: development boards 36, 37, 40, 41, 44, 46, 47 and 50, and made-up ones with one piece."""
+"""Piano Movers boards with free pieces, for tests/unit/piano.cpp: development boards 36, 37, 40, 41, 44 and 46 to 50, and made-up ones with one piece."""
 import json, math, pathlib, random
 from check_solver import board
 KNOWN = {36: (["#########"] * 3, (7, 9, 90), (21, 9, 0)), 37: (["########"] * 2 + ["##......"] * 2, (9, 33, 90), (57, 8, 0))}  # shape, start, goal
@@ -72,7 +72,7 @@ SEVERAL = {40: (0, [(["###", "###", "##.", "##.", "###", "###"], (5, 10, 0), (14
            44: (1, [(ELL, (64, 9, 90), (16, 12, 0)), (["####", "####", "##..", "##..", "####", "####"], (47, 16, 0), (16, 15, 0)), (["########"] * 2 + ["..##...."] * 2, (29, 23, 0), (19, 14, 90)),
                     (["##...."] * 4 + ["######"] * 2, (6, 27, 0), (15, 17, 0)), (["####.."] * 2 + ["..##.."] * 2 + ["..####"] * 2, (26, 7, 0), (19, 17, 0))])}
 
-PINNED, MIRRORED = (46, 47, 50), ((46, 2), (46, 5), (46, 7), (47, 6), (47, 7), (50, 3), (50, 4))  # their pieces are listed with experiment 014, the pinned ones without a goal
+PINNED, MIRRORED = (46, 47, 48, 49, 50), ((46, 2), (46, 5), (46, 7), (47, 6), (47, 7), (48, 1), (49, 4), (49, 7), (50, 3), (50, 4))  # their pieces are listed with experiment 014, the pinned ones without a goal
 def pinned(task):
     scout = pathlib.Path(__file__).resolve().parent.parent / "experiments/014-sokoban-scout/piano.jsonl"
     return [(p["shape"], p["start"], (0, 0, -1) if p["pinned"] else p["goal"]) for b in map(json.loads, scout.open()) if b["task"] == task for p in b["pieces"]]
@@ -83,21 +83,22 @@ def mirrored(name, turns, rows, starts, pieces, how):
     def to(x, y):
         x, y = w - 1 - x if how & 1 else x, h - 1 - y if how & 2 else y
         return (y, x) if how & 4 else (x, y)
-    def pose(shape, new, p):                           # where new covers the same tiles; a middle between two tiles may be the other one now
+    def pose(shape, new, p, pin=False):                # where new covers the same tiles; a middle between two tiles may be the other one now, but a hinge stays if it can
         if p[2] < 0: return p
         want = {to(*q) for q in footprint(shape, p)}; x, y = to(*p[:2])
-        return next((q for a in range(0, 360, 15) for u in (0, 1, -1) for v in (0, 1, -1) for q in [(x + u, y + v, a)] if footprint(new, q) == want), None)
+        fits = [(x + u, y + v, a) for a in range(0, 360, 15) for u in (0, 1, -1) for v in (0, 1, -1) if footprint(new, (x + u, y + v, a)) == want]
+        return next((q for q in fits if q[:2] == (x, y)), fits[0]) if fits and pin else fits[0] if fits else None
     tiles = {to(x, y): rows[y][x] for y in range(h) for x in range(w)}; W, H = (h, w) if how & 4 else (w, h)
-    moved = [next(q for new in (s, [r[::-1] for r in s]) for q in [(new, pose(s, new, a), pose(s, new, b))] if None not in q) for s, a, b in pieces]
+    moved = [next(q for new in (s, [r[::-1] for r in s]) for q in [(new, pose(s, new, a, b[2] < 0), pose(s, new, b))] if None not in q) for s, a, b in pieces]
     return name, turns, ["".join(tiles[x, y] for x in range(W)) for y in range(H)], [to(*p) for p in starts], moved
 
 def refused():
-    """Boards of kinds that the solver does not know yet: nobody may push, paint or ask for a reset. Small pieces that touch, bars that begin askew, and a goal
+    """Boards of kinds that the solver does not know yet: nobody may push, paint or ask for a reset. Small pieces that touch where no goal shows how to cut them, bars that begin askew without a wall to hang in, and a goal
     in sight that no piece fits, next to a gate that would lead on."""
     hall = lambda w, h: ["#" * w] + ["#" + " " * (w - 2) + "#"] * (h - 2) + ["#" * w]
     square, three, gate = ["#" * 5] * 5, ["###"] * 3, [".....######"]; pin = (0, 0, -1)
     wall = [r[:20] + ("#" if y < 5 or y > 10 else " ") + r[21:] for y, r in enumerate(hall(40, 16))]
-    yield "touching", hall(40, 16), [[2, 13], [3, 13], [4, 13], [5, 13]], [(square, (5, 6, 0), (34, 6, 0)), (three, (12, 6, 0), (20, 3, 0)), (three, (15, 6, 0), (20, 11, 0)), (gate, (26, 2, 90), pin)]
+    yield "touching", hall(40, 16), [[2, 13], [3, 13], [4, 13], [5, 13]], [(square, (5, 6, 0), (34, 6, 0)), (three, (12, 6, 0), (20, 3, 0)), (["##"] * 2, (15, 6, 0), (20, 6, 0)), (gate, (26, 2, 90), pin)]
     yield "askew", hall(30, 20), [[2, 17], [3, 17], [4, 17], [5, 17]], [(square, (5, 6, 0), (24, 6, 0)), ([".########"], (15, 12, 315), pin)]
     yield "misfit", wall, [[2, 13], [3, 13], [4, 13], [5, 13]], [(square, (5, 6, 0), (14, 5, 0)), (three, (9, 12, 0), (30, 6, 0)), (gate, (20, 5, 90), pin)]
 
@@ -111,6 +112,9 @@ def games(seeds, several=()):
     for t in PINNED: b = board(t); yield f"piano{t}", many(f"piano{t}", 20000, b["map"], b["fixedStarts"], pinned(t))
     # Mirrored, other hinges are the likely ones, and other gates open first.
     for t, how in MIRRORED: b = board(t); yield f"piano{t}-{how}", many(*mirrored(f"piano{t}-{how}", 20000, b["map"], b["fixedStarts"], pinned(t), how))
+    # Two small ones that touch: the goals show how to cut them, and only the large one can push them.
+    square, three = ["#" * 5] * 5, ["###"] * 3
+    yield "touching", many("touching", 6000, ["#" * 40] + ["#" + " " * 38 + "#"] * 20 + ["#" * 40], [[2, 13], [3, 13], [4, 13], [5, 13]], [(square, (5, 6, 0), (34, 10, 0)), (three, (12, 6, 0), (20, 6, 0)), (three, (12, 9, 0), (16, 9, 0)), ([".....######"], (37, 7, 270), (0, 0, -1))])
     for seed in several: yield f"several{seed}", many(f"several{seed}", 12000, *made_up_many(seed))
     for seed in seeds: yield f"rooms{seed}", text(f"rooms{seed}", 6000, *made_up(seed, 30, 15 if seed % 4 == 3 else 90))
 

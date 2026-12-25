@@ -5,10 +5,30 @@
 static int places[IDS][2];
 inline Action meet();
 inline bool isPiece();
+
+// ---- A fifth ant ----
+// It is shut up in a room of its own. The first wall one tile thick, in reading order, with floor on both sides and no way from one to the other: ants beside it can
+// read each other. The one in the smaller room stays there all the time, at lodge, and is no more than a wall for the others. False: there is no such wall.
+constexpr int FIVE = 31;                          // a roster
+static int lodge, window;                         // the places on both sides
+inline bool bridge() {
+  for (int t : upTo{lodge ? 0 : S * S}) if (on(grid, t) == WALL) for (int d : {1, S}) {
+    const int a = t - d, b = t + d;
+    if (lodge || !freeFloor(a % S, a / S) || !freeFloor(b % S, b / S)) continue;
+    const int size = reach(a % S, a / S, freeFloor);
+    if (on(seen, b)) continue;
+    const bool less = size < reach(b % S, b / S, freeFloor);
+    lodge = less ? a : b; window = less ? b : a;
+  }
+  return lodge;
+}
+inline bool lodger(int i) { return me.family == PIANO && near[i].s.sync == 7; }  // no other ant ever has that number
 Action halt(int why);
 
 // Walks towards the nearest floor tile with an unknown neighbour, at most r away from (cx, cy). Returns false if there is none.
-inline bool explore(Action &out, int cx = 0, int cy = 0, int r = S) {
+// walls: also where nobody has looked behind a wall yet.
+inline bool explore(Action &out, int cx = 0, int cy = 0, int r = S, bool walls = false) {
+  const Rect box = knownBox();
   auto frontier = [&](int x, int y) {
     bool looks = edge(grid, x, y);
     // Piano: also what may be a piece's tile between it and a wall, for without it nobody knows the shape.
@@ -16,6 +36,7 @@ inline bool explore(Action &out, int cx = 0, int cy = 0, int r = S) {
       const int u = x - 2 + i % 5, v = y - 2 + i / 5;
       looks |= !grid[v][u] && startCrate(u + DX[k], v + DY[k]);
     }
+    for (int k : upTo{walls * 4}) if (const int u = x + 2 * DX[k], v = y + 2 * DY[k]; box.has(u, v)) looks |= !grid[v][u] && grid[y + DY[k]][x + DX[k]] == WALL;
     return looks && by(x, y, cx, cy, r);
   };
   auto open = [](int x, int y) { return freeFloor(x, y) && !crateAt(x, y); };
@@ -198,7 +219,24 @@ inline Action gather() {
   if (!me.whole) {
     if (explore(out)) return out;
     if (me.family == PIANO && !me.phase) {         // meet() comes a turn later, for this uses up the search
-      if (!me.epoch && !isPiece()) return halt(NOT_MAZE);  // later on it is one, and the maps are not the same before they meet
+      if (!me.epoch) {                            // later on it is one, and the maps are not the same before they meet
+        const bool good = isPiece();
+        auto either = [](int x, int y) { return y * S + x == lodge || y * S + x == window; };
+        auto near2 = [](int x, int y) { return by(x, y, lodge % S, lodge / S, 2); };
+        unlay();
+        lodge = 0;
+        if (me.roster > FIVE || !openMap() || (!good && me.T > 3000)) return halt(NOT_MAZE);
+        // Maybe some ants are behind a wall and know more. All look behind each wall, and then wait at the same one.
+        if (!good) return explore(out, 0, 0, S, true) ? out : bridge() ? towards(search(me.x, me.y, freeFloor, either)) : halt(NOT_MAZE);
+        // And whoever knows enough goes and sees if a fifth one is there, and that it knows enough, too: once they push, it would get lost.
+        if (me.T < 3000 && bridge()) {
+          auto whole = [](int at) { return search(at % S, at / S, freeFloor, [](int x, int y) { return edge(grid, x, y); }) < 0; };
+          bool ready = me.roster < 16 || (me.roster == FIVE && whole(lodge) && whole(window)), told = near2(me.x, me.y) && me.roster < 16;
+          for (int i : upTo{nears}) told |= lodger(i);
+          reach(me.x, me.y, freeFloor);
+          if (!ready || !(told || on(seen, lodge))) if (const int at = search(me.x, me.y, freeFloor, near2); at >= 0) return towards(at);
+        }
+      }
       me.phase = SOKO; soko.since = me.T;
       return out;
     }

@@ -53,7 +53,12 @@ inline bool allHome() {
 // place of 3 x 3 in reading order is, too, whatever frame they use. Around its middle all four see each other. If there is none, the
 // one with the most tiles, at least four; there nobody stays in the middle, which can be the only way through.
 inline Action meet() {
-  int gx = 0, gy = 0, hx = me.x, hy = me.y, agree = me.roster == 15;
+  const bool five = me.family == PIANO && me.roster == FIVE && bridge();
+  if (five) {
+    reach(me.x, me.y, freeFloor);
+    if (on(seen, lodge)) { soko.job = REST; me.sync = 7; me.trail = 1; return wait(); }  // it takes part in every reset, and in nothing else
+  }
+  int gx = 0, gy = 0, hx = me.x, hy = me.y, agree = five || me.roster == 15;
   int best = 3;
   each([&](int x, int y) {
     int n = 0;
@@ -62,10 +67,11 @@ inline Action meet() {
   });
   for (int i : upTo{nears}) {
     const State &o = near[i].s;
+    if (five && (lodger(i) || !on(seen, (me.y + near[i].v) * S + me.x + near[i].u))) continue;
     if (o.noticed - 1u < me.noticed - 1u) { me.noticed = o.noticed; me.wrong = o.wrong; }  // Piano: the first who did, and 0 is nobody
     if (o.noticed == me.noticed) me.wrong |= o.wrong;  // in the same turn: what either of them has ruled out
     if (soko.crates && (nearSoko[i].job == REST || o.phase == LOST)) soko.job = REST;  // it knows that this attempt has failed
-    if (o.phase != SOKO || nearSoko[i].job || o.frame != me.frame || o.hash != me.hash || o.roster != 15 || (me.family == PIANO && o.act)) continue;  // Piano: whoever walks may be out of someone's sight now
+    if (o.phase != SOKO || nearSoko[i].job || o.frame != me.frame || o.hash != me.hash || o.roster != me.roster || (me.family == PIANO && o.act)) continue;  // Piano: whoever walks may be out of someone's sight now
     agree++; me.trail |= o.trail;                 // or some would wait longer than others
     if (!o.id) { hx += near[i].u; hy += near[i].v; }  // all count from ant 0
     if (nearSoko[i].since > soko.since) soko.since = nearSoko[i].since;
@@ -101,7 +107,11 @@ inline Action meet() {
 // After the first plan: the legs one after the other, exactly as planned.
 inline Action warehouse() {
   // All four come to think so in the same turn. If one of them has seen something else, it is not true, and nobody waits any longer.
-  if (soko.job == SOLVED) for (int i : upTo{nears}) if (nearSoko[i].job != SOLVED) soko.job = REST;
+  if (me.family == PIANO && me.sync == 7) {       // the fifth ant is done when it sees that the others are
+    for (int i : upTo{nears}) if (nearSoko[i].job == SOLVED) return done();
+    return openMap() && bridge() ? towards(search(me.x, me.y, freeFloor, [](int x, int y) { return y * S + x == lodge; })) : wait();
+  }
+  if (soko.job == SOLVED) for (int i : upTo{nears}) if (nearSoko[i].job != SOLVED && !lodger(i)) soko.job = REST;
   if (soko.job == SOLVED) return done();
   if (me.family == PIANO) return haul();
   if (soko.job == PUSHING && (!openMap() || !tellApart())) soko.job = REST;

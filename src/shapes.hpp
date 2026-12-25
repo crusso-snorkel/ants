@@ -9,7 +9,7 @@ constexpr int ANGLES = 24, MOST_AREA = 800, MOST_CHAIN = 4096;
 struct Mask { int n; short at[MOST_AREA]; };      // Piano: tiles, as y * S + x from the pivot
 constexpr int MOST_WIDE = 32;
 struct Body {                                     // the diagram of a piece
-  int w, h;
+  int w, h, listed;                               // where the lists of its tiles are, see seekGroup(). 0: there are none
   unsigned char bits[MOST_WIDE * MOST_WIDE / 8];
   bool on(int i) const { return bits[i / 8] >> i % 8 & 1; }
   void add(int i) { bits[i / 8] |= 1 << i % 8; }

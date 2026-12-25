@@ -73,7 +73,7 @@ template <class W> static std::vector<Pose> contact(const std::vector<std::vecto
   }
   return next;
 }
-static void several(); static void reviewed(); static void pinned(); static void locked();
+static void several(); static void reviewed(); static void pinned(); static void locked(); static void pushed();
 static int arrivals = 0;                           // places that are out only because something swings in where the ant would step to
 // One case of tests/piano_reference.mjs: what a piece strikes and sets off. shove() must do as the kit does, and so must contact() below.
 static int touch(int n) {
@@ -136,6 +136,7 @@ static int rules() {
   reviewed();
   pinned();
   locked();
+  pushed();
   // The memory: what a mover writes is read back, and never needs more than planned for.
   for (int legs : {0, 1, 60}) for (int wrong : {0, (int)0x9000d00b}) {
     State s{}, r{}; Soko a{}, c{}; s.family = PIANO; s.phase = SOKO; s.act = WALK; s.box = {400, 401, 60, 50}; s.cx = 412; s.cy = 477; const int count = legs ? 5 : 1; s.wrong = wrong; s.roster = 15; s.fill = 3; s.begun = 19999; s.slot = 3; s.leg = legs / 2; s.legs = legs; s.pushed = 30;
@@ -207,7 +208,7 @@ static int games(bool loud) {
           f.role = pad.count({x, y}); f.paint = colour[y][x]; f.object = stuck.count({x, y}) ? 3 : piece.count({x, y}) ? 6 : 0;
           for (int j = 0; j < n; j++) if (at[j] == std::make_pair(x, y)) { f.object = 4; f.ant = j; }
         }
-        current = i; grownPages = addedSize = forms = 0; added = nullptr; soko = Soko{}; for (auto &k : nearSoko) k = Soko{}; me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0; wipe(grid);
+        current = i; grownPages = addedSize = forms = lodge = 0; added = nullptr; soko = Soko{}; for (auto &k : nearSoko) k = Soko{}; me = State{}; opened = changed = moved = false; baseX = baseY = nears = 0; wipe(grid);
         const auto t0 = std::chrono::steady_clock::now();
         act[i] = step();
         if (i == 1 && t >= quits && soko.job == PUSHING) { quits = 1 << 30; soko.job = REST; me.act = STAY; act[i] = finish(wait()); }
@@ -481,7 +482,7 @@ static void pinned() {
     gates = crowd = 0; CHECK(addGate(i) && gate[0].n > 1 && gate[0].all == 7 && gates == 1);
     for (int s = 0; s < gate[0].n; s++) CHECK(gate[0].angle[s][0] == gate[0].angle[s][2] && (gate[0].angle[s][0] + gate[0].angle[s][1]) % ANGLES == 0);
   }
-  // What this is not for yet is refused as a whole: squares that touch, and bars that begin askew.
+  // What this is not for is refused as a whole: a patch that no goal shows how to cut, and a slanting bar without a wall to hang in.
   draw({"##########", "#        #", "# 000111 #", "# 000111 #", "# 000111 #", "#        #", "##########"}); CHECK(!findPieces(0));
   draw({"##########", "# 0      #", "# 00     #", "#  00    #", "#   00   #", "#    0   #", "##########"}); CHECK(!findPieces(0));
 
@@ -642,5 +643,75 @@ static void locked() {
   }
   me = State{}; opened = false;
   printf("piano: the reviewed cases of pinned pieces, %d places that something swings in behind\n", arrivals);
+}
+// Small pieces that only others can push, bars that begin askew, and a fifth ant.
+static void pushed() {
+  auto fresh = [](const std::vector<std::string> &rows) { draw(rows); grownPages = addedSize = trapsSet = lodge = bans = 0; added = nullptr; budget = 1 << 20; me.box = knownBox(); return findPieces(me.epoch); };
+  auto tile = [](int x, int y) { return (40 + y) * S + 40 + x; };
+  // A bar at 45 degrees hangs where a wall is on both sides of it, whichever way it slants. Half a turn further it covers the same tiles: each reset tries another.
+  for (int how : {0, 1}) {
+    std::vector<std::string> rows(17, "#" + std::string(19, ' ') + "#"); rows.front() = rows.back() = std::string(21, '#'); for (auto &r : rows) r[10] = '#';
+    for (int k = -3; k <= 3; k++) rows[8 + k][how ? 10 - k : 10 + k] = '0';
+    std::set<int> angles;
+    for (int epoch : {0, 1, 2}) {
+      draw(rows); me.epoch = epoch; CHECK(findPieces(0) && pieces == 1 && !frees && pose[0] / ANGLES == tile(10, 8) && lies(0, pose[0]) == at(rows, '0'));
+      angles.insert(pose[0] % ANGLES); CHECK(epoch != 2 || pose[0] % ANGLES == (how ? 21 : 3)); const Patch before = lies(0, pose[0]); CHECK((shove(0, TURN) || shove(0, BACK)) && lies(0, pose[0]) != before);
+    }
+    CHECK(angles.size() == 2);
+    rows[7][10] = rows[9][10] = ' '; draw(rows); CHECK(!findPieces(0));  // it hangs nowhere
+  }
+  // Pieces that touch are cut as the goals show it, and those that are alike have one kind. If no goal shows how, nothing is.
+  {
+    std::vector<std::string> rows{"####################################", "#                                  #", "#                                  #", "#  AAAAA                           #", "#  AAAAA                        0  #", "#  AAAAA  BBB     ...           0  #", "#  AAAAA  BBB     ...           0  #", "#  AAAAA  BBB     ...           0  #", "#         CCC ...               0  #", "#         CCC ...       .....   0  #", "#         CCC ...       .....      #", "#                       .....      #", "#                       .....      #", "#                       .....      #", "#                                  #", "#                                  #", "#                                  #", "#                                  #", "#                                  #", "#                                  #", "#                                  #", "#                                  #", "####################################"};
+    CHECK(fresh(rows) && pieces == 4 && frees == 3); for (int i : {0, 1, 2}) CHECK(lies(i, pose[i]) == at(rows, 'A' + i));
+    CHECK(!passive(0) && passive(1) && passive(2) && !passive(3) && kindOf[1] == 1 && kindOf[2] == 1 && kindOf[0] == 0 && findSlots());
+    CHECK(goal[1] < goal[2] && goal[1] % ANGLES == pose[1] % ANGLES);           // one way to give the goals to them, and not two
+    const unsigned key = edgeOf(0, 0, 0); std::swap(pose[1], pose[2]); CHECK(edgeOf(0, 0, 0) == key); std::swap(pose[1], pose[2]); pose[1]++; CHECK(edgeOf(0, 0, 0) != key); pose[1]--;
+    // The plan: only what the ants can push is pushed, each push works, nobody stands where something goes, and in the end all are home.
+    int was[MOST_PIECES], crew = tile(2, 14), all = 0; copy(was, pose);
+    for (int stage = 0; stage < 9; stage++) {
+      budget = 1 << 20; const int n = nextMoves(crew); CHECK(n >= 0 && !memcmp(pose, was, sizeof was)); if (!n) break;
+      for (int k = 0; k < n; k++, all++) {
+        const int c = chain[k] >> 3, m = chain[k] & 7; CHECK(!passive(c));
+        setDown(c); walkFrom(crew); CHECK(takePlaces(pose[c], m, false, true) != NONE_BEST);
+        for (int i : upTo{m < TURN ? 4 : 2}) CHECK(on(seen, to[i]) && !on(solid, to[i]));
+        crew = to[0] + stepTo(m); CHECK(shove(c, m));
+      }
+      crew = wayCrew; copy(was, pose);
+    }
+    CHECK(all > 5); for (int i : {0, 1, 2}) CHECK(covered(i));
+    for (const Body &b : part) CHECK(!b.listed);
+    for (auto &r : rows) for (int x = 14; x < 21; x++) if (r[x] == '.') r[x] = ' ';
+    CHECK(!fresh(rows) || !findSlots());
+  }
+  // The lists of tiles say what the shapes say.
+  { CHECK(fresh({"####################", "#                  #", "#  AAAAA      ...  #", "#  AAAAA   0  ...  #", "#  AAAAA   0  ...  #", "#  AAAAA   0       #", "#  AAAAA   0  BBB  #", "#          0  BBB  #", "#     .....0  BBB  #", "#     .....        #", "#     .....        #", "#     .....        #", "#     .....        #", "####################"}));
+    std::vector<Patch> plain; for (int i : upTo{pieces}) for (int a : upTo{ANGLES}) plain.push_back(lies(i, pose[i] / ANGLES * ANGLES + a));
+    CHECK(findSlots() && survey()); for (int i : upTo{pieces}) for (int a : upTo{ANGLES}) CHECK(part[i].listed && lies(i, pose[i] / ANGLES * ANGLES + a) == plain[i * ANGLES + a]);
+    for (int j : upTo{frees}) if (passive(j)) CHECK(fieldAt(j, goal[j]) == 0 && fieldAt(j, pose[j]) > 0);
+    unlist(); }
+
+  // Five ants: a room of its own behind a wall one tile thick. The one in the smaller room stays, whatever its number is, and the others count from 0 to 3.
+  {
+    std::vector<std::string> rows{"####################################", "#                                  #", "#                                  #", "#  AAAAA                         0 #", "#  AAAAA                         0 #", "#  AAAAA                         0 #", "#  AAAAA                         0 #", "#  AAAAA                         0 #", "#                                  #", "#           BBB     ...   .....    #", "#           BBB     ...   .....    #", "#           BBB     ...   .....    #", "#                         .....    #", "#                         .....    #", "#                                  #", "#                                  #", "#                                  #", "#                                  #", "#                                  #", "#                                  #", "#######                            #", "#     #                            #", "#     #                            #", "####################################"};
+    for (int inside_ = 0; inside_ < 5; inside_++) for (int mine = 0; mine < 5; mine++) if (mine != inside_) {
+      draw(rows); grownPages = addedSize = trapsSet = lodge = bans = 0; added = nullptr; me.id = mine; me.roster = FIVE; me.phase = SOKO; me.box = knownBox(); me.size = 200; me.T = 500; soko = Soko{};
+      CHECK(bridge() && lodge == tile(1, 21) && window == tile(1, 19));
+      const int places_[5] = {tile(8, 16), tile(9, 16), tile(8, 17), tile(9, 17), tile(10, 17)};
+      nears = 0; for (int i = 0; i < 5; i++) { const int p = i == inside_ ? tile(1, 21) : places_[i]; if (i == mine) { me.x = p % S; me.y = p / S; } }
+      for (int i = 0; i < 5; i++) if (i != mine) { const int p = i == inside_ ? tile(1, 21) : places_[i]; Neighbour &n = near[nears]; n = Neighbour{}; n.s.id = i; n.u = p % S - me.x; n.v = p / S - me.y; n.s.family = PIANO; n.s.sync = i == inside_ ? 7 : 0; nearSoko[nears++] = Soko{}; }
+      CHECK(beginHaul() && soko.job == PUSHING && me.slot == mine - (mine > inside_) && on(grid, lodge) == WALL);
+      CHECK(moveOf(me.legs - 1) == LOOK && soko.len[me.legs - 1] == SHOWN || me.legs > 2);
+      for (int i : upTo{nears}) CHECK(lodger(i) == (near[i].s.id == inside_));
+    }
+    // One too few, or a sixth: nothing begins.
+    nears = 2; CHECK(!beginHaul()); me.roster = 63; lodge = 0; CHECK(me.roster > FIVE);
+    // It is done in the turn in which it sees that they are, and otherwise asks for a reset in every window.
+    me = State{}; me.family = PIANO; me.phase = SOKO; me.sync = 7; me.trail = 1; me.roster = FIVE; soko = Soko{}; soko.job = REST; opened = false; nears = 1; near[0] = Neighbour{}; nearSoko[0] = Soko{};
+    nearSoko[0].job = SOLVED; CHECK(warehouse() == done()); nearSoko[0].job = PUSHING; CHECK(!(warehouse() == done()));
+    me.T = 2 * WINDOW - 1; CHECK(joinsWindow()); nears = 0;
+  }
+  lodge = 0; me = State{}; soko = Soko{}; opened = false;
+  printf("piano: pieces that others push, bars askew, and a fifth ant\n");
 }
 int main(int n, char **all) { return n > 1 ? games(all[1][0] == 'v') : rules(); }

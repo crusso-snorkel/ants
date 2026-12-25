@@ -5,9 +5,8 @@
 #include "pins.hpp"
 #include "crew.hpp"
 
-constexpr int IDEAS = 16, HALF = 1 << 15, HAUL_BITS = 435;  // the most that anything but legs, poses and map can need, 31 of it for me.wrong
-static int failed[8][4], fails,                          // places for the move at hand that they could not walk to
-    doubt,                                        // the pieces that a look is for
+constexpr int SHOWN = 10, IDEAS = 16, HALF = 1 << 15, HAUL_BITS = 435;  // the most that anything but legs, poses and map can need, 31 of it for me.wrong
+static int doubt,                                 // the pieces that a look is for. 0: that is for the fifth ant, which has to see one of them
     who,                                          // the piece that moves
     trapped;                                      // someone cannot get to the others any more
 
@@ -72,7 +71,7 @@ inline int takePlaces(int pose, int m, bool all, bool along) {
   // The rest: near, out of the way, and if neither pusher sees a tile that changes, then the third one does.
   wipe(news);                                     // when they look: all that tells where the pieces are, else only what is new
   for (int i : upTo{turns ? 0 : frees}) if (doubt >> i & 1) for (int k : upTo{6}) tells(i, k);
-  if (turns) tells(hand, m);
+  if (turns) tells(hand, m); else if (!doubt) on(news, lodge) = 1;
   auto sees = [&](int q, bool erase) {
     int all = 0;
     for (int i : upTo{25}) { auto &t = news[q / S - 2 + i / 5][q % S - 2 + i % 5]; all += !!t; if (erase) t = 0; }
@@ -113,7 +112,7 @@ inline bool getReady(int pose, int m) {
     copy(failed[fails], to);
   }
   fails = 0;
-  if (!good && m == LOOK) { copy(to, from); good = rehearseWalk(); }  // a piece at home may keep them apart: then from where they are
+  if (!good && m == LOOK && doubt) { copy(to, from); good = rehearseWalk(); }  // a piece at home may keep them apart: then from where they are
   return good;
 }
 
@@ -300,10 +299,6 @@ inline int pushOut(int b, int crew, bool more = false) {
   copy(pose, start);
   return -1;
 }
-// Two maps that last while others are searched: tiles to keep off, and a bit for each pose.
-inline bool (&keepOff())[S][S] { return *(bool (*)[S][S])&scratch; }
-inline unsigned char &roomy(int pose) { return ((unsigned char *)&scratch)[S * S + pose / 8]; }
-static_assert(sizeof scratch >= S * S + POSES / 8);
 // No piece can go home without shutting another one out, or one is in the way: piece q makes room for piece c. It goes to the nearest pose that is
 // off all that c runs over, gates too, and from which it can still get home when c is there. Good for that are the poses that it can get to from its goal
 // then, the nearest ones if there are too many, and only a search from there tells for sure.
@@ -423,6 +418,10 @@ inline int openUp(int crew) {
 // What to do next: how many moves in chain[], or -1. First those that could not get home if they were alone.
 inline int nextMoves(int crew) {
   bool all = pieces > 1;
+  for (int i : upTo{frees}) if (pieces > frees && passive(i)) {
+    for (int j : upTo{frees}) if (!covered(j)) return pushHome(crew);
+    return who = 0;
+  }
   for (int i : upTo{frees}) if (pieces > 1 && pose[i] != goal[i]) {
     all = false;
     if (pieces > frees) break;
@@ -490,8 +489,8 @@ inline bool planHaul() {
       if (m == LOOK && (ready || k)) {            // a second look is worth a try, but not a must
         if (ready) for (int i : upTo{frees}) if (left >> i & 1 && !untold(i)) left ^= 1 << i;
         if (k) left &= ~doubt;
-        if (ready) { n = k ? 2 + __builtin_ctz(doubt) : 1; copy(from, to); } else me.legs--;
-        if (left) chain[steps++] = chain[k];
+        if (ready) { n = !doubt ? SHOWN : k ? 2 + __builtin_ctz(doubt) : 1; copy(from, to); } else me.legs--;
+        if (left || (doubt && me.roster == FIVE)) chain[steps++] = chain[k];
         doubt = left & -left;
         continue;
       }
@@ -513,7 +512,7 @@ inline int moveOf(int leg) { return soko.stand[leg] & 7; }
 inline bool setOff(int when) {
   if (pieces > frees) who = soko.stand[me.leg] >> 3;
   const int at = pose[who] / ANGLES, len = soko.len[me.leg];
-  doubt = len > 1 ? 1 << (len - 2 & 7) : ~0;
+  doubt = moveOf(me.leg) < LOOK || len < 2 ? ~0 : len == SHOWN ? 0 : 1 << (len - 2);
   setDown(who);
   if (!getReady(pose[who], moveOf(me.leg))) return false;
   for (int i : upTo{4}) { soko.place[i] = from[i] - at + HALF; soko.place[4 + i] = to[i] - at + HALF; }
@@ -539,9 +538,16 @@ inline bool isPiece() {
 }
 // All four see each other, and have the same map. False: nothing to be done with this board.
 inline bool beginHaul() {
-  if (me.id > 3) return false;                    // four of them, and nobody else
-  from[me.id] = me.y * S + me.x;
-  for (int i : upTo{nears}) if (near[i].s.id < 4) from[near[i].s.id] = (me.y + near[i].v) * S + me.x + near[i].u;
+  int crew = me.roster & FIVE;                    // four of them, and nobody else. With a fifth: all that are here
+  if (crew == FIVE) {
+    reach(me.x, me.y, freeFloor);
+    crew = 1 << me.id;
+    for (int i : upTo{nears}) crew |= on(seen, (me.y + near[i].v) * S + me.x + near[i].u) << near[i].s.id;
+  }
+  if (count(crew) != 4 || me.id > 4) return false;
+  auto slotOf = [&](int id) { return count(crew & ((1 << id) - 1)); };
+  for (int i : upTo{nears}) if (const int id = near[i].s.id; id < 5 && crew >> id & 1) from[slotOf(id)] = (me.y + near[i].v) * S + me.x + near[i].u;
+  from[slotOf(me.id)] = me.y * S + me.x;
   me.noticed = 0;
   for (int i : upTo{IDEAS}) {
     const int idea = (i + me.epoch) % IDEAS;      // the next one first after each reset, but none that has been wrong
@@ -549,7 +555,7 @@ inline bool beginHaul() {
     if (pieces > 1 || !frees) { if (i) break; }
     else if (me.wrong >> idea & 1) continue;
     if (!planHaul()) continue;
-    me.slot = me.id; me.trail = 1;
+    me.slot = slotOf(me.id); me.trail = 1;
     soko.how = idea; soko.job = PUSHING;
     noted(wait());
     return setOff(me.T + 1);
@@ -637,7 +643,7 @@ inline bool looksOn() {
   return frontier();
 }
 inline Action haul() {
-  if (soko.job == PUSHING) for (int i : upTo{nears}) if (nearSoko[i].job == REST) soko.job = REST;
+  if (soko.job == PUSHING) for (int i : upTo{nears}) if (nearSoko[i].job == REST && !lodger(i)) soko.job = REST;
   if (soko.job != PUSHING) return wait();
   if (!openMap() || !findPieces(soko.how)) { soko.job = REST; return wait(); }
   const int at = me.cy * S + me.cx, here = me.y * S + me.x, m = moveOf(me.leg), len = soko.len[me.leg];
