@@ -4,11 +4,12 @@
 units  the map coder, the memory, odd neighbours, resets, late ants
 plan   plans every development maze and replays each push
 piano  the geometry and rules of Piano Movers against the kit's own (needs node), and whole games with one free piece or a few
+short  the program as it is uploaded compiles under the sanitizers, and comes out the same whatever order Python gives its sets
 game   whole games: development mazes, big teams, made-up mazes, made-up Sokoban boards, and noise that no memory can hold
 
   python3 tests/test_units.py [PART PARTS]          every PARTS-th job, so that parts can run at the same time
 """
-import concurrent.futures, json, pathlib, random, subprocess, sys, tempfile
+import concurrent.futures, json, os, pathlib, random, subprocess, sys, tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE)]
 import pianos, replay, warehouses
@@ -81,8 +82,21 @@ MADE_UP = [(200, "irr", "hall", 24, 3), (202, "tight", "hall", 24, 3), (30, "tig
 PIANOS = (0, 1, 2, 4, 5, 8, 9, 19, 23, 24, 38, 51, 88)  # seeds for pianos.py. 23 and 51 start askew; 19, 24, 38 and 88 need more than one idea of the piece
 SEVERAL = (1, 7, 12, 15, 30)                         # with two or three pieces: in 1 and 7 one can shut another out, and 12, 15 and 30 need more than one idea
 
+def short(tmp):
+    """What is wrong with the short program, or nothing. That the names for runs stand for the same tokens is proven in every build."""
+    make = "import sys; sys.path.insert(0, sys.argv[1]); from build import shorten; sys.stdout.write(shorten()[0])"
+    def text(seed): return subprocess.run([sys.executable, "-c", make, HERE.parent / "tools"], env={**os.environ, "PYTHONHASHSEED": seed}, text=True, capture_output=True, check=True).stdout
+    with concurrent.futures.ThreadPoolExecutor(2) as pool: full, again = pool.map(text, "12")
+    if full != again: return "it depends on the order of a set"
+    program = pathlib.Path(tmp) / "short.cpp"; program.write_text(full)
+    r = subprocess.run(["clang++", "-std=c++17", "-w", *SANITIZE, "-D__builtin_wasm_memory_grow(m,p)=(-1L)", "-I", replay.KIT / "services/engine/engine/cpp",
+                        "-include", "ants.hpp", "-c", program, "-o", f"{tmp}/short.o"], text=True, capture_output=True)
+    if not r.returncode: print(f"short: {len(full.encode())} bytes, compiled under the sanitizers")
+    return r.stderr
+
 def run(job):
     kind, tool, text = job
+    if kind == "short": wrong = short(tool); return kind, bool(wrong), "", wrong or ""
     try: r = subprocess.run([tool] + ["games"] * (kind == "pianos"), input=text, text=True, capture_output=True, timeout=1500)
     except subprocess.TimeoutExpired: return kind, -1, "", f"no end after 1500 seconds: {text[:60]!r}"
     return kind, r.returncode, r.stdout, r.stderr
@@ -94,6 +108,7 @@ if __name__ == "__main__":
         list(pool.map(lambda n: replay.compile_unit(n, tools[n], *SANITIZE), tools))
         cases = list(games())
         jobs = [("units", tools["units"], ""), ("plan", tools["plan"], "\n".join([str(len(MAZES))] + [l for t in MAZES for l in lines(f"maze{t}", board(t))]) + "\n")]
+        jobs.append(("short", tmp, ""))
         jobs.append(("piano", tools["piano"], subprocess.run(["node", HERE / "piano_reference.mjs"], text=True, capture_output=True, check=True).stdout))
         jobs += [("pianos", tools["piano"], text) for _, text in pianos.games(PIANOS, SEVERAL)]
         jobs += [("game", tools["game"], "\n".join(["1"] + lines(n, b, turns)) + "\n") for n, b, turns, _ in cases]

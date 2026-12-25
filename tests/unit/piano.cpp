@@ -28,7 +28,7 @@ static void useBody(const std::vector<std::string> &s) {
   for (int a = 0; a < ANGLES; a++) { still[a].n = swept[a].n = 0; footprint(a * 15, [&](int t) { still[a].at[still[a].n++] = t; }); }
 }
 static Patch tilesOf(const Mask &m) { Patch t; for (int i = 0; i < m.n; i++) { int at = m.at[i] + 80 * S + 80; t.insert({at % S - 80, at / S - 80}); } CHECK((int)t.size() == m.n); return t; }
-static void several();
+static void several(); static void reviewed();
 static int rules() {
   std::string word; int shapes_ = 0, pushes = 0, slid = 0, spun = 0;
   while (std::cin >> word && word != "end") {
@@ -60,6 +60,7 @@ static int rules() {
   CHECK(!spinOf(4, 4) && spinOf(5, 4) == 1 && spinOf(-5, 4) == -1 && !spinOf(2, 2) && spinOf(3, 2) == 1 && spinOf(1, 2, 0) == 1 && !spinOf(0, 2, 0));
   printf("piano: %d shapes at 360 angles and 48 turns, %d pushes (%d slides, %d turns), as in the kit\n", shapes_, pushes, slid, spun);
   several();
+  reviewed();
   // The memory: what a mover writes is read back, and never needs more than planned for.
   for (int legs : {0, 1, 60}) {
     State s{}, r{}; Soko a{}, c{}; s.family = PIANO; s.phase = SOKO; s.act = WALK; s.box = {400, 401, 60, 50}; s.cx = 412; s.cy = 477; const int count = legs ? 5 : 1; s.wrong = (int)0x9000d00b; s.begun = 19999; s.slot = 3; s.leg = legs / 2; s.legs = legs; s.pushed = 30;
@@ -220,7 +221,9 @@ static void several() {
   draw({"############", "#AA BB CC  #", "#AA BB CC  #", "############"}); CHECK(findPieces(0) && shove(0, 1) && shove(0, 1) && shove(0, 1));
   CHECK(pose[0] == began[0] + 3 * ANGLES && pose[1] == began[1] + 2 * ANGLES && pose[2] == began[2] + ANGLES && shove(0, 1) && !shove(0, 1));
   // Exact cover: a square of five fives, a ring, and what does not fit.
-  auto packed = [&](const std::vector<std::string> &rows) {
+  auto packed = [&](std::vector<std::string> rows) {
+    for (auto &r : rows) r += std::string(12, ' ');       // floor to slide out to
+    rows.resize(rows.size() + 12, std::string(rows[0].size(), ' '));
     draw(rows); CHECK(findPieces(0)); if (!findSlots()) return false;
     Patch all; size_t sum = 0;
     for (int i = 0; i < pieces; i++) { const Patch t = lies(i, goal[i]); sum += t.size(); all.insert(t.begin(), t.end()); CHECK(goal[i] % 6 == 0); }
@@ -251,7 +254,13 @@ static void several() {
     hall.push_back(std::string(30, '#'));
     draw(hall); grownPages = addedSize = 0; added = nullptr; me.size = 60;
     CHECK(findPieces(0) && findSlots()); for (int i = 0; i < 4; i++) from[i] = (41 + i) * S + 65;
-    budget = 1 << 20; CHECK(!freed(1, from[0]) && freed(0, from[0]));
+    budget = 1 << 20; CHECK(!freed(1, from[0]) && exhausted && freed(0, from[0]));
+    // Without memory, or if the patience ends anywhere on the way, there is no plan, and nothing has moved.
+    int was[MOST_PIECES]; copy(was, pose);
+    auto helped = [&](int patience) { budget = patience; const int n = pushOut(1, from[0], low); haste = 1; return n; };
+    const int full = 1 << 20, moves = helped(full), used = full - budget; CHECK(moves > 0 && !memcmp(was, pose, sizeof was));
+    for (int less : {0, 1, 2, 5, 9, used / 3, used / 2, used - 1}) { CHECK((helped(used - less) > 0) == !less && !memcmp(was, pose, sizeof was)); if (less > 1 && less < used / 3) CHECK(!exhausted); }
+    grownPages = addedSize = 0; added = nullptr; grownMost = 0; CHECK(helped(full) < 0 && !exhausted && !memcmp(was, pose, sizeof was)); grownMost = 224; grownPages = addedSize = 0; added = nullptr;
     for (int plan = 0; plan <= low; plan++) {
       CHECK(pose[1] != goal[1] && planHaul());
       for (int l = 0; l < me.legs; l++) for (int k = 0; k < soko.len[l]; k++) { const int m = soko.stand[l] >> 2; if (m < TURN) CHECK(shove(who, m)); else pose[who] = turned(pose[who], m); }
@@ -260,5 +269,93 @@ static void several() {
     CHECK(pose[1] == goal[1]);
   }
   printf("piano: several pieces are found, pushed, packed and planned for\n");
+}
+// What was wrong in the first planner for several pieces, one by one.
+static void reviewed() {
+  auto fresh = [](std::vector<std::string> rows) {  // a hall of 24 with these rows in it
+    for (auto &r : rows) { r.resize(22, ' '); r = "#" + r + "#"; }
+    rows.insert(rows.begin(), std::string(24, '#')); rows.push_back(std::string(24, '#'));
+    draw(rows); grownPages = addedSize = 0; added = nullptr; fails = bans = who = 0; doubt = ~0; me.size = 60; soko = Soko{}; CHECK(findPieces(0));
+  };
+  auto tile = [](int x, int y) { return (41 + y) * S + 41 + x; };  // in the hall
+  auto look = [](int x, int y) {                  // what an ant there sees if the pieces are where pose[] says
+    me.x = 41 + x; me.y = 41 + y;
+    for (int v = 0; v < 5; v++) for (int u = 0; u < 5; u++) view[v][u] = floorAt(me.x + u - 2, me.y + v - 2) ? Object::Empty : Object::Wall;
+    for (int i = 0; i < pieces; i++) tilesOf(i, pose[i], [](int t) { if (inView(t % S, t / S)) view[t / S - me.y + 2][t % S - me.x + 2] = Object::BlockA; });
+  };
+  int was[MOST_PIECES];
+
+  // A push that fails moves nothing; and no piece is ever looked up off the map.
+  fresh({"AA BB CC", "AA BB CC"});
+  while (shove(0, 1)) {}
+  copy(was, pose); CHECK(!shove(0, 1) && !shove(0, 0) && !memcmp(was, pose, sizeof was) && pose[1] == pose[0] + 2 * ANGLES);
+  for (int corner : {S, 2 * S - 1, (S - 1) * S, S * S - 1}) for (int d = 0; d < 4; d++) { copy(pose, began); pose[1] = corner * ANGLES + 1; setDown(1); lay(pose[1], false); CHECK(!shove(1, d) && pose[1] == corner * ANGLES + 1 && pose[0] == began[0]); }
+
+  // The hook goes along with the bar, and its end lies right behind the uppermost place to push from: nobody may stand there.
+  fresh({"  BBBBB", "  B   B", "  B   B", "      B", "", "", "", "", "          AA", "          AA", "          AA", "          AA", "          AA"});
+  pose[1] += (-6 * S - 6) * ANGLES; setDown(1); reach(41, 51, notSolid);
+  auto uses = [&](int q) { return std::count(to, to + 4, q); };
+  CHECK(!canMove(pose[1], 1, fixed) && takePlaces(pose[1], 1, false) < NONE_BEST && uses(tile(3, 2)));
+  copy(was, pose); CHECK(takePlaces(pose[1], 1, false, true) < NONE_BEST && !uses(tile(3, 2)) && !memcmp(was, pose, sizeof was));
+  CHECK(shove(1, 1)); for (int i = 0; i < 2; i++) tilesOf(i, pose[i], [&](int t) { CHECK(!uses(t)); });
+
+  // If they cannot walk to the best places, there are others, for a push and for a turn; and a ban holds for one piece and one way to come there.
+  for (int m : {1, (int)TURN}) {
+    fresh({"", "", "    AA    BB", "    AA    BB", "    AA", "    AA", "    AA"}); setDown(0); for (int i = 0; i < 4; i++) from[i] = tile(i, 6);
+    reach(from[0] % S, from[0] / S, notSolid); CHECK(takePlaces(pose[0], m, false) < NONE_BEST); copy(failed[0], to); fails = 1;
+    CHECK(takePlaces(pose[0], m, false) < NONE_BEST && memcmp(failed[0], to, m < TURN ? sizeof to : sizeof to / 2)); fails = 0;
+    CHECK(getReady(pose[0], m) && !fails);
+  }
+  { const int a = edgeOf(pose[0], 1, 1), b = edgeOf(pose[0], 1, LOOK), top = edgeOf(S * S * ANGLES - 1, 5, LOOK); setDown(1); CHECK(a != b && a >> 3 == b >> 3 && edgeOf(pose[0], 1, 1) != a && top > 0); }
+
+  // A piece cannot slide out through walls: at the end of a dead end the inner one goes in first.
+  { std::vector<std::string> end{std::string(22, '#'), "      AA  BB", "      AA  BB", std::string(22, '#')}; fresh(end); }
+  for (int g : {0, 1, 2, 3}) for (int y : {1, 2}) grid[41 + y][41 + g] |= GOAL;
+  goal[0] = began[0] - 6 * ANGLES; goal[1] = began[1] - 8 * ANGLES;
+  CHECK(leavesRoom(-1) && leavesRoom(0) && !leavesRoom(1));
+
+  // Eight pieces: the ideas of the last one take the top bits.
+  const std::vector<std::string> eight{"AA BB CC DD EE FF GG", "AA BB CC DD EE FF GG", "", "", "      HH", "      HH", "      HH", "      HH", "      HH", "      HH", "      HH", "      HH"};
+  std::set<int> middles; for (unsigned wrong : {0u, 1u, 3u, 7u}) { fresh(eight); CHECK(pieces == 8); me.wrong = (int)(wrong << 28); CHECK(findPieces(0)); middles.insert(pose[7]); CHECK(lies(7, pose[7]).size() == 16); }
+  CHECK(middles.size() == 4 && ideaOf(0xffffffffu, 7) == 0 && ideaOf(0x70000000u, 7) == 3 && ideaOf(0x70000000u, 6) == 0);
+  // A slide that stalls although all looks right: only ideas under which it would be a turn are left. If there are none, or nobody has pushed, all stay.
+  auto fail = [&](int more, bool stalled, unsigned wrong) {
+    fresh(eight); me.wrong = (int)wrong; findPieces(0); who = 7; look(5, 6); soko.stand[0] = 1 << 2; int i = 0;
+    for (int off : {-1 - !more, -!more, more, more + 1}) to[i++] = pose[7] / ANGLES + off * S - 2;
+    failHaul(stalled); return (unsigned)me.wrong;
+  };
+  CHECK(fail(2, true, 0) == 9u << 28 && fail(2, false, 0) == 0 && fail(0, true, 3) == 3);
+  // The slide was a turn, for the middle is one tile off: that idea is right.
+  fresh(eight); me.wrong = 1 << 28; findPieces(0); const int turnedTo = turned(pose[7], TURN);
+  me.wrong = 0; findPieces(0); pose[7] = turnedTo; look(5, 3); pose[7] = began[7]; who = 7; soko.stand[0] = 1 << 2; CHECK(!fits()); failHaul(); CHECK((unsigned)me.wrong >> 28 == 13);
+  // Two who notice in the same turn put together what they know; who noticed first has the word, and 0 is nobody.
+  auto hears = [&](int mine, int noticed) { me = State{}; me.family = PIANO; me.T = 60; me.noticed = mine; me.wrong = 6; nears = 1; near[0] = Neighbour{}; near[0].s.noticed = noticed; near[0].s.wrong = (int)0x90000001; soko = Soko{}; wipe(seen); meet(); nears = 0; return (unsigned)me.wrong; };
+  CHECK(hears(50, 50) == 0x90000007u && hears(50, 40) == 0x90000001u && hears(40, 50) == 6 && hears(50, 0) == 6 && hears(0, 50) == 0x90000001u);
+
+  // Only four can carry: a fifth ant has no place in any table.
+  fresh({"AA  ..", "AA  .."}); me.id = 4; CHECK(!beginHaul()); me.id = 0;
+  // A crate in sight where nobody thinks that there is floor: something is wrong. In Sokoban it is not.
+  setDown(0); wipe(crateNow); look(8, 0); CHECK(asExpected()); view[0][2] = Object::BlockA; CHECK(!asExpected()); me.family = SOLIDS; CHECK(asExpected());
+
+  // Five pieces at home, too far apart for one look: each is looked at in the end, and only then it is over.
+  fresh({"aa       bb        cc", "aa       bb        cc", "", "", "", "", "", "", "", "", "dd                 ee", "dd                 ee"});
+  CHECK(findSlots()); for (int i = 0; i < 4; i++) from[i] = tile(9 + i, 6);
+  CHECK(planHaul() && me.legs > 1); int told = 0;
+  for (int l = 0; l < me.legs; l++) { CHECK(soko.stand[l] >> 2 == LOOK); me.leg = l; CHECK(setOff(100)); for (int i = 0; i < pieces; i++) if (!untold(i)) told |= 1 << i; copy(from, to); }
+  CHECK(told == 31);
+  // The same with one piece out of sight for good: it does not keep them.
+  fresh({"aa", "aa", "", "", "", ""}); CHECK(findSlots()); for (int i = 0; i < 4; i++) from[i] = tile(9 + i, 3);
+  CHECK(planHaul() && me.legs == 1);
+
+  // Two tiles of a piece at a wall, and the wall there, were never in sight.
+  for (int family : {PIANO, SOLIDS}) {
+    fresh({"   AAAAAA    BB", "   AAAAAA    BB", "   AAAAAA"}); me.family = family; me.x = 42; me.y = 43;
+    for (int x : {46, 47}) grid[40][x] = grid[41][x] = 0;
+    fillGrid(); for (int x : {46, 47}) CHECK(startCrate(x, 41) == (family == PIANO) && grid[40][x] == WALL);
+  }
+  // Too large for a mask: it does not move at all.
+  body.w = body.h = MOST_WIDE; memset(body.on, 1, sizeof body.on); clearMasks(); wipe(solid); wipe(crateNow);
+  for (int m = 0; m < 6; m++) CHECK(!canMove((80 * S + 80) * ANGLES, m, fixed));
+  printf("piano: the reviewed cases\n");
 }
 int main(int n, char **all) { return n > 1 ? games(all[1][0] == 'v') : rules(); }

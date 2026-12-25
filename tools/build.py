@@ -9,12 +9,15 @@ More than MOST_PAGES pages, or a program that does not compile, is an error and 
 
 The short form drops comments and spaces and renames everything that is not part of C++ or of ants.hpp. Two names may get
 the same short name if they never occur in the same top-level declaration and are not both global. Frequent keywords get
-short names, too, by the only #define lines that it writes; see ALIASES. --readable keeps the names.
+short names, too, with #define lines; see ALIASES. So do runs of tokens that come again and again; see squeeze(). There the
+preprocessor has to prove that it gets the same tokens back. --readable keeps the names.
 --define is for the failure tests in tests/check_solver.py; the default build has none, and TEST_ blocks are left out of it.
 """
-import argparse, collections, json, pathlib, re, string, subprocess, sys
+import argparse, collections, functools, heapq, json, pathlib, re, string, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIMIT, BUDGET, MOST_PAGES = 100_000, 88_779, 12    # the kit's; ours for mazes, Sokoban and Piano, to be raised for the next family. Beyond 16 pages the kit's engine leaves its fast path
+LONGEST = 32                                       # tokens in one run that gets a name, see squeeze()
+LETTERS = 6                                        # of the names with one letter: for runs
 CPP, IMAGE = ROOT / "kit_ants_v0.15.0/services/engine/engine/cpp", "kit_ants_v0150-engine"
 TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_]\w*|\.?\d(?:[\w.\']|(?<=[eEpP])[+-])*|\s+|<<=|>>=|\+\+|--|&&|\|\||->|::|[-+*/%&|^<>=!]=|<<|>>|.', re.S)
 FIXED = set("""alignas alignof auto bool break case char class const constexpr continue default delete do double else enum explicit extern false float for friend goto if inline int long mutable namespace new nullptr
@@ -99,16 +102,72 @@ def globals_of(chunk):                             # names that the declaration 
         elif not depth and not (paren and body) and WORD.match(t): out.add(t)
     return out
 
-def joined(tokens):
-    s = last = ""
-    for t in tokens:
-        a = s[-1:]; b = t[0]
-        if a and ((re.match(r"\w", b) and re.match(r"\w", a)) or (a + b in ("++", "--", "+-", "-+", "&&", "||", "<<", ">>", "::", "//", "/*", "->", "<:", "%:", "<%")) or
-                  (a in "+-*/%&|^<>=!" and b == "=") or (b in "'\"" and last in ("u", "U", "L", "R", "u8")) or (re.match(r"[\d.]", last) and b == ".") or (a == "." and re.match(r"[\d.]", b)) or (a == "-" and b == ">")): s += " "
-        s += t; last = t
-    return s
+@functools.lru_cache(None)
+def apart(last, t):                                # must there be a space between these two tokens?
+    a, b = last[-1:], t[0]
+    return bool(a and ((re.match(r"\w", b) and re.match(r"\w", a)) or (a + b in ("++", "--", "+-", "-+", "&&", "||", "<<", ">>", "::", "//", "/*", "->", "<:", "%:", "<%")) or
+                  (a in "+-*/%&|^<>=!" and b == "=") or (b in "'\"" and last in ("u", "U", "L", "R", "u8")) or (re.match(r"[\d.]", last) and b == ".") or (a == "." and re.match(r"[\d.]", b)) or (a == "-" and b == ">") or
+                 (a in "'\"" and re.match(r"\w", b))))       # or it would be a suffix of the literal
 
-def shorten(source=ROOT / "src", defines=(), aliases=True):       # the short program, and {module: bytes}. shorten.names: what became of every name
+def joined(tokens):
+    out, last = [], ""
+    for t in tokens:
+        if apart(last, t): out.append(" ")
+        out.append(t); last = t
+    return "".join(out)
+
+def squeeze(parts, names, letters):
+    """Gives runs of tokens that come again and again a short name with #define, as long as that saves bytes: always the run that saves
+    most. The names that are used most get the letters in the end. Returns the parts, and [(name, tokens)]; what a name stands for may have such names in it. Nothing depends on the order of a set."""
+    ids = {}                                       # every token is one character here, so that str.count() and str.replace() do the work
+    text = "\n".join("".join(ids.setdefault(t, chr(0x4E00 + len(ids))) for t in p) for p in parts)
+    word = {c: t for t, c in ids.items()}
+    assert len(ids) < 20000
+    known, table = {}, []
+    def length(run):
+        if run not in known: known[run] = len(joined([word[c] for c in run]))
+        return known[run]
+    def saving(run, name):                         # exact, but for runs that touch each other
+        first, last, inner, total, at = word[run[0]], word[run[-1]], length(run), -length(run) - len(name) - 10, text.find(run)
+        while at >= 0:
+            a, b = text[at - 1:at], text[at + len(run):at + len(run) + 1]
+            a, b = word.get(a, ""), word.get(b, "")
+            total += inner - len(name) + (apart(a, first) - apart(a, name) if a else 0) + (apart(last, b) - apart(name, b) if b else 0)
+            at = text.find(run, at + len(run))
+        return total
+    pool = []                                      # (at most so many bytes, run). That number only falls when others are replaced
+    def add(run, n):                               # n times, or fewer; each time it may also save the spaces around it
+        if n > 1 and "\n" not in run and (most := n * length(run) - length(run) - 12) > 0: heapq.heappush(pool, (-most, run))
+    for run, n in collections.Counter(text[i:i + n] for n in range(1, LONGEST + 1) for i in range(len(text) - n + 1)).items(): add(run, n)
+    for name in names:
+        best, most, seen = None, 0, []
+        while pool and -pool[0][0] > most:
+            _, r = heapq.heappop(pool); now = saving(r, name)
+            if now > 0: seen.append((-now, r))
+            if now > most: best, most = r, now
+        if not best: break
+        for q in seen:
+            if q[1] != best: heapq.heappush(pool, q)
+        c = chr(0x4E00 + len(word)); word[c] = name; table.append((name, best))
+        text = text.replace(best, c) + "\n" + best
+        near = collections.Counter()               # new runs: those with the new name in them
+        at = text.find(c)
+        while at >= 0:
+            for i in range(max(0, at - LONGEST + 1), at + 1):
+                for j in range(at + 1, min(len(text), i + LONGEST) + 1): near[text[i:j]] += 1
+            at = text.find(c, at + 1)
+        for r, n in near.items():
+            if len(r) > 1: add(r, n)
+    often = sorted((c for c in word if word[c] in dict(table)), key=lambda c: (-text.count(c), c))
+    for c, letter in zip(often, letters): table[[n for n, _ in table].index(word[c])] = (letter, ""); word[c] = letter
+    out = [[word[c] for c in p] for p in text.split("\n")]
+    return out[:len(parts)], [(name, tokens) for (name, _), tokens in zip(table, out[len(parts):])]
+
+def expanded(text):                                # the tokens after the preprocessor, but for the header
+    text = subprocess.run(["clang++", "-E", "-P", "-x", "c++", "-"], input=text.split("\n", 1)[1], text=True, capture_output=True, check=True).stdout
+    return [t for t in TOKEN.findall(text) if not t.isspace()]
+
+def shorten(source=ROOT / "src", defines=(), aliases=True, macros=True):       # the short program, and {module: bytes}. shorten.names: what became of every name
     text = "".join(f"#define {d.partition('=')[0]} {d.partition('=')[2] or 1}\n" for d in defines); names = [d.partition("=")[0] for d in defines]
     for name, lines in modules(source): text += f"struct Module_{name};\n" + "\n".join(clean([l for l in lines if not l.startswith("#include")], names)) + "\n"
     text = subprocess.run(["clang++", "-E", "-P", "-x", "c++", "-"], input=text, text=True, capture_output=True, check=True).stdout
@@ -133,7 +192,9 @@ def shorten(source=ROOT / "src", defines=(), aliases=True):       # the short pr
     world |= aliases
     for t in aliases: where[t] = set(range(len(parts)))  # a macro holds everywhere, so no local name may be the same
     single = {t for t in FIXED | {t for _, c in parts for t in c if t in API} if len(t) == 1}
-    fresh = [a for a in string.ascii_letters + "_" if a not in single]
+    fresh = [a for a in string.ascii_letters if a not in single]
+    letters = [fresh.pop() for _ in range(LETTERS * macros)]
+    fresh.append("_")
     fresh += [b for a in string.ascii_letters for b in (a + c for c in string.ascii_letters + string.digits + "_") if b not in kept and b not in ("do", "if", "or")]
     users, owner, new = collections.defaultdict(set), {}, {}
     for t, _ in count.most_common():
@@ -145,14 +206,25 @@ def shorten(source=ROOT / "src", defines=(), aliases=True):       # the short pr
         if t in world: owner[f] = t
     sizes, out = collections.OrderedDict(), []
     s = "#include <initializer_list>\n"; sizes["include"] = len(s)
-    for name, c in parts:
-        q = joined([new.get(t, t) for t in c for t in ({"true": ("!", "0"), "false": ("!", "1")}.get(t, (t,)))]); out.append(q); sizes[name] = sizes.get(name, 0) + len(q.encode())
-    whole = s + "".join(out) + "\n"               # without the aliases: nothing in the sources may bring a directive here
+    short = [[new.get(t, t) for t in c for t in ({"true": ("!", "0"), "false": ("!", "1")}.get(t, (t,)))] for _, c in parts]
+    whole = s + "".join(map(joined, short)) + "\n"  # without the #define lines: nothing in the sources may bring a directive here
     bare = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', "''", whole.split("\n", 1)[1])
     assert "/*" not in bare and "//" not in bare and "#" not in bare
     lines = [f"#define {new[t]} {t}\n" for t in ALIASES if t in aliases]
     assert all(re.fullmatch(r"#define \w{1,2} [a-z]+( [a-z]+)?\n", l) for l in lines)
-    sizes["aliases"] = len("".join(lines)); whole = s + "".join(lines) + whole[len(s):]
+    if macros:
+        plain = s + "".join(lines) + whole[len(s):]
+        used = {t for c in short for t in c} | kept | set(users)
+        short, table = squeeze(short, [f for f in fresh if f not in used], letters)
+        lines += [f"#define {n} {joined(run)}\n" for n, run in table]
+        assert len({l.split()[1] for l in lines}) == len(lines) and not any("#" in l[1:] or "\\" in l for l in lines)
+    last = ""
+    for (name, _), c in zip(parts, short):
+        q = " " * apart(last, c[0]) + joined(c); last = c[-1]
+        out.append(q); sizes[name] = sizes.get(name, 0) + len(q.encode())
+    sizes["aliases"] = len("".join(lines).encode()); whole = s + "".join(lines) + "".join(out) + "\n"
+    # The proof: the preprocessor makes the same tokens of it as of the program without the runs.
+    if macros: assert expanded(whole) == expanded(plain)
     assert sum(sizes.values()) + 1 == len(whole.encode())
     shorten.names = new
     return whole, dict(sizes)

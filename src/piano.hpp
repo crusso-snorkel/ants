@@ -36,6 +36,10 @@ template <class F> void footprint(int degrees, F f) {
     if (const int at = spotOf(x, y, degrees); at >= 0 && body.on[at]) f(y * S + x);
 }
 template <class T> T &on(T (&map)[S][S], int spot) { return map[spot / S][spot % S]; }
+// Tile 0 for whatever is off the map: nobody ever takes that one for floor.
+inline int clip(int spot) { return (unsigned)spot < S * S ? spot : 0; }
+// Too much for a mask: then one tile of it is off the map, and nothing moves like that.
+inline void put(Mask &m, int t) { if (m.n < MOST_AREA) m.at[m.n++] = t; else m.at[0] = 32767; }
 // What a turn from this angle to the next one runs over: all that the piece covers at each degree on the way.
 inline const Mask &sweepOf(int angle) {
   Mask &m = swept[angle];
@@ -43,7 +47,7 @@ inline const Mask &sweepOf(int angle) {
   wipe(ran);
   for (int i : upTo{16}) footprint(angle * 15 + i, [&](int t) {
     bool &was = on(ran, S * S / 2 + S / 2 + t);
-    if (!was && m.n < MOST_AREA) m.at[m.n++] = t;
+    if (!was) put(m, t);
     was = true;
   });
   return m;
@@ -64,21 +68,22 @@ inline int turned(int pose, int m) { return pose - pose % ANGLES + (pose % ANGLE
 inline int afterMove(int pose, int m) { return m < TURN ? pose + stepTo(m) * ANGLES : turned(pose, m); }
 
 constexpr int MOST_ENDS = 99;
-static int startPose, ends, endPose[MOST_ENDS],   // where it is at first, and where it covers its goal, or has to go
+static int hand,                                  // the piece at hand
+    startPose, ends, endPose[MOST_ENDS],   // where it is at first, and where it covers its goal, or has to go
     pieces, began[MOST_PIECES], pose[MOST_PIECES], goal[MOST_PIECES];  // of all of them: at first, now, in the end
 
 inline const Mask &maskOf(int pose) {
   Mask &m = still[pose % ANGLES];
-  if (!m.n) footprint(pose % ANGLES * 15, [&](int t) { if (m.n < MOST_AREA) m.at[m.n++] = t; });
+  if (!m.n) footprint(pose % ANGLES * 15, [&](int t) { put(m, t); });
   return m;
 }
 inline void lay(int pose, bool there) {           // the piece at hand, on the maps of what is in the way
-  for (int i : upTo{maskOf(pose).n}) { const int t = pose / ANGLES + maskOf(pose).at[i]; on(solid, t) = on(crateNow, t) = there; }
+  for (int i : upTo{maskOf(pose).n}) { const int t = clip(pose / ANGLES + maskOf(pose).at[i]); on(solid, t) = on(crateNow, t) = there; }
 }
 // f gets every tile of piece i in this pose. Another one is at hand after that.
 template <class F> void tilesOf(int i, int pose, F f) {
   body = part[i];
-  footprint(pose % ANGLES * 15, [&](int t) { f(pose / ANGLES + t); });
+  footprint(pose % ANGLES * 15, [&](int t) { f(clip(pose / ANGLES + t)); });
 }
 inline void clearMasks() { for (int a : upTo{ANGLES}) still[a].n = swept[a].n = 0; }
 // Takes piece c in hand. solid gets the walls and those of the set with, c among them; crateNow gets c alone.
@@ -86,14 +91,16 @@ inline void setDown(int c, int with = ~0) {
   wipe(crateNow);
   each([](int x, int y) { solid[y][x] = !floorAt(x, y); });
   for (int i : upTo{pieces}) if (with >> i & 1) tilesOf(i, pose[i], [](int t) { on(solid, t) = true; });
-  body = part[c];
+  body = part[hand = c];
   clearMasks();
   lay(pose[c], true);
 }
-// Pushes piece c one tile, and with it all that it strikes, and what those strike. False: against a wall.
-inline bool shove(int c, int d) {
+// Pushes piece c one tile, and with it all that it strikes, and what those strike. False: against a wall, and nothing has moved.
+// mark: ran gets all tiles that they come to. No ant may be there.
+inline bool shove(int c, int d, bool mark = false) {
   bool good = true;
-  int moving = 1 << c, done = 0;
+  int moving = 1 << c, done = 0, was[MOST_PIECES];
+  copy(was, pose);
   wipe(news);
   for (int i : upTo{pieces}) tilesOf(i, pose[i], [&](int t) { on(news, t) = i + 1; });
   while (moving != done) {
@@ -102,8 +109,10 @@ inline bool shove(int c, int d) {
     tilesOf(i, pose[i], [&](int t) {
       good = good && floorAt(t % S, t / S);
       if (const int o = on(news, t)) moving |= 1 << (o - 1);
+      if (mark) on(ran, t) = true;
     });
   }
+  if (!good) copy(pose, was);
   return good;
 }
 // Every tile that it needs on the way, from the pivot at the end.
@@ -176,6 +185,8 @@ inline bool know(int idea) {
   }
   return false;
 }
+// Which idea of a piece is the first that is not out? If all are, then the right one was among them.
+inline int ideaOf(unsigned wrong, int piece) { return __builtin_ctz((~(wrong >> 4 * piece) & 15) | 16) & 3; }
 // Finds the pieces, in reading order. With several each patch is one, turned by a multiple of 90 degrees, and me.wrong says which ideas of
 // it are out, four bits for each.  The first of the others counts.
 inline bool findPieces(int idea) {
@@ -190,7 +201,7 @@ inline bool findPieces(int idea) {
     for (int i : upTo{n}) { r.add(order[i] % S, order[i] / S); on(news, order[i]) = 1; }
     good = pieces < MOST_PIECES && r.w <= MOST_WIDE && r.h <= MOST_WIDE && n < MOST_AREA / 2;
     if (!good) return;
-    pose[pieces] = began[pieces] = draw(r, n, quarter(r, __builtin_ctz(~(me.wrong >> 4 * pieces))));
+    pose[pieces] = began[pieces] = draw(r, n, quarter(r, ideaOf(me.wrong, pieces)));
     part[pieces++] = body;
   });
   if (!good || pieces != 1) return good && pieces;
@@ -205,7 +216,7 @@ inline int apart(int p, int q) {                  // what it costs at least to g
   return 2 * steps(t % S - u % S, t / S - u / S) + 6 * (a > 12 ? ANGLES - a : a);
 }
 // If piece c is at home, with all that are there now: can the others still slide in, one after the other? c = -1: from none on. Seen from
-// the end: some piece can slide out, and then the next one.
+// the end: some piece can slide out, off all goals, between the walls and those that are left, and then the next one.
 inline bool leavesRoom(int c) {
   int left = 0;
   wipe(news);
@@ -213,18 +224,17 @@ inline bool leavesRoom(int c) {
     left |= (c < 0 || (i != c && pose[i] != goal[i])) << i;
     tilesOf(i, goal[i], [&](int t) { on(news, t) = i + 1; });
   }
-  for (int i = 0; left && i < pieces; i++) if (left >> i & 1) for (int d : upTo{4}) {
-    bool out = true;
-    tilesOf(i, goal[i], [&](int t) {
-      for (int k : upTo{MOST_WIDE}) {
-        t += stepTo(d);
-        if ((unsigned)t < S * S && on(news, t) && on(news, t) != i + 1) out = false;
-      }
-    });
-    if (!out) continue;
+  for (int i = 0; left && i < pieces; i++) if (left >> i & 1) {
+    body = part[i];
+    clearMasks();
+    const Mask &m = maskOf(goal[i]);
+    auto all = [&](int x, int y, bool off) {
+      for (int j : upTo{m.n}) if (const int t = y * S + x + m.at[j]; off ? marked(t, 0) : !floorAt(t % S, t / S) || (on(news, t) && on(news, t) != i + 1)) return false;
+      return true;
+    };
+    if (search(goal[i] / ANGLES % S, goal[i] / ANGLES / S, [&](int x, int y) { return all(x, y, false); }, [&](int x, int y) { return all(x, y, true); }) < 0) continue;
     tilesOf(i, goal[i], [](int t) { on(news, t) = 0; });
     left ^= 1 << i; i = -1;
-    break;
   }
   return !left;
 }
@@ -233,23 +243,26 @@ static int cheapest, coverings, bestGoal[MOST_PIECES];
 // ways the one with the least to move.
 inline void cover(int used, int cost) {
   int at = 0;
+  constexpr int MIDDLE = (S * S + S) / 2;
   while (at < S * S && (!marked(at, 0) || on(ran, at))) at++;
   if (cost >= cheapest || coverings-- < 0) return;
   if (at == S * S) {
-    if (used == (1 << pieces) - 1 && leavesRoom(-1)) { cheapest = cost; copy(bestGoal, goal); }
+    if (used != (1 << pieces) - 1) return;
+    if (!leavesRoom(-1)) cost += 1 << 19;         // only if there is no other: it may still work with turns
+    if (cost < cheapest) { cheapest = cost; copy(bestGoal, goal); }
     return;
   }
   for (int i : upTo{pieces}) if (!(used >> i & 1)) for (int k : upTo{4}) {
-    int from = -1;
+    int from = S * S;
     bool good = true;
     auto look = [&](int t) {                      // in reading order, so the first tile comes first
-      if (from < 0) from = at - t;
+      if (from == S * S) from = at - t;
       t += from;
       good = good && (unsigned)t < S * S && marked(t, 0) && !on(ran, t);
     };
-    tilesOf(i, k * 6, look);
+    tilesOf(i, MIDDLE * ANGLES + k * 6, look);
     if (!good) continue;
-    goal[i] = from * ANGLES + k * 6;
+    goal[i] = (MIDDLE + from) * ANGLES + k * 6;
     tilesOf(i, goal[i], [](int t) { on(ran, t) = true; });
     cover(used | 1 << i, cost + apart(began[i], goal[i]));
     tilesOf(i, goal[i], [&](int t) { on(ran, t) = false; });
