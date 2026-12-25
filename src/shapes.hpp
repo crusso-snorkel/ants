@@ -16,9 +16,9 @@ struct Body {                                     // the diagram of a piece
 };
 constexpr int MOST_GATES = 2;                     // that a search may turn, see pins.hpp
 struct Gate {
-  int n, now, all;                                // how many states, the one at hand, and the pieces that move, as bits
+  int n, now, all, by;                            // how many states, the one at hand, the pieces that move, as bits, and the one that drives
   bool ring;                                      // after the last state comes the first
-  unsigned char angle[ANGLES][MOST_PIECES];       // of each piece in each state; from one to the next the first piece turns clockwise
+  unsigned char angle[ANGLES][MOST_PIECES];       // of each piece in each state; from one to the next the driver turns clockwise
 };
 struct List { int from, n; };                     // in the grown memory
 static union {

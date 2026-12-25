@@ -119,10 +119,10 @@ inline void identify() {
     if (ground[v][u] >= Tile::Input) me.family = ARC;
     if (view[v][u] == Object::BlockA && me.family == UNKNOWN) me.family = SOLIDS;
   }
-  if (me.id < IDS) me.roster |= 1 << me.id; else if (me.id < LIMITS[me.family].ids) me.high |= 1 << (me.id - IDS);
+  if (me.id < IDS) me.roster |= 1 << me.id;
   for (int i : upTo{nears}) {
     const State &o = near[i].s;
-    me.roster |= o.roster; me.high |= o.high;
+    me.roster |= o.roster;
     if (o.family > me.family) me.family = o.family;
     if ((o.why == CRATE_SHAPE || o.why == NO_ROUTE) && me.phase == EXPLORE && o.phase == EXPLORE && o.epoch == me.epoch) me.why = o.why;
   }
@@ -186,7 +186,7 @@ inline bool keepMap(int limit) {
   Rect b = knownBox();
   if (!holds(b)) return false;
   encodeGrid(b);
-  if (codeSize < 0 || codeSize * 8 > limit) return false;
+  if (codeSize < 0 || codeSize * 8 > limit || (me.family == PIANO && codeSize > PIANO_BYTES)) return false;
   adoptCode(b);
   return true;
 }

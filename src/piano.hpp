@@ -143,7 +143,7 @@ inline bool shove(int c, int m, bool mark = false, int with = ~0) {
         if (there & 128) return;                  // each tile counts once
         const int o = there - 1;
         there |= 128;
-        good = good && (floorAt(x, y) || (i >= frees && t && !(grid[y][x] & 3)));  // a gate may open into what nobody has seen yet
+        good = good && (floorAt(x, y) || (i >= frees && inside(x, y) && !(grid[y][x] & 3)));  // a gate may open into what nobody has seen yet
         if (mark) on(ran, t) = true;
         if (o < 0 || how[o] != LOOK) return;
         const int fx = spin ? spin * (at / S - y) : DX[how[i]], fy = spin ? spin * (x - at % S) : DY[how[i]], p = pose[o] / ANGLES;
@@ -259,21 +259,22 @@ inline int hinged(const Rect &r, int end) {
   return ((r.y + end * (r.h - 1)) * S + r.x + end * (r.w - 1)) * ANGLES + (r.h > 1 ? 6 : 0) + 12 * end;
 }
 // What the map says about which end is the hinge. NOW at an end: a gate has been turned about it, as far as someone knows. NOW on the tile next to
-// that: someone has seen that it is not the other one. Maps are put together, so there may be both, and the second counts more. -1: nothing.
+// that: someone has seen that it is not the other one. Maps are put together, so there may be both, and the second counts more. If they still do not
+// agree, then each end has its turn, from one reset to the next. A bar of two or three tiles has no room for the second. -1: nothing.
 inline int endTile(const Rect &r, int end, int in) {
   const int k = end ? r.w * r.h - 1 - in : in;
   return (r.y + (r.h > 1) * k) * S + r.x + (r.w > 1) * k;
 }
 inline int knownEnd(const Rect &r) {
-  for (int in : {1, 0}) {
+  for (int in = r.w * r.h > 3; in >= 0; in--) {
     int found = 0;
     for (int e : upTo{2}) if (on(grid, endTile(r, e, in)) & NOW) found |= 1 << e;
-    if (found && (found < 3 || !in)) return found / 2;
+    if (found && (found < 3 || !in)) return found < 3 ? found / 2 : !(me.epoch & 1);
   }
   return -1;
 }
-inline void prove(const Rect &r, int end) { for (int in : upTo{2}) on(grid, endTile(r, end, in)) |= NOW; }
-inline bool proven(const Rect &r) { return (on(grid, endTile(r, 0, 1)) | on(grid, endTile(r, 1, 1))) & NOW; }
+inline void prove(const Rect &r, int end) { for (int in : upTo{1 + (r.w * r.h > 3)}) on(grid, endTile(r, end, in)) |= NOW; }
+inline bool proven(const Rect &r) { return r.w * r.h > 3 && (on(grid, endTile(r, 0, 1)) | on(grid, endTile(r, 1, 1))) & NOW; }
 // Which end of the bar is the hinge? The one that is known; or else the one about which it can turn further both ways, up to a quarter; or else
 // the left or the lower one. If that is wrong, the first turn shows it to some of the ants, see failHaul(). A turned one lies on tiles with NOW.
 inline void hang(const Rect &r) {
@@ -355,7 +356,9 @@ template <class F> void eachGate(F f) {
   for (int at : upTo{S * S}) if (on(grid, at) & PIN && !(on(grid, at - 1) & PIN) && !(on(grid, at - S) & PIN) && n < soko.pins) {
     Rect r{};
     for (int d : {1, 2}) for (int t = at; on(grid, t) & PIN; t += stepTo(d)) r.add(t % S, t / S);
-    if (r.w > 1 && r.h > 1) continue;
+    int around = 0;                               // the tooth of a gear is no gate: a bar has nothing beside it
+    for (int k : upTo{r.w * r.h}) for (int d : upTo{4}) if (const int t = endTile(r, 0, k) + stepTo(d); on(grid, t) & PIN) around += !r.has(t % S, t / S);
+    if ((r.w > 1 && r.h > 1) || around) continue;
     if (const int e = knownEnd(r); e >= 0) { hinged(r, 0); f(r, endTile(r, e, 0), soko.at[n++]); }
   }
 }
@@ -475,8 +478,8 @@ inline void cover(int used, int cost) {
 }
 // Finds out where each piece belongs. With one that is known already.
 inline bool findSlots() {
+  if (!frees) return false;                       // all that is in sight is pinned
   if (pieces == 1) return true;
-  if (!frees) return false;
   cheapest = 1 << 20; coverings = 20000;
   wipe(ran);
   cover(0, 0);

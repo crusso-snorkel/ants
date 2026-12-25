@@ -7,13 +7,14 @@ constexpr int NONE_BEST = 99999;
 static int from[4], to[4];                        // tiles: where the four stand by slot; the places for the next move
 static int gates, crowd;                          // gates that may turn while the next search is on; all pieces of theirs
 inline void setGate(const Gate &g, int state) { for (int i : upTo{pieces}) if (g.all >> i & 1) pose[i] = pose[i] / ANGLES * ANGLES + g.angle[state][i]; }
-// The gate that piece p belongs to, in all states that it can be turned to if nothing but walls is in the way. False: it cannot turn.
+// The gate that piece p belongs to, in all states that p can turn it to if nothing but walls is in the way. False: it cannot turn, or does not come
+// back to where it is now, for some of it has lost hold on the way.
 inline bool addGate(int p) {
   Gate &g = gate[gates];
   const int still = (1 << frees) - 1;
   int was[MOST_PIECES];
   copy(was, pose);
-  g.all = g.n = 0;
+  g.all = g.n = 0; g.now = -1; g.by = p;
   for (int m : {TURN, BACK}) {
     shove(p, m, false, ~still);
     for (int i : upTo{pieces}) g.all |= (pose[i] != was[i]) << i;
@@ -26,7 +27,9 @@ inline bool addGate(int p) {
     for (int i : upTo{pieces}) g.angle[g.n][i] = pose[i] % ANGLES;
     g.ring = shove(p, TURN, false, g.all);
   } while (++g.n < ANGLES && g.ring);
+  for (int i : upTo{pieces}) g.ring &= pose[i] % ANGLES == g.angle[0][i];
   copy(pose, was);
+  if (g.now < 0) return false;
   crowd |= g.all;
   gates++;
   return true;
@@ -35,7 +38,7 @@ inline bool addGate(int p) {
 // ---- The way of the piece ----
 constexpr int POSES = S * S * ANGLES, TABLE = 1 << 19;
 // pose: of the piece at hand; other: of its mate; move: 8 * piece + what it does; state: of the first gate + 24 * that of the second; next: in the queue.
-struct Step { unsigned long long from : 20, next : 20, pose : 20, other : 20, crew : 15, area : 15, state : 10, move : 7, cost : 17; } __attribute__((__packed__));
+struct Step { unsigned long long from : 20, next : 20, pose : 20, other : 20, crew : 15, state : 10, move : 7, cost : 17; } __attribute__((__packed__));
 static Step *node;                                // from 1 on
 static int nodes, wayCost, wayEnd, wayCrew, wayState;  // of the last way that was found: where it ends, and a tile of the ants' there
 static int mate = -1;                             // a second free piece that moves along, or none
@@ -50,34 +53,43 @@ inline unsigned edgeOf(int c, int m, int before) {
   return (h * 8 + m) * 8 + (before & 7);
 }
 inline bool notSolid(int x, int y) { return !solid[y][x]; }
+inline int walkFrom(int at) { return reach(at % S, at / S, notSolid); }  // all that ants can get to from this tile
 inline int takePlaces(int pose, int m, bool all, bool along = false);
 
-// Works out the lists of all gates.
+// Works out the lists of all gates. If there is no room for all of it, then heapUsed stays too large, and nobody gets any more.
 inline void listGates() {
-  int was[MOST_PIECES], *room = nullptr, n = 0;
+  int was[MOST_PIECES], want[MOST_PIECES];
   copy(was, pose);
   auto add = [&](List &l, int v) {
     if (!need(4, true)) return;
-    room = (int *)heap;
-    n = heapUsed / 4;
-    if (!l.n++) l.from = n - 1;
-    room[n - 1] = v;
+    const int n = heapUsed / 4 - 1;
+    if (!l.n++) l.from = n;
+    ((int *)heap)[n] = v;
   };
   __builtin_memset(lists, 0, sizeof lists);
   for (int k : upTo{gates}) for (int s : upTo{gate[k].n}) {
     const Gate &g = gate[k];
     const int to = (s + 1) % g.n;
-    for (int i : upTo{pieces}) if (g.all >> i & 1) { setGate(g, s); tilesOf(i, pose[i], [&](int t) { add(lists[k][s][0], t); }); }
+    setGate(g, s);
+    for (int i : upTo{pieces}) if (g.all >> i & 1) tilesOf(i, pose[i], [&](int t) { add(lists[k][s][0], t); });
     if (!to && !g.ring) continue;
     wipe(ran);
-    shove(__builtin_ctz(g.all), TURN, true, g.all);
+    shove(g.by, TURN, true, g.all);
     each([&](int x, int y) { if (ran[y][x]) add(lists[k][s][1], y * S + x); });
     for (int back : upTo{2}) {
-      setGate(g, back ? to : s);
-      for (int i : upTo{pieces}) if (g.all >> i & 1) for (int d : upTo{4}) tilesOf(i, pose[i], [&](int t) {
-        const int q = t - stepTo(d), lever = leverOf(pose[i] / ANGLES, q, d), m = lever > 0 ? TURN : BACK;
-        if (lever && !on(ran, q) && turned(g.angle[back ? to : s][i], m) == g.angle[back ? s : to][i]) add(lists[k][back ? to : s][2 + back], q | d << 15 | (i * 8 + m) << 17);
-      });
+      const int now = back ? to : s, then = back ? s : to;
+      setGate(g, then);
+      copy(want, pose);
+      for (int i : upTo{pieces}) if (g.all >> i & 1) {
+        setGate(g, now);
+        const int m = turned(pose[i], TURN) == want[i] ? TURN : BACK;
+        if (i != g.by && (!shove(i, m, false, g.all) || __builtin_memcmp(pose, want, sizeof want))) continue;  // it does not take all the others along
+        setGate(g, now);
+        for (int d : upTo{4}) tilesOf(i, pose[i], [&](int t) {
+          const int q = t - stepTo(d), lever = leverOf(pose[i] / ANGLES, q, d);
+          if (lever && (lever > 0) == (m == TURN) && !on(ran, q)) add(lists[k][now][2 + back], q | d << 15 | (i * 8 + m) << 17);
+        });
+      }
     }
   }
   copy(pose, was);
@@ -112,53 +124,61 @@ template <class Done> int seek(int pose, int crew, Done done, bool stays = false
     heapUsed = fixedSize;
     if (!far(k ? ::pose[mate] : pose, k)) { exhausted = true; hold(false); return -1; }
   }
-  if (gates) listGates();
+  listGates();
   hold(false);
   if (!need(sizeof(Step), true)) return -1;       // number 0 is nobody
   exhausted = true;
   node = (Step *)(heap + heapUsed) - 1;
   nodes = 0;
-  // Is there another one just like it? With a mate this is asked before it goes into the queue, or there would be far too many; its area is not known by
-  // then, and the one of the step before it has to do.
-  auto taken = [&](const Step &n, int area, int as) {
-    unsigned slot = (roll((int)n.pose * 577 + (int)n.state * 31 + area) ^ roll((int)n.other)) >> 7;
-    int *table = (int *)heap + QUEUES;
-    for (; table[slot %= TABLE]; slot++) if (const Step &o = node[table[slot]]; o.pose == n.pose && o.other == n.other && o.state == n.state && (int)(two ? node[o.from].area : o.area) == area) return true;
+  // Sees where the ants can go in this step, with all on the map as it is then. False: there is another one just like it, that is, with the same poses, and they
+  // can get to where the ants were in that one. With a mate this is asked before it goes into the queue, or there would be far too many.
+  auto fresh = [&](const Step &n, int as) {
+    int *table = (int *)heap + QUEUES, same[16], many = 0;
+    unsigned slot = (roll((int)n.pose * 577 + (int)n.state * 31) ^ roll((int)n.other)) >> 7;
+    for (; table[slot %= TABLE]; slot++) if (const Step &o = node[table[slot]]; o.pose == n.pose && o.other == n.other && o.state == n.state && many < 16) same[many++] = o.crew;
+    if (search(n.crew % S, n.crew / S, notSolid, [&](int x, int y) { for (int i : upTo{many}) if (same[i] == y * S + x) return true; return false; }) >= 0) return false;
     table[slot] = as;
-    return false;
-  };
-  auto put = [&](int from, int pose, int other, int move, int cost, int crew, int state) {
-    int left = ends ? NONE_BEST : 0;
-    if (field) left = 3 * (far(pose) + (two ? far(other, true) : 0)); else for (int i : upTo{ends}) if (const int h = apart(pose, endPose[i]); h < left) left = h;
-    left = left * haste + cost;
-    if (nodes > TABLE - 9 || !need(sizeof(Step), true)) { exhausted = false; return; }
-    if (!from) low = left;
-    if (left - low >= QUEUES) left = low + QUEUES - 1;  // the farthest that the queue can tell apart
-    int &first = queue(left);
-    Step &n = node[nodes + 1];
-    n.from = from; n.next = first; n.pose = pose; n.other = other; n.move = move; n.cost = cost; n.crew = crew; n.state = state; n.area = 0;
-    if (two && from && taken(n, node[from].area, nodes + 1)) { heapUsed -= sizeof(Step); return; }
-    first = ++nodes; waiting++;
-    if (left < low) low = left;
+    return true;
   };
   auto stateOf = [](int state, int k) { return k ? state / ANGLES : state % ANGLES; };
   auto shut = [&](int state, bool there) {        // the gates, on the map of what is in the way
     for (int k : upTo{gates}) inList(lists[k][stateOf(state, k)][0], [&](int t) { on(solid, t) = there || !floorAt(t % S, t / S); });
   };
-  put(0, pose, two ? ::pose[mate] : 0, LOOK, 0, crew, gates ? gate[0].now + (gates > 1 ? ANGLES * gate[1].now : 0) : 0);
+  auto show = [&](const Step &n, bool there) {    // and all that this step has moved
+    if (two) { hold(true); lay(n.other, there); hold(false); }
+    if (!stays) lay(n.pose, there);
+    shut(n.state, there);
+  };
+  auto put = [&](int from, const int (&q)[6]) {              // pose, other, move, cost, crew, state
+    int left = ends ? NONE_BEST : 0;
+    if (field) left = 3 * (far(q[0]) + (two ? far(q[1], true) : 0)); else for (int i : upTo{ends}) if (const int h = apart(q[0], endPose[i]); h < left) left = h;
+    left = left * haste + q[3];
+    if (nodes > TABLE - 9 || !need(sizeof(Step), true)) { exhausted = false; return; }
+    if (!from) low = left;
+    if (left - low >= QUEUES) left = low + QUEUES - 1;  // the farthest that the queue can tell apart
+    int &first = queue(left);
+    Step &n = node[nodes + 1];
+    n.from = from; n.next = first; n.pose = q[0]; n.other = q[1]; n.move = q[2]; n.cost = q[3]; n.crew = q[4]; n.state = q[5];
+    if (two) {
+      show(n, true);
+      const bool good = fresh(n, nodes + 1);
+      show(n, false);
+      if (!good) { heapUsed -= sizeof(Step); return; }
+    }
+    first = ++nodes; waiting++;
+    if (left < low) low = left;
+  };
+  put(0, {pose, two ? ::pose[mate] : 0, LOOK, 0, crew, gates ? gate[0].now + (gates > 1 ? ANGLES * gate[1].now : 0) : 0});
   while (waiting && !found && budget-- > 0) {
     while (!queue(low)) low++;
     const int i = queue(low);
     const Step n = node[i];
     const int at[2] = {(int)n.pose, (int)n.other};
     queue(low) = n.next; waiting--;
-    if (two) { hold(true); lay(at[1], true); hold(false); }
-    if (!stays) lay(at[0], true);
-    shut(n.state, true);
-    int area = S * S;
-    for (int k : upTo{reach(n.crew % S, n.crew / S, notSolid)}) if (order[k] < area) area = order[k];
-    node[i].area = area;
-    if (two || !taken(n, area, i)) {
+    show(n, true);
+    int more[16][6], many = 0;                      // what can come next. It goes into the queue when the maps are not needed any more
+    auto later = [&](int pose, int other, int move, int cost, int crew, int state) { for (int v : {pose, other, move, cost, crew, state}) more[many / 6][many % 6] = v, many++; };
+    if (two ? walkFrom(n.crew) : fresh(n, i)) {
       if (done(n)) found = i;
       auto forbidden = [&](int c, int m) {
         if (!bans) return false;
@@ -174,8 +194,8 @@ template <class Done> int seek(int pose, int crew, Done done, bool stays = false
       };
       for (int k : upTo{stays ? 0 : 1 + two}) {
         const int p = at[k];
+        for (int j : upTo{two * 2}) { hold(j); for (int t : upTo{maskOf(at[j]).n}) on(crateNow, clip(at[j] / ANGLES + maskOf(at[j]).at[t])) = j == k; }  // the other one is only in the way
         hold(k);
-        for (int j : upTo{two * 2}) for (int t : upTo{j ? maskOf(p).n : S * S}) on(crateNow, j ? clip(p / ANGLES + maskOf(p).at[t]) : t) = j;  // the other one is only in the way
         const int off = (goal[hand] - p % ANGLES + ANGLES) % ANGLES;
         for (int m : upTo{6}) {
           if (two && m >= TURN && (!off || (off > 12) != (m == BACK))) continue;  // two that turn as they like: too much to look at
@@ -187,7 +207,7 @@ template <class Done> int seek(int pose, int crew, Done done, bool stays = false
             cost += 3 + walk / 2; crew = to[0];
           }
           const int next = afterMove(p, m);
-          put(i, k ? at[0] : next, k ? next : at[1], hand * 8 + m, cost, crew + stepTo(m), n.state);
+          later(k ? at[0] : next, k ? next : at[1], hand * 8 + m, cost, crew + stepTo(m), n.state);
         }
       }
       hold(false);
@@ -198,7 +218,7 @@ template <class Done> int seek(int pose, int crew, Done done, bool stays = false
         // The other gate, the free pieces and all else must be out of the way.
         bool free = true;
         inList(lists[k][s][0], [&](int t) { on(solid, t) = false; });
-        inList(lists[k][back ? next : s][1], [&](int t) { free = free && !(on(solid, t) && on(grid, t)); });
+        inList(lists[k][back ? next : s][1], [&](int t) { free = free && !(on(solid, t) && on(grid, t) & 3); });
         shut(n.state, true);
         if (!free) continue;
         // The two nearest places that push the same way at the same piece.
@@ -208,14 +228,13 @@ template <class Done> int seek(int pose, int crew, Done done, bool stays = false
           if (!on(seen, t)) return;
           if (v >> 15 != last) { last = v >> 15; near[0] = near[1] = NONE_BEST; }
           if (a < near[0]) { near[1] = near[0]; near[0] = a; } else if (a < near[1]) near[1] = a;
-          if (near[0] + near[1] < best) { best = near[0] + near[1]; q = t; move = v >> 17; }
+          if (near[0] + near[1] < best && !forbidden(v >> 20, v >> 17 & 7)) { best = near[0] + near[1]; q = t; move = v >> 17; }
         });
-        if (best < NONE_BEST && !forbidden(move >> 3, move & 7)) put(i, at[0], at[1], move, n.cost + 5 + best / 2, q, k ? next * ANGLES + n.state % ANGLES : n.state - s + next);
+        if (best < NONE_BEST) later(at[0], at[1], move, n.cost + 5 + best / 2, q, k ? next * ANGLES + n.state % ANGLES : n.state - s + next);
       }
     }
-    if (!stays) lay(at[0], false);
-    if (two) { hold(true); lay(at[1], false); hold(false); }
-    shut(n.state, false);
+    show(n, false);
+    for (int k : upTo{many / 6}) put(i, more[k]);
   }
   exhausted &= !waiting;
   if (found) { wayCost = node[found].cost; wayEnd = node[found].pose; wayCrew = node[found].crew; wayState = node[found].state; }

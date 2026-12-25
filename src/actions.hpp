@@ -87,8 +87,8 @@ inline bool joinsWindow() {
   bool atWork = me.phase == CREW && !me.abort && me.T - me.last < 1200;
   bool joins = stalled || me.phase == SPARE || me.phase == LATE || me.phase == LOST || (me.phase == CREW && !atWork) || me.why == NO_ROUTE ||
                (!me.plan.pack && (end == FALLBACK1 || end == FALLBACK2));  // four that are about to leave with a pack hold it up
-  // Voting paints, and paint can be an answer. So nobody votes who does not know for sure that this is a maze; see lost().
-  bool supported = (isMaze() || (me.phase == LOST && me.family == SOLIDS && me.roster == 15)) && (me.why == NONE || me.why == CONFLICT || me.why == NO_ROUTE);
+  // Voting paints, and paint can be an answer. So nobody votes who does not know for sure that this is a maze; see lost(). Piano: as above.
+  bool supported = (isMaze() || (me.phase == LOST && (me.family == SOLIDS ? me.roster == 15 : me.family == PIANO && (me.trail || me.epoch)))) && (me.why == NONE || me.why == CONFLICT || me.why == NO_ROUTE);
   return joins && supported && !atWork;
 }
 inline bool crowded(int x, int y) {

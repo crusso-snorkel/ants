@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns src/main.cpp and its headers into build/program.cpp, the single upload file, made as short as it goes.
 
-  tools/build.py [--out FILE] [--source DIR] [--define NAME[=VALUE]]... [--readable] [--no-pages]
+  tools/build.py [--out FILE] [--source DIR] [--define NAME[=VALUE]]... [--readable] [--no-macros] [--no-pages]
 
 Prints the bytes of every module (measured, they add up to the total) and checks two limits: the size of the source, and
 the memory pages that the program starts with, compiled by the kit's own compiler in a container that is removed again.
@@ -10,13 +10,14 @@ More than MOST_PAGES pages, or a program that does not compile, is an error and 
 The short form drops comments and spaces and renames everything that is not part of C++ or of ants.hpp. Two names may get
 the same short name if they never occur in the same top-level declaration and are not both global. Frequent keywords get
 short names, too, with #define lines; see ALIASES. So do runs of tokens that come again and again; see squeeze(). There the
-preprocessor has to prove that it gets the same tokens back. --readable keeps the names.
+preprocessor has to prove that it gets the same tokens back. Local variables lose their const. --readable keeps the names, and
+--no-macros leaves out the runs and keeps const: the compiled program must be the same, byte by byte.
 --define is for the failure tests in tests/check_solver.py; the default build has none, and TEST_ blocks are left out of it.
 """
 import argparse, collections, functools, heapq, json, pathlib, re, string, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIMIT, BUDGET, MOST_PAGES = 100_000, 88_779, 12    # the kit's; ours for mazes, Sokoban and Piano, to be raised for the next family. Beyond 16 pages the kit's engine leaves its fast path
-LONGEST = 32                                       # tokens in one run that gets a name, see squeeze()
+LONGEST = 48                                       # tokens in one run that gets a name, see squeeze()
 LETTERS = 6                                        # of the names with one letter: for runs
 CPP, IMAGE = ROOT / "kit_ants_v0.15.0/services/engine/engine/cpp", "kit_ants_v0150-engine"
 TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_]\w*|\.?\d(?:[\w.\']|(?<=[eEpP])[+-])*|\s+|<<=|>>=|\+\+|--|&&|\|\||->|::|[-+*/%&|^<>=!]=|<<|>>|.', re.S)
@@ -26,7 +27,7 @@ FIXED = set("""alignas alignof auto bool break case char class const constexpr c
 API = set(re.findall(r"[A-Za-z_]\w*", re.sub(r"//.*", "", (CPP / "ants.hpp").read_text())))
 WORD = re.compile(r"[A-Za-z_]\w*$")
 # Long words of C++ that the short form gives a short name with #define, if that saves bytes. The compiled program stays the same.
-ALIASES = ("return", "unsigned char", "unsigned", "static", "const", "constexpr", "continue", "template", "struct", "bool", "break", "while", "short", "auto", "void", "else", "class", "int", "for", "const int")
+ALIASES = ("return", "unsigned char", "unsigned", "static", "const", "constexpr", "template", "struct", "bool", "auto", "int", "for", "const int")
 
 
 def inline(path, done):
@@ -135,6 +136,13 @@ def squeeze(parts, names, letters):
             total += inner - len(name) + (apart(a, first) - apart(a, name) if a else 0) + (apart(last, b) - apart(name, b) if b else 0)
             at = text.find(run, at + len(run))
         return total
+    def saving_of(text, c, run):                   # what this name saves as things are now
+        first, last, inner, name, at = word[run[0]], word[run[-1]], length(run), word[c], text.find(c); total = -inner - len(name) - 10
+        while at >= 0:
+            a, b = word.get(text[at - 1:at], ""), word.get(text[at + 1:at + 2], "")
+            total += inner - len(name) + (apart(a, first) - apart(a, name) if a else 0) + (apart(last, b) - apart(name, b) if b else 0)
+            at = text.find(c, at + 1)
+        return total
     pool = []                                      # (at most so many bytes, run). That number only falls when others are replaced
     def add(run, n):                               # n times, or fewer; each time it may also save the spaces around it
         if n > 1 and "\n" not in run and (most := n * length(run) - length(run) - 12) > 0: heapq.heappush(pool, (-most, run))
@@ -158,10 +166,26 @@ def squeeze(parts, names, letters):
             at = text.find(c, at + 1)
         for r, n in near.items():
             if len(r) > 1: add(r, n)
-    often = sorted((c for c in word if word[c] in dict(table)), key=lambda c: (-text.count(c), c))
-    for c, letter in zip(often, letters): table[[n for n, _ in table].index(word[c])] = (letter, ""); word[c] = letter
-    out = [[word[c] for c in p] for p in text.split("\n")]
-    return out[:len(parts)], [(name, tokens) for (name, _), tokens in zip(table, out[len(parts):])]
+    named = {name: c for c, name in word.items() if name in dict(table)}
+    often = sorted(named.values(), key=lambda c: (-text.count(c), c))
+    for c, letter in zip(often, letters): word[c] = letter
+    rows = text.split("\n"); runs = [(named[name], row) for (name, _), row in zip(table, rows[len(parts):])]; rows = rows[:len(parts)]
+    while True:                                    # later names have taken most of what some of the first ones were for: those go, the worst one first
+        text = "\n".join(rows + [r for _, r in runs]); known.clear()
+        worst, i = min((saving_of(text, c, r), i) for i, (c, r) in enumerate(runs))
+        if worst > 0: break
+        c, r = runs.pop(i); rows = [p.replace(c, r) for p in rows]; runs = [(d, p.replace(c, r)) for d, p in runs]
+    return [[word[c] for c in p] for p in rows], [(word[c], [word[q] for q in r]) for c, r in runs]
+
+def ranked(parts, table, new, macros):
+    """Gives the shortest names to what is used most in the end, by trading names in the whole program, so that no two that differ become one. Returns the trades."""
+    count = collections.Counter(t for p in parts for t in p) + collections.Counter(t for _, r in table for t in r)
+    pool = set(new.values()) | macros; trade = {}
+    short_ = sorted((t for t in pool if len(t) == 1 and t != "_"), key=lambda t: (count[t], t))
+    long_ = sorted((t for t in pool if len(t) == 2), key=lambda t: (-count[t], t))
+    for a, b in zip(short_, long_):
+        if count[b] > count[a]: trade[a] = b; trade[b] = a
+    return trade
 
 def expanded(text):                                # the tokens after the preprocessor, but for the header
     text = subprocess.run(["clang++", "-E", "-P", "-x", "c++", "-"], input=text.split("\n", 1)[1], text=True, capture_output=True, check=True).stdout
@@ -176,6 +200,11 @@ def shorten(source=ROOT / "src", defines=(), aliases=True, macros=True):       #
         if c[0] == "struct" and c[1].startswith("Module_"): module = c[1][7:]; continue
         # One translation unit: the word does nothing, except before a static member of a struct.
         parts.append((module, [t for i, t in enumerate(c) if t != "inline" or c[i + 1:i + 2] == ["static"] or c[i - 1:i] == ["static"]]))
+    for _, c in parts if macros else ():           # const says nothing to the compiler about a local variable that it cannot see for itself. Without it more runs are the same
+        depth = 0
+        for i in range(len(c) - 1, -1, -1):
+            depth += (c[i] == "}") - (c[i] == "{")
+            if depth and c[0] != "struct" and c[i] == "const" and c[i - 1] != "static" and WORD.match(c[i + 1]) and WORD.match(c[i + 2]): del c[i]
     if aliases:                                    # from here on a keyword with an alias is a name like any other
         for _, c in parts:
             for i in range(len(c) - 2, -1, -1):
@@ -213,9 +242,13 @@ def shorten(source=ROOT / "src", defines=(), aliases=True, macros=True):       #
     lines = [f"#define {new[t]} {t}\n" for t in ALIASES if t in aliases]
     assert all(re.fullmatch(r"#define \w{1,2} [a-z]+( [a-z]+)?\n", l) for l in lines)
     if macros:
-        plain = s + "".join(lines) + whole[len(s):]
         used = {t for c in short for t in c} | kept | set(users)
-        short, table = squeeze(short, [f for f in fresh if f not in used], letters)
+        names, long_form = [f for f in fresh if f not in used], short
+        short, table = squeeze(short, names, letters)
+        trade = ranked(short + [[l.split()[1]] for l in lines], table, new, {n for n, _ in table}); traded = lambda p: [trade.get(t, t) for t in p]
+        short, table, new = [traded(p) for p in short], [(trade.get(n, n), traded(r)) for n, r in table], {t: trade.get(f, f) for t, f in new.items()}
+        lines = [f"#define {new[t]} {t}\n" for t in ALIASES if t in aliases]
+        plain = s + "".join(lines) + "".join(map(joined, map(traded, long_form))) + "\n"
         lines += [f"#define {n} {joined(run)}\n" for n, run in table]
         assert len({l.split()[1] for l in lines}) == len(lines) and not any("#" in l[1:] or "\\" in l for l in lines)
     last = ""
@@ -244,11 +277,12 @@ if __name__ == "__main__":
     p.add_argument("--define", action="append", default=[])
     p.add_argument("--readable", action="store_true")
     p.add_argument("--no-pages", action="store_true")
+    p.add_argument("--no-macros", action="store_true")
     a = p.parse_args()
-    text, sizes = shorten(a.source, a.define)
+    text, sizes = shorten(a.source, a.define, macros=not a.no_macros)
     if a.readable: text = build(a.define, a.source)
     size = len(text.encode())
-    if size > (LIMIT if a.readable else BUDGET): sys.exit(f"Error: {size} bytes, over the {LIMIT if a.readable else BUDGET} limit")
+    if size > (LIMIT if a.readable or a.no_macros else BUDGET): sys.exit(f"Error: {size} bytes, over the {LIMIT if a.readable or a.no_macros else BUDGET} limit")
     wasm, pages = (None, None) if a.no_pages else compiled(text)
     if pages and pages > MOST_PAGES: sys.exit(f"Error: starts with {pages} pages, over the limit of {MOST_PAGES}")
     a.out.parent.mkdir(parents=True, exist_ok=True)

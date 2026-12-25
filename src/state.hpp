@@ -64,7 +64,6 @@ struct State {
   int tried;                       // hashes of maps that did not fit
   int roster, present, acks;       // ID sets: heard of, at their spots, holding the same plan
   int wrong, noticed;              // Piano: ideas of the piece that did not come true, see piano.hpp; the turn in which I saw that, or 0
-  int high;                        // heard of, IDs from 30 up: only where the family's limit is higher
   int moves;                       // twice the depots that failed under me as their host; a crew that failed counts half
   int born;                        // the reset window in which this attempt, or its depot, began
   int last, abort, trail;          // turn of the last progress; trouble; crew paint was seen
@@ -95,7 +94,11 @@ template <class IO> constexpr void ownFields(IO &io, State &s) {
   io(s.sx, 10);
   io(s.sy, 10);
   io(s.errors, 2);
-  io(s.roster, IDS);
+  if (s.family == PIANO && s.phase == SOKO) {      // four ants, and the last bit: there are others
+    int team = (s.roster & 15) | (s.roster > 15) << 4;
+    io(team, 5);
+    s.roster = team;
+  } else io(s.roster, IDS);
   io(s.last, 15);
   io(s.trail, 1);
 }
@@ -119,7 +122,12 @@ template <class IO> constexpr void fields(IO &io, State &s) {
     io(s.roster, 30);
     return;
   }
-  if (s.family == PIANO) { io(s.high, 30); io(s.wrong, 32); io(s.noticed, 15); }
+  if (s.family == PIANO) {
+    int some = s.wrong != 0;
+    io(some, 1);
+    if (some) io(s.wrong, 32);
+    if (s.phase != SOKO) io(s.noticed, 15);        // see sokoExtra()
+  }
   ownFields(io, s);
   if (s.phase != SOKO) {
     io(s.moves, 3); io(s.born, 7);
