@@ -3,7 +3,7 @@
 
 units  the map coder, the memory, odd neighbours, resets, late ants
 plan   plans every development maze and replays each push
-piano  the geometry and rules of Piano Movers against the kit's own (needs node), and whole games with one free piece
+piano  the geometry and rules of Piano Movers against the kit's own (needs node), and whole games with one free piece or a few
 game   whole games: development mazes, big teams, made-up mazes, made-up Sokoban boards, and noise that no memory can hold
 
   python3 tests/test_units.py [PART PARTS]          every PARTS-th job, so that parts can run at the same time
@@ -79,6 +79,7 @@ MADE_UP = [(200, "irr", "hall", 24, 3), (202, "tight", "hall", 24, 3), (30, "tig
            (7019, "tight", "hall", 26, 6), (8077, "irr", "hall", 30, 7), (8043, "irr", "hall", 28, 7), (4, "irr", "cave", 48, 8), (19, "irr", "hall", 34, 8)]
 
 PIANOS = (0, 1, 2, 4, 5, 8, 9, 19, 23, 24, 38, 51, 88)  # seeds for pianos.py. 23 and 51 start askew; 19, 24, 38 and 88 need more than one idea of the piece
+SEVERAL = (1, 7, 12, 15, 30)                         # with two or three pieces: in 1 and 7 one can shut another out, and 12, 15 and 30 need more than one idea
 
 def run(job):
     kind, tool, text = job
@@ -94,7 +95,7 @@ if __name__ == "__main__":
         cases = list(games())
         jobs = [("units", tools["units"], ""), ("plan", tools["plan"], "\n".join([str(len(MAZES))] + [l for t in MAZES for l in lines(f"maze{t}", board(t))]) + "\n")]
         jobs.append(("piano", tools["piano"], subprocess.run(["node", HERE / "piano_reference.mjs"], text=True, capture_output=True, check=True).stdout))
-        jobs += [("pianos", tools["piano"], text) for _, text in pianos.games(PIANOS)]
+        jobs += [("pianos", tools["piano"], text) for _, text in pianos.games(PIANOS, SEVERAL)]
         jobs += [("game", tools["game"], "\n".join(["1"] + lines(n, b, turns)) + "\n") for n, b, turns, _ in cases]
         part, parts = map(int, sys.argv[1:3]) if len(sys.argv) > 1 else (0, 1); jobs = jobs[part::parts]
         bad = 0; alone = {n: l for n, _, _, l in cases}

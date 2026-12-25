@@ -1,6 +1,7 @@
 // Piano Movers, natively under sanitizers. Without arguments: reads what tests/piano_reference.mjs prints, and compares the solver's
-// geometry and rules with it. With one: plays games, with an engine of its own for one free piece. stdin, per game:
-// "name W H N TURNS", H rows of map, N starts "x y", "w h", the h rows of the shape, its start "x y angle" and its goal.
+// geometry and rules with it. With one: plays games, with an engine of its own for free pieces, which push each other when they slide. stdin, per game:
+// "name W H N TURNS", H rows of map, N starts "x y", "P PACKING", and for each of P pieces "w h", the h rows of the shape, its start "x y angle" and its goal.
+// PACKING 1: the pieces only have to fill the goal tiles, square to the grid.
 // A name can end in @quit400: in the first turn of a plan from then on, ant 1 gives up alone. They have to begin again.
 // Prints per game: name, could it be solved at all?, solved?, turns, most bytes of memory, painted turns, done() calls, resets, moves of the piece, slowest call in ms.
 #include "fake_engine.hpp"
@@ -27,6 +28,7 @@ static void useBody(const std::vector<std::string> &s) {
   for (int a = 0; a < ANGLES; a++) { still[a].n = swept[a].n = 0; footprint(a * 15, [&](int t) { still[a].at[still[a].n++] = t; }); }
 }
 static Patch tilesOf(const Mask &m) { Patch t; for (int i = 0; i < m.n; i++) { int at = m.at[i] + 80 * S + 80; t.insert({at % S - 80, at / S - 80}); } CHECK((int)t.size() == m.n); return t; }
+static void several();
 static int rules() {
   std::string word; int shapes_ = 0, pushes = 0, slid = 0, spun = 0;
   while (std::cin >> word && word != "end") {
@@ -57,14 +59,16 @@ static int rules() {
   for (int a = 0; a < 720; a++) CHECK(sine(a) == (int)std::floor(std::sin(a * M_PI / 180) * 1e6 + .5));
   CHECK(!spinOf(4, 4) && spinOf(5, 4) == 1 && spinOf(-5, 4) == -1 && !spinOf(2, 2) && spinOf(3, 2) == 1 && spinOf(1, 2, 0) == 1 && !spinOf(0, 2, 0));
   printf("piano: %d shapes at 360 angles and 48 turns, %d pushes (%d slides, %d turns), as in the kit\n", shapes_, pushes, slid, spun);
+  several();
   // The memory: what a mover writes is read back, and never needs more than planned for.
   for (int legs : {0, 1, 60}) {
-    State s{}, r{}; Soko a{}, c{}; s.family = PIANO; s.phase = SOKO; s.act = WALK; s.box = {400, 401, 60, 50}; s.cx = 412; s.cy = 477; s.wrong = 9; s.begun = 19999; s.slot = 3; s.leg = legs / 2; s.legs = legs; s.pushed = 30;
-    a.job = PUSHING; a.crates = 1; a.how = 3; a.angle = 23; for (int i = 0; i < 8; i++) a.place[i] = i * 8001; for (int i = 0; i < legs; i++) { a.stand[i] = i % 7 * 4; a.len[i] = 31 - i % 30; }
-    Writer w; fields(w, s); sokoExtra(w, s, a); CHECK(w.at <= HAUL_BITS + LEG_BITS * legs);
+    State s{}, r{}; Soko a{}, c{}; s.family = PIANO; s.phase = SOKO; s.act = WALK; s.box = {400, 401, 60, 50}; s.cx = 412; s.cy = 477; const int count = legs ? 5 : 1; s.wrong = (int)0x9000d00b; s.begun = 19999; s.slot = 3; s.leg = legs / 2; s.legs = legs; s.pushed = 30;
+    a.job = PUSHING; a.crates = count; a.how = 3; for (int i = 0; i < count; i++) a.at[i] = 599999 - i; for (int i = 0; i < 8; i++) a.place[i] = i * 8001; for (int i = 0; i < legs; i++) { a.stand[i] = i % 7 * 4; a.len[i] = 31 - i % 30; }
+    Writer w; fields(w, s); sokoExtra(w, s, a); CHECK(w.at <= HAUL_BITS + 20 * count + LEG_BITS * legs);
     memories[0].clear(); current = 0; for (int i = 0; i * 31 < w.at; i++) memories[0][std::string(1, KEYS[i])] = (int)outgoing[i];
     Reader<ants::Memory> q{memory}; fields(q, r); sokoExtra(q, r, c);
-    CHECK(r.cx == s.cx && r.cy == s.cy && r.wrong == 9 && r.begun == s.begun && r.slot == 3 && r.leg == s.leg && r.legs == legs && r.pushed == 30 && c.how == 3 && c.angle == 23);
+    CHECK(r.cx == s.cx && r.cy == s.cy && r.wrong == s.wrong && r.begun == s.begun && r.slot == 3 && r.leg == s.leg && r.legs == legs && r.pushed == 30 && c.how == 3 && c.crates == count);
+    for (int i = 0; i < count; i++) CHECK(c.at[i] == a.at[i]);
     for (int i = 0; i < 8; i++) CHECK(c.place[i] == a.place[i]);
     for (int i = 0; i < legs; i++) CHECK(c.stand[i] == a.stand[i] && c.len[i] == a.len[i]);
   }
@@ -101,16 +105,21 @@ static int games(bool loud) {
     const size_t fault = name.find("@quit"); int quits = fault == std::string::npos ? 1 << 30 : atoi(name.c_str() + fault + 5);
     std::vector<std::string> rows(h); std::cin >> std::ws; for (auto &r : rows) std::getline(std::cin, r);
     std::vector<std::pair<int, int>> starts(n), at; for (auto &p : starts) std::cin >> p.first >> p.second;
-    const auto shape = readShape(); Pose begin, goal, now; std::cin >> begin.x >> begin.y >> begin.a >> goal.x >> goal.y >> goal.a;
-    const Patch pad = covered(shape, goal);
+    int count, packing; std::cin >> count >> packing; Patch pad;
+    std::vector<std::vector<std::string>> shapes_; std::vector<Pose> begins, nows; std::vector<Patch> pads_;
+    for (int i = 0; i < count; i++) {
+      shapes_.push_back(readShape()); Pose b, g; std::cin >> b.x >> b.y >> b.a >> g.x >> g.y >> g.a;
+      begins.push_back(b); pads_.push_back(covered(shapes_[i], g)); pad.insert(pads_[i].begin(), pads_[i].end());
+    }
+    auto bodies = [&](int but = -1) { Patch t; for (int i = 0; i < count; i++) if (i != but) for (auto &p : covered(shapes_[i], nows[i])) t.insert(p); return t; };
     auto wall = [&](int x, int y) { return x < 0 || y < 0 || x >= w || y >= h || rows[y][x] == '#'; };
-    for (auto &p : covered(shape, begin)) CHECK(!wall(p.first, p.second));
+    nows = begins; for (auto &p : bodies()) CHECK(!wall(p.first, p.second));
     for (auto &p : pad) CHECK(!wall(p.first, p.second));
     std::vector<std::vector<int>> colour(h, std::vector<int>(w, -1));
-    at = starts; now = begin; for (auto &m : memories) m.clear();
+    at = starts; for (auto &m : memories) m.clear();
     int peak = 0, paints = 0, dones = 0, epochs = 0, moves = 0, t; bool solved = false, before = false, joint = false; double slowest = 0;
     for (t = 1; t <= turns && !joint; t++) {
-      const Patch piece = covered(shape, now); const Patch taken(at.begin(), at.end());
+      const Patch piece = bodies(); const Patch taken(at.begin(), at.end());
       std::vector<std::map<std::string, int>> old(memories, memories + n), next(n); std::vector<Action> act(n); std::vector<int> dir(n, -1);
       for (int i = 0; i < n; i++) {
         for (int j = 0; j < n; j++) memories[j] = old[j];
@@ -127,7 +136,7 @@ static int games(bool loud) {
         slowest = std::max(slowest, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         next[i] = memories[i]; int size = 1; for (auto &[k, v] : next[i]) size += 4 + (int)k.size() + (int)std::to_string(v).size();
         peak = std::max(peak, size);
-        if (loud) { static std::map<int, std::string> last; char line[200]; snprintf(line, sizeof line, "phase %d why %d job %d idea %d wrong %d leg %d of %d epoch %d", me.phase, me.why, soko.job, soko.how, me.wrong, me.leg, me.legs, me.epoch); if (last[i] != line) printf("  %d: ant %d at %d %d: %s; piece %d %d %d\n", t, i, at[i].first, at[i].second, line, now.x, now.y, now.a); last[i] = line; }
+        if (loud) { static std::map<int, std::string> last; char line[200]; snprintf(line, sizeof line, "phase %d why %d job %d idea %d wrong %d leg %d of %d epoch %d", me.phase, me.why, soko.job, soko.how, me.wrong, me.leg, me.legs, me.epoch); if (last[i] != line) printf("  %d: ant %d at %d %d: %s; piece %d %d %d\n", t, i, at[i].first, at[i].second, line, nows[pieces > 1 ? soko.how % count : 0].x, nows[pieces > 1 ? soko.how % count : 0].y, nows[pieces > 1 ? soko.how % count : 0].a); last[i] = line; }
       }
       for (int j = 0; j < n; j++) memories[j] = next[j];
       int resets = 0, all = 0;
@@ -137,10 +146,16 @@ static int games(bool loud) {
         resets += act[i] == reset(); all += act[i] == done();
       }
       dones += all;
-      if (resets == n) { if (before) for (auto &r : colour) for (int &c : r) c = -1; epochs += !before; before = true; at = starts; now = begin; continue; }
+      if (resets == n) { if (before) for (auto &r : colour) for (int &c : r) c = -1; epochs += !before; before = true; at = starts; nows = begins; continue; }
       before = false;
-      if (all == n) { joint = true; solved = covered(shape, now).size() == pad.size(); for (auto &p : covered(shape, now)) solved = solved && pad.count(p); break; }
-      // The piece first: one team of two or more.
+      if (all == n) { joint = true; solved = !packing || bodies() == pad;
+        for (int i = 0; i < count; i++) { bool on = packing && nows[i].a % 90 == 0; for (auto &p : pads_) on = on || covered(shapes_[i], nows[i]) == p; solved = solved && on; }
+        break;
+      }
+      // The pieces first: one team of two or more at each. A slide takes along what it strikes.
+      std::vector<int> pushers;
+      for (int c = 0; c < count; c++) {
+      const std::vector<std::string> &shape = shapes_[c]; Pose &now = nows[c]; const Patch piece = covered(shape, now), others = bodies(c);
       int teams = 0, side = 0; std::vector<int> team;
       for (int k = 0; k < 4; k++) { std::vector<int> who; for (int i = 0; i < n; i++) if (dir[i] == k && piece.count({at[i].first + DX[k], at[i].second + DY[k]})) who.push_back(i); if (who.size() > 1) { teams++; team = who; side = k; } }
       if (teams == 1) {
@@ -148,19 +163,102 @@ static int games(bool loud) {
         const int spin = std::abs(lever) > (int)team.size() ? (lever > 0 ? 1 : -1) : 0; Pose p = now; Patch over; bool free = spin || team.size() >= 4;
         if (spin) { for (int i = 0; i <= 15; i++) for (auto &q : covered(shape, now, spin * i)) over.insert(q); p.a = (p.a + 360 + 15 * spin) % 360; }
         else { p.x += DX[side]; p.y += DY[side]; over = covered(shape, p); }
+        if (spin) for (auto &q : over) free = free && !others.count(q);
+        std::vector<int> along; bool more = !spin;
+        while (more) {
+          more = false;
+          for (int j = 0; j < count; j++) if (j != c && !std::count(along.begin(), along.end(), j)) {
+            const Patch tiles = covered(shapes_[j], nows[j]); bool hit = false; for (auto &q : tiles) hit = hit || over.count(q);
+            if (hit) { along.push_back(j); more = true; for (auto &q : tiles) over.insert({q.first + DX[side], q.second + DY[side]}); }
+          }
+        }
         for (auto &q : over) free = free && !wall(q.first, q.second) && !taken.count(q);
-        if (free) { now = p; moves++; if (!spin) for (int i : team) { at[i].first += DX[side]; at[i].second += DY[side]; } }
+        if (free) { now = p; moves++; for (int j : along) { nows[j].x += DX[side]; nows[j].y += DY[side]; } if (!spin) for (int i : team) { at[i].first += DX[side]; at[i].second += DY[side]; } }
       }
-      const Patch after = covered(shape, now); Patch full(at.begin(), at.end()); full.insert(taken.begin(), taken.end());
+      pushers.insert(pushers.end(), team.begin(), team.end());
+      }
+      const Patch after = bodies(); Patch full(at.begin(), at.end()); full.insert(taken.begin(), taken.end());
       for (int i = 0; i < n; i++) if (dir[i] >= 0) {
         const std::pair<int, int> q{at[i].first + DX[dir[i]], at[i].second + DY[dir[i]]};
-        if (std::count(team.begin(), team.end(), i) || piece.count({at[i].first + DX[dir[i]], at[i].second + DY[dir[i]]}) || wall(q.first, q.second) || after.count(q) || full.count(q)) continue;
+        if (std::count(pushers.begin(), pushers.end(), i) || piece.count({at[i].first + DX[dir[i]], at[i].second + DY[dir[i]]}) || wall(q.first, q.second) || after.count(q) || full.count(q)) continue;
         at[i] = q; full.insert(q);
       }
     }
-    printf("%s %d %d %d %d %d %d %d %d %.0f\n", name.c_str(), possible(shape, begin, pad, wall), solved, std::min(t, turns), peak, paints, dones, epochs, moves, slowest); fflush(stdout);
+    printf("%s %d %d %d %d %d %d %d %d %.0f\n", name.c_str(), count > 1 || possible(shapes_[0], begins[0], pad, wall), solved, std::min(t, turns), peak, paints, dones, epochs, moves, slowest); fflush(stdout);
     bad = bad || peak > 1024 || (joint && !solved);
   }
   return bad;
+}
+// A little board for the solver's own functions, 40 tiles from the edge of its grid. '#' wall, '.' goal, A to H the pieces, a to h a piece on a goal.
+static void draw(const std::vector<std::string> &rows) {
+  wipe(grid); me = State{}; me.family = PIANO;
+  for (int y = 0; y < (int)rows.size(); y++) for (int x = 0; x < (int)rows[y].size(); x++) {
+    const char c = rows[y][x];
+    grid[40 + y][40 + x] = c == '#' ? WALL : FLOOR | (isalpha(c) ? CRATE : 0) | (c == '.' || islower(c) ? GOAL : 0);
+  }
+}
+static Patch lies(int i, int p) { Patch t; tilesOf(i, p, [&](int at) { t.insert({at % S - 40, at / S - 40}); }); return t; }
+static Patch at(const std::vector<std::string> &rows, char c) { Patch t; for (int y = 0; y < (int)rows.size(); y++) for (int x = 0; x < (int)rows[y].size(); x++) if (rows[y][x] == c) t.insert({x, y}); return t; }
+static Patch shifted(const Patch &p, int dx, int dy) { Patch t; for (auto &q : p) t.insert({q.first + dx, q.second + dy}); return t; }
+static void several() {
+  // Each piece is found, in reading order, under every idea of it; and each idea stands for a different middle.
+  const std::vector<std::string> room{"##################", "#                #", "#  AAAA   BB     #", "#  AAAA   BB     #", "#  AA            #", "#  AA    CC      #", "#        CC      #", "#                #", "##################"};
+  for (int wrong : {0, 1, 3, 7}) {
+    draw(room); me.wrong = wrong * 0x111; CHECK(findPieces(0) && pieces == 3);
+    for (int i = 0; i < 3; i++) CHECK(lies(i, pose[i]) == at(room, 'A' + i) && pose[i] == began[i]);
+  }
+  std::set<int> middles; for (int wrong : {0, 1, 3, 7}) { draw(room); me.wrong = wrong; findPieces(0); middles.insert(pose[0]); }
+  CHECK(middles.size() == 4);
+  // A slide takes along what it strikes, and what that strikes, and stops at a wall. Pieces that touch stay two pieces.
+  draw(room); findPieces(0);
+  for (int i = 0; i < 3; i++) CHECK(shove(0, 1) && lies(1, pose[1]) == at(room, 'B'));
+  CHECK(lies(0, pose[0]) == shifted(at(room, 'A'), 3, 0) && shove(0, 1) && lies(1, pose[1]) == shifted(at(room, 'B'), 1, 0) && lies(2, pose[2]) == at(room, 'C'));
+  CHECK(shove(1, 1) && lies(0, pose[0]) == shifted(at(room, 'A'), 4, 0));      // they part again
+  for (int i = 0; i < 3; i++) CHECK(shove(1, 1));
+  CHECK(pose[1] == began[1] + 5 * ANGLES && !shove(1, 1));                    // the wall
+  draw({"##########", "#AABB  CC#", "#AABB  CC#", "##########"}); CHECK(findPieces(0) && pieces == 2);  // A and B look like one: no way to tell yet
+  draw({"############", "#AA BB CC  #", "#AA BB CC  #", "############"}); CHECK(findPieces(0) && shove(0, 1) && shove(0, 1) && shove(0, 1));
+  CHECK(pose[0] == began[0] + 3 * ANGLES && pose[1] == began[1] + 2 * ANGLES && pose[2] == began[2] + ANGLES && shove(0, 1) && !shove(0, 1));
+  // Exact cover: a square of five fives, a ring, and what does not fit.
+  auto packed = [&](const std::vector<std::string> &rows) {
+    draw(rows); CHECK(findPieces(0)); if (!findSlots()) return false;
+    Patch all; size_t sum = 0;
+    for (int i = 0; i < pieces; i++) { const Patch t = lies(i, goal[i]); sum += t.size(); all.insert(t.begin(), t.end()); CHECK(goal[i] % 6 == 0); }
+    Patch pads = at(rows, '.'); CHECK(all == pads && sum == all.size() && leavesRoom(-1));
+    return true;
+  };
+  CHECK(packed({"AAAA  BB  ....", "AAAA  BB  ....", "AA    BB  ....", "AA    BB  ....", "      BB  ....", "CCCC  BB  ....", "CCCC      ....", "CCCC      ....", "CCCC          "}) == false);  // 12 + 12 + 16 on 32
+  CHECK(packed({"AAAA    BB    ......", "AAAA    BB    ......", "AA      BB    ......", "AA      BB    ......", "        BB    ......", "        BB    ......", "CC            ......", "CC            ......", "CCCC          ......",
+                "CCCC          ......", "CC              ....", "CC              ....", "              ......", "              ......"}) == false);
+  const std::vector<std::string> ring{"AAAAAAAA  ............", "AAAAAAAA  ............", "AA        ..        ..", "AA        ..        ..", "          ..        ..", "BBBBBBBB  ..        ..", "BBBBBBBB  ..        ..", "BB        ..        ..",
+    "BB        ..        ..", "          ..        ..", "CCCCCCCC  ............", "CCCCCCCC  ............", "CC                    ", "CC                    ", "                      ", "DDDDDDDD              ", "DDDDDDDD              ", "DD                    ", "DD                    "};
+  CHECK(packed(ring));
+  std::set<int> ways; for (int i = 0; i < 4; i++) ways.insert(goal[i] % ANGLES); CHECK(ways.size() == 4);  // one L each way round
+  CHECK(goal[0] % ANGLES == 0);                    // the first one need not turn
+  // The square in the middle goes in before the second half of the frame around it, never after both.
+  const std::vector<std::string> nest{"AAA      ......   ", "AAA  BB  ......   ", "AA   BB  ......   ", "AA       ......   ", "AAA      ......   ", "AAA      ......   ", "                  ", "CC  CC            ", "CCCCCC            ", "CCCCCC            "};
+  CHECK(packed(nest)); CHECK(lies(1, goal[1]) == shifted(at(nest, 'B'), 6, 1));
+  CHECK(leavesRoom(0) && leavesRoom(1) && leavesRoom(2)); pose[0] = goal[0]; CHECK(leavesRoom(1) && !leavesRoom(2)); pose[1] = goal[1]; CHECK(leavesRoom(2));
+  // The same in a hall, with the ants on the far side. They cannot push the square themselves, so another piece has to, right to its place;
+  // in the second hall it is a row off, which takes two pushes and so two plans.
+  for (int low : {0, 1}) {
+    std::vector<std::string> hall{std::string(30, '#')};
+    for (int y = 0; y < 18; y++) {
+      std::string row = y > 3 && y < 14 ? nest[y - 4] : std::string(18, ' ');
+      for (int x : {5, 6}) row[x] = y - 4 - !low == 1 || y - 4 - !low == 2 ? 'B' : row[x] == 'B' ? ' ' : row[x];
+      hall.push_back("#    " + row + "      #");
+    }
+    hall.push_back(std::string(30, '#'));
+    draw(hall); grownPages = addedSize = 0; added = nullptr; me.size = 60;
+    CHECK(findPieces(0) && findSlots()); for (int i = 0; i < 4; i++) from[i] = (41 + i) * S + 65;
+    budget = 1 << 20; CHECK(!freed(1, from[0]) && freed(0, from[0]));
+    for (int plan = 0; plan <= low; plan++) {
+      CHECK(pose[1] != goal[1] && planHaul());
+      for (int l = 0; l < me.legs; l++) for (int k = 0; k < soko.len[l]; k++) { const int m = soko.stand[l] >> 2; if (m < TURN) CHECK(shove(who, m)); else pose[who] = turned(pose[who], m); }
+      copy(from, to); setDown(who); CHECK(getReady(pose[who], LOOK)); copy(from, to);
+    }
+    CHECK(pose[1] == goal[1]);
+  }
+  printf("piano: several pieces are found, pushed, packed and planned for\n");
 }
 int main(int n, char **all) { return n > 1 ? games(all[1][0] == 'v') : rules(); }

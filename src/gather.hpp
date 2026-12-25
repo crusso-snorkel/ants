@@ -9,7 +9,15 @@ Action halt(int why);
 
 // Walks towards the nearest floor tile with an unknown neighbour, at most r away from (cx, cy). Returns false if there is none.
 inline bool explore(Action &out, int cx = 0, int cy = 0, int r = S) {
-  auto frontier = [&](int x, int y) { return by(x, y, cx, cy, r) && edge(grid, x, y); };
+  auto frontier = [&](int x, int y) {
+    bool looks = edge(grid, x, y);
+    // Piano: also what may be a piece's tile between it and a wall, for without it nobody knows the shape.
+    for (int i = 0; me.family == PIANO && i < 25; i++) for (int k : upTo{4}) {
+      const int u = x - 2 + i % 5, v = y - 2 + i / 5;
+      looks |= !grid[v][u] && startCrate(u + DX[k], v + DY[k]);
+    }
+    return looks && by(x, y, cx, cy, r);
+  };
   auto open = [](int x, int y) { return freeFloor(x, y) && !crateAt(x, y); };
   int at = -1;
   if (!standsFirm()) at = search(me.x, me.y, [&](int x, int y) { return open(x, y) && !antAt(x, y); }, frontier);

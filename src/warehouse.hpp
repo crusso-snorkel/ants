@@ -62,7 +62,7 @@ inline Action meet() {
   });
   for (int i : upTo{nears}) {
     const State &o = near[i].s;
-    if (o.noticed - 1u < me.noticed - 1u) {      // Piano: the first who did, and 0 is nobody
+    if (o.noticed - 1u < me.noticed - 1u || (o.noticed == me.noticed && o.wrong > me.wrong)) {  // Piano: the first who did, and 0 is nobody
       me.noticed = o.noticed; me.wrong = o.wrong; }
     if (soko.crates && (nearSoko[i].job == REST || o.phase == LOST)) soko.job = REST;  // it knows that this attempt has failed
     if (o.phase != SOKO || nearSoko[i].job || o.frame != me.frame || o.hash != me.hash || o.roster != 15 || (me.family == PIANO && o.act)) continue;  // Piano: whoever walks may be out of someone's sight now

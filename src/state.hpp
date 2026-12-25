@@ -119,7 +119,7 @@ template <class IO> constexpr void fields(IO &io, State &s) {
     io(s.roster, 30);
     return;
   }
-  if (s.family == PIANO) { io(s.high, 30); io(s.wrong, 16); io(s.noticed, 15); }
+  if (s.family == PIANO) { io(s.high, 30); io(s.wrong, 32); io(s.noticed, 15); }
   ownFields(io, s);
   if (s.phase != SOKO) {
     io(s.moves, 3); io(s.born, 7);

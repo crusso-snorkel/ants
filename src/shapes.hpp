@@ -7,6 +7,8 @@
 constexpr int MOST_GOALS = 48;
 constexpr int ANGLES = 24, MOST_AREA = 800, MOST_CHAIN = 4096;
 struct Mask { int n; short at[MOST_AREA]; };      // Piano: tiles, as y * S + x from the pivot
+constexpr int MOST_WIDE = 32;
+struct Body { int w, h; bool on[MOST_WIDE * MOST_WIDE]; };  // the diagram of a piece
 static union {
   struct {
     bool solid[S][S];                             // walls, unknown tiles, other crates, parked ants
@@ -18,9 +20,11 @@ static union {
     int goals[MAX_CRATES][MOST_GOALS][2];
   };
   struct {                                        // Piano, behind the first two; see piano.hpp
-    bool both_[2][S][S], ran[S][S], news[S][S];
+    bool both_[2][S][S], ran[S][S];
+    unsigned char news[S][S];                     // what there is to see; or 1 + the piece that lies there, or 0
     Mask still[ANGLES], swept[ANGLES];
     unsigned char chain[MOST_CHAIN];              // the moves of a plan
+    Body part[MOST_PIECES], body;                 // the last one is at hand
   };
 };
 static int forms;                                 // Sokoban: how many shapes a crate may have, see sokosearch.hpp. Mazes: 0

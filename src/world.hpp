@@ -93,7 +93,7 @@ inline void settle() {
     // An ant without a plan may have seen a crate only where a crew had pushed it. Neither keeps its map.
     // Sokoban, every other time: walls and goals stay where they are, also those that nobody can see before a push. The rest is seen again.
     // Piano: then the whole map stays, for nobody writes to it while the piece moves.
-    bool known = me.phase == SOKO && !isMaze() && !me.errors && me.frame < 32 && me.sx >= 8 && !(me.epoch & 1);
+    bool known = me.phase == SOKO && !isMaze() && !me.errors && me.frame < 32 && me.sx >= 8 && (me.family == PIANO || !(me.epoch & 1));
     if (known) { me.x = me.sx; me.y = me.sy; known = openMap(); }
     if (known) {
       each([](int x, int y) { auto &t = grid[y][x]; t = t == WALL || me.family == PIANO ? t : t & GOAL ? FLOOR | GOAL : 0; });
