@@ -8,7 +8,19 @@ constexpr int MOST_GOALS = 48;
 constexpr int ANGLES = 24, MOST_AREA = 800, MOST_CHAIN = 4096;
 struct Mask { int n; short at[MOST_AREA]; };      // Piano: tiles, as y * S + x from the pivot
 constexpr int MOST_WIDE = 32;
-struct Body { int w, h; bool on[MOST_WIDE * MOST_WIDE]; };  // the diagram of a piece
+struct Body {                                     // the diagram of a piece
+  int w, h;
+  unsigned char bits[MOST_WIDE * MOST_WIDE / 8];
+  bool on(int i) const { return bits[i / 8] >> i % 8 & 1; }
+  void add(int i) { bits[i / 8] |= 1 << i % 8; }
+};
+constexpr int MOST_GATES = 2;                     // that a search may turn, see pins.hpp
+struct Gate {
+  int n, now, all;                                // how many states, the one at hand, and the pieces that move, as bits
+  bool ring;                                      // after the last state comes the first
+  unsigned char angle[ANGLES][MOST_PIECES];       // of each piece in each state; from one to the next the first piece turns clockwise
+};
+struct List { int from, n; };                     // in the grown memory
 static union {
   struct {
     bool solid[S][S];                             // walls, unknown tiles, other crates, parked ants
@@ -22,9 +34,14 @@ static union {
   struct {                                        // Piano, behind the first two; see piano.hpp
     bool both_[2][S][S], ran[S][S];
     unsigned char news[S][S];                     // what there is to see; or 1 + the piece that lies there, or 0
-    Mask still[ANGLES], swept[ANGLES];
-    unsigned char chain[MOST_CHAIN];              // the moves of a plan
+    Mask masks[2 * ANGLES];
+    unsigned char chain[MOST_CHAIN], kept[MOST_CHAIN];  // the moves of a plan; and of another one, while a search goes on
     Body part[MOST_PIECES], body;                 // the last one is at hand
+    Gate gate[MOST_GATES];
+    Rect bar[MOST_PIECES];                        // the tiles of a pinned bar at the start, or nothing
+    List lists[MOST_GATES][ANGLES][4];            // for each state: the tiles; what the turn to the next one runs over; places to push from for that, and
+                                                  // for the turn to the one before: tile + direction << 15 + (piece * 8 + move) << 17
+    Shape nobody;                                 // no tiles
   };
 };
 static int forms;                                 // Sokoban: how many shapes a crate may have, see sokosearch.hpp. Mazes: 0

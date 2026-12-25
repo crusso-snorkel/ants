@@ -72,7 +72,7 @@ Action step() {
   if (unsure) me.act = RESET;
   if (wasReset || unsure) return finish(reset());
   identify();
-  bool other = me.family == ARC || pinned;        // or Piano with a pinned piece, or whoever is near has given it up
+  bool other = me.family == ARC;                  // or whoever is near has given Piano up
 #ifdef TEST_ROAM
   other |= me.family == PIANO;
 #endif
@@ -140,6 +140,7 @@ Action step() {
   bool calm = adopt == me.frame && me.whole && (me.present || me.why);
   if (!calm) {
     bool fits = updateMap();
+    if (opened) turnPins(true);
     if (me.errors) return lost();
     if (me.phase == SOKO && changed) me.last = me.T;  // still finding out
     if (!fits && (!me.why || me.why == MAP_FULL)) {

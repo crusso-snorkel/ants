@@ -5,7 +5,9 @@
 #include "state.hpp"
 
 // 0 unknown, 1 floor, 2 wall; floor may also have CRATE (a crate stood there at the start) and GOAL.
-enum Mark { FLOOR = 1, WALL = 2, CRATE = 4, GOAL = 8 };
+// Piano: PIN is where a pinned piece was at the start, and with NOW it is the hinge for sure. That is all that the map keeps. While the ants look
+// at it, CRATE is where the pieces are now, and NOW is where a gate has been turned to; see turnPins().
+enum Mark { FLOOR = 1, WALL = 2, CRATE = 4, GOAL = 8, PIN = 64, NOW = 128 };
 constexpr int S = 160;
 static unsigned char cells[S][S];                 // the map being coded, from its box corner
 static unsigned char code[MAP_BYTES + 16];
@@ -14,7 +16,7 @@ static int codeSize;                              // bytes, or -1: too big
 constexpr int NEAR = 256, WIDE = 1 << 14, MOST = 250;
 struct Counts {
   unsigned char tile[NEAR + 2 * WIDE][2][2];      // context, known? or wall?, no or yes
-  unsigned short thing[2][256][2];                // crate? or goal?
+  unsigned short thing[4][256][2];                // crate? or goal? Piano: pinned? a hinge?
 };
 #ifndef PLAN_STATES
 #define PLAN_STATES 24576                         // tiles that a crate's corner can reach, times 4 to 16 ways to stand
@@ -70,7 +72,8 @@ inline void runCoder(Coder &c, int w, int h) {
   unsigned weight[2][3] = {{1000, 1000, 1000}, {1000, 1000, 1000}};
   unsigned char down[S] = {};
   auto get = [&](int x, int y) { return x < 0 || y < 0 || x >= w ? 3 : cells[y][x] & 3; };
-  auto thing = [&](int x, int y) { return x < 0 || y < 0 || x >= w ? 0 : cells[y][x] >> 2; };
+  auto thing = [&](int x, int y) { return x < 0 || y < 0 || x >= w ? 0 : cells[y][x] >> 2 & 3; };
+  auto pin = [&](int x, int y) { return x < 0 || y < 0 ? 0 : cells[y][x] >> 6; };
   for (int y = 0; y < h && !c.full; y++) {
     int left = 0;
     for (int x : upTo{w}) {
@@ -104,14 +107,16 @@ inline void runCoder(Coder &c, int w, int h) {
       }
       if ((v & 3) == FLOOR) {
         int around = thing(x - 1, y) | thing(x, y - 1) << 2 | thing(x - 1, y - 1) << 4 | thing(x + 1, y - 1) << 6;
-        for (int q : upTo{2}) {
+        for (int q = 0; q < (me.family == PIANO && v & CRATE ? 4 : 2); q++) {
+          const int bit = q < 2 ? 2 + q : 4 + q;
+          if (q > 1) around = 1 + (pin(x - 1, y) | pin(x, y - 1) << 2);
           unsigned short *k = n.thing[q][around];
           unsigned yes = around ? 2 : 1, no = around ? 2 : 200;  // crates and goals are rare
           unsigned one = ((k[1] * 4 + yes) << 16) / ((k[0] + k[1]) * 4 + yes + no);
           one = one < 40 ? 40 : one > 65496 ? 65496 : one;
-          int b = c.bit(v >> (2 + q) & 1, one);
+          int b = c.bit(v >> bit & 1, one);
           if (++k[b] > 2000) { k[0] >>= 1; k[1] >>= 1; }
-          if (!c.encoding) v |= b << (2 + q);
+          if (!c.encoding) v |= b << bit;
         }
       }
       cells[y][x] = v;

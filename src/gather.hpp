@@ -59,10 +59,6 @@ inline void fillGrid() {
     }
     if (closed) for (int i : upTo{tail}) grid[part[i] / S][part[i] % S] = FLOOR | CRATE;
   }
-  // Piano: a tile that a piece hides at a wall that nobody can see either, with crate on three sides.
-  if (me.family == PIANO) each([&](int x, int y) {
-    if (!grid[y][x]) for (int k : upTo{2}) if (crateBeyond(y * S + x, k) && (startCrate(x + DX[1 - k], y + DY[1 - k]) || startCrate(x - DX[1 - k], y - DY[1 - k]))) grid[y][x] = FLOOR | CRATE;
-  });
   reach(me.x, me.y, freeFloor);
   Rect r{};
   each([&](int x, int y) { if (!seen[y][x] && !startCrate(x, y)) grid[y][x] = WALL; else r.add(x, y); });
@@ -202,7 +198,7 @@ inline Action gather() {
   if (!me.whole) {
     if (explore(out)) return out;
     if (me.family == PIANO && !me.phase) {         // meet() comes a turn later, for this uses up the search
-      if (!isPiece()) return halt(NOT_MAZE);
+      if (!me.epoch && !isPiece()) return halt(NOT_MAZE);  // later on it is one, and the maps are not the same before they meet
       me.phase = SOKO; soko.since = me.T;
       return out;
     }

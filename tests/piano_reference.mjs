@@ -1,11 +1,14 @@
 // What the kit's own rules say about pieces, for tests/unit/piano.cpp. Prints, for each made-up shape:
 //   shape W H, its rows; 360 footprints, then the sweeps of 24 turns clockwise and 24 back: "n x y x y ..."
 // and pushes: "push W H rows angle x y n, n ants x y, direction, walls in the way (n x y ...), and then x y angle after it".
+// and contacts: "contact P", for each of P pieces, free ones first, "W H", its rows, "pinned x y angle", then the walls in the way, which piece begins and
+// what it does (0 to 3 a slide, 4 and 5 a turn), and "0", or "1" and the poses of all after it.
 // Run: node tests/piano_reference.mjs [SEED]
 const kit = new URL('../kit_ants_v0.15.0/services/engine/', import.meta.url);
 const {pianoFootprint, pianoTurnSweep} = await import(new URL('public/piano.js', kit));
 const {arenaBoard} = await import(new URL('public/arena.js', kit));
 const {pianoLayer} = await import(new URL('engine/piano.js', kit));
+const {contactMotion} = await import(new URL('engine/piano-contact.js', kit));
 let seed = Number(process.argv[2] ?? 1);
 const rnd = n => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return (seed >> 8) % n; };
 const list = tiles => [tiles.length, ...tiles.flat()].join(' ');
@@ -39,5 +42,26 @@ for (const s of shapes) {
     layer.resolve(ants.map(([x, y], id) => ({id, x, y})), ants.map(() => D[d]));
     out.push(`push ${head}\n${angle} ${x} ${y} ${list(ants)} ${d} ${list(walls)} ${layer.blocks[0].join(' ')}`);
   }
+}
+// Pieces close to each other, free and pinned: one begins to move, and strikes others.
+const bar = n => ['.'.repeat(n - 1) + '#'.repeat(n)];
+const gear = (r, hub, tooth) => Array.from({length: 2 * r + 1}, (_, y) => Array.from({length: 2 * r + 1}, (_, x) => {
+  const u = Math.abs(x - r), v = Math.abs(y - r); return Math.max(u, v) <= hub || Math.min(u, v) <= tooth ? '#' : '.'; }).join(''));
+const loose = shapes.filter(s => s.length > 1 && s[0].length < 10), fixed = [bar(5), bar(6), bar(7), gear(4, 2, 0), gear(5, 2, 1), gear(6, 3, 0)];
+for (let i = 0; i < 4000; i++) {
+  const n = 2 + rnd(3), frees = rnd(n + 1), pieces = [], blocks = [], body = new Map(), walls = new Set(), tile = (x, y) => y * size + x;
+  for (let tries = 0; pieces.length < n && tries < 300; tries++) {
+    const pinned = pieces.length >= frees, from = pinned ? fixed : loose, shape = from[rnd(from.length)], pose = [14 + rnd(12), 14 + rnd(12), 15 * rnd(24)];
+    const cells = pianoFootprint(shape, pose[2]).map(([u, v]) => tile(pose[0] + u, pose[1] + v));
+    if (cells.some(c => body.has(c))) continue;
+    cells.forEach(c => body.set(c, pieces.length)); pieces.push({shape, pinned}); blocks.push(pose);
+  }
+  if (pieces.length < n) continue;
+  for (let k = rnd(6); k > 0; k--) { const x = 5 + rnd(30), y = 5 + rnd(30); if (!body.has(tile(x, y))) walls.add(tile(x, y)); }
+  const terrain = Array.from({length: size}, (_, y) => Array.from({length: size}, (_, x) => walls.has(tile(x, y)) ? '#' : ' ').join(''));
+  const c = rnd(n), m = pieces[c].pinned ? 4 + rnd(2) : rnd(6), first = m < 4 ? {dx: D[m][0], dy: D[m][1], spin: 0} : {dx: 0, dy: 0, spin: 9 - 2 * m};
+  const plan = contactMotion({width: size, height: size, arena: {terrain, piano: {angleStep: 15}}}, pieces, blocks, body, c, first, true);
+  out.push(`contact ${n}`, ...pieces.map((p, k) => `${p.shape[0].length} ${p.shape.length}\n${p.shape.join('\n')}\n${+p.pinned} ${blocks[k].join(' ')}`),
+           `${list([...walls].map(w => [w % size, Math.floor(w / size)]))} ${c} ${m} ${plan ? 1 : 0} ${plan ? blocks.map((b, k) => (plan.poses.get(k) ?? b).join(' ')).join(' ') : ''}`);
 }
 console.log(out.join('\n') + '\nend');

@@ -3,7 +3,7 @@
 
 units  the map coder, the memory, odd neighbours, resets, late ants
 plan   plans every development maze and replays each push
-piano  the geometry and rules of Piano Movers against the kit's own (needs node), and whole games with one free piece or a few
+piano  the geometry and rules of Piano Movers against the kit's own (needs node), whole games with free and pinned pieces, and boards that it must leave alone
 short  the program as it is uploaded compiles under the sanitizers, and comes out the same whatever order Python gives its sets
 game   whole games: development mazes, big teams, made-up mazes, made-up Sokoban boards, and noise that no memory can hold
 
@@ -97,7 +97,7 @@ def short(tmp):
 def run(job):
     kind, tool, text = job
     if kind == "short": wrong = short(tool); return kind, bool(wrong), "", wrong or ""
-    try: r = subprocess.run([tool] + ["games"] * (kind == "pianos"), input=text, text=True, capture_output=True, timeout=1500)
+    try: r = subprocess.run([tool] + ["games"] * (kind in ("pianos", "refused")), input=text, text=True, capture_output=True, timeout=1500)
     except subprocess.TimeoutExpired: return kind, -1, "", f"no end after 1500 seconds: {text[:60]!r}"
     return kind, r.returncode, r.stdout, r.stderr
 
@@ -111,6 +111,7 @@ if __name__ == "__main__":
         jobs.append(("short", tmp, ""))
         jobs.append(("piano", tools["piano"], subprocess.run(["node", HERE / "piano_reference.mjs"], text=True, capture_output=True, check=True).stdout))
         jobs += [("pianos", tools["piano"], text) for _, text in pianos.games(PIANOS, SEVERAL)]
+        jobs += [("refused", tools["piano"], pianos.many(name, 3000, *b)) for name, *b in pianos.refused()]
         jobs += [("game", tools["game"], "\n".join(["1"] + lines(n, b, turns)) + "\n") for n, b, turns, _ in cases]
         part, parts = map(int, sys.argv[1:3]) if len(sys.argv) > 1 else (0, 1); jobs = jobs[part::parts]
         bad = 0; alone = {n: l for n, _, _, l in cases}
@@ -121,5 +122,6 @@ if __name__ == "__main__":
                 name, solved, turns, peak, paints, dones, epochs, asked, *_ = out.split()
                 wrong = {True: (solved, paints, dones, asked) != ("0",) * 4, False: solved != "1", None: solved == "1"}[alone[name]]
             if kind == "pianos" and not wrong: wrong = out.split()[2] != "1"
+            if kind == "refused" and not wrong: wrong = out.split()[5:9] != ["0"] * 4  # paint, done(), resets, moves
             if wrong: bad += 1; print(f"FAILED {kind}: {out[-300:]} {err[-1500:]}")
         print("ok" if not bad else f"{bad} failed"); sys.exit(bool(bad))

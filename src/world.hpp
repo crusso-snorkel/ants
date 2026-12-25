@@ -2,11 +2,9 @@
 #pragma once
 #include "order.hpp"
 
-static State me;
 #include "extra.hpp"
 static unsigned char raw[MAP_BYTES + 1];          // my coded map
 static bool walked,                               // I took a step last turn
-    pinned,                                       // Piano: a pinned piece is in sight
     opened,                               // the grid holds my map
     wasReset, unsure,                             // a joint reset happened last turn; perhaps
     changed, moved, tooLong,                      // map changed; a crate is not where it was; it should have moved long ago
@@ -16,6 +14,7 @@ static Neighbour near[24];
 static int nears, foot,                           // paint underfoot, -1 if none
     baseX, baseY,                                 // frame position of grid tile (0, 0)
     adopt, shiftX, shiftY;                        // the frame to change to, and how
+static bool pinAt[5][5];                          // Piano: there is a tile of a pinned piece
 static Object view[5][5];
 static Tile::Role ground[5][5];
 
@@ -33,14 +32,13 @@ inline bool isMaze() { return me.family == SOLIDS && (me.roster >> 4); }
 
 
 inline void look() {
-  nears = pinned = 0;
+  nears = 0;
   for (int v : upTo{5}) 
     for (int u : upTo{5}) {
       Tile t = sense(u - 2, v - 2);
-      view[v][u] = t.object; ground[v][u] = t.role;
+      view[v][u] = t.object; ground[v][u] = t.role; pinAt[v][u] = t.object == Object::BlockC;
       if (t.object == Object::BlockB || t.object == Object::BlockC) {  // Piano: a free piece is a crate until somebody pushes it
         me.family = PIANO; view[v][u] = Object::BlockA;
-        pinned |= t.object == Object::BlockC;
       }
       if ((t.paint == 1 || t.paint == 2) && me.family < PIANO) me.trail = 1;  // on mazes only crews use these colours
       if (u == 2 && v == 2) { foot = t.paint; continue; }
@@ -92,9 +90,9 @@ inline void settle() {
     // the frame that carries its ID, so its new map agrees with anyone still using that frame.
     // An ant without a plan may have seen a crate only where a crew had pushed it. Neither keeps its map.
     // Sokoban, every other time: walls and goals stay where they are, also those that nobody can see before a push. The rest is seen again.
-    // Piano: then the whole map stays, for nobody writes to it while the piece moves.
+    // Piano: then the whole map stays, for nobody writes to it while a free piece moves; and the pinned ones turn back.
     bool known = me.phase == SOKO && !isMaze() && !me.errors && me.frame < 32 && me.sx >= 8 && (me.family == PIANO || !(me.epoch & 1));
-    if (known) { me.x = me.sx; me.y = me.sy; known = openMap(); }
+    if (known) { soko.pins = 0; me.x = me.sx; me.y = me.sy; known = openMap(); }
     if (known) {
       each([](int x, int y) { auto &t = grid[y][x]; t = t == WALL || me.family == PIANO ? t : t & GOAL ? FLOOR | GOAL : 0; });
       known = keepMap();
@@ -168,12 +166,15 @@ inline Rect surroundings() {
   r.add(Rect{me.x - 2, me.y - 2, 5, 5});
   return r;
 }
+void turnPins(bool now);
+void doubtPins(int tile);
 inline bool openMap() {
   if (opened) return true;
   Rect r = surroundings();
   if (wide(r)) return false;
   layGrid(r);
   readMap();
+  turnPins(true);
   return opened = true;
 }
 inline void adoptCode(const Rect &b) {              // the map coded last is mine from here on
@@ -207,13 +208,20 @@ inline void mark(int x, int y, int v) {
   me.errors = 1;
 }
 inline void observe() {
+  // Piano: a gate is not where it should be, so someone was wrong about its hinge. Nothing in sight goes into the map then.
+  for (int i : upTo{!soko.job && soko.pins ? 25 : 0})
+    if (const int x = me.x - 2 + i % 5, y = me.y - 2 + i / 5; floorAt(x, y) && startCrate(x, y) != crateAt(x, y)) { doubtPins(y * S + x); changed = true; soko.job = REST; return; }
   for (int v = -2; v <= 2; v++) for (int u = -2; u <= 2; u++) {
     int x = me.x + u, y = me.y + v;
     Object o = view[v + 2][u + 2];
     int now = o == Object::Wall ? WALL : FLOOR | (o == Object::BlockA ? CRATE : 0) | (ground[v + 2][u + 2] == Tile::Target ? GOAL : 0);
+    // Piano: whoever sees a pinned piece cannot tell where it was at first, so what the map says about that stays.
+    if (pinAt[v + 2][u + 2]) now |= PIN;
+    if (me.family == PIANO && grid[y][x]) now = (now & ~PIN) | (grid[y][x] & (PIN | NOW));
     // A finished map shows walls wherever nobody can walk.
     if (me.whole && (grid[y][x] & 3) != FLOOR) continue;
     if (startCrate(x, y) && now == FLOOR && !isMaze()) me.errors = 1;
+    if (grid[y][x] & NOW && !(grid[y][x] & 3)) { grid[y][x] = now; changed = true; }  // under a gate that has been turned
     mark(x, y, now);
   }
 }
@@ -278,7 +286,9 @@ inline bool updateMap() {
   layGrid(area);
   readMap();
   opened = true;
+  turnPins(true);
   observe();
+  turnPins(false);
   if (me.whole) return true;
   bool mine = changed, any = false;
   int whole = me.whole, errors = me.errors;

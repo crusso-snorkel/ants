@@ -73,7 +73,12 @@ inline Action meet() {
   }
   if (agree != 4 || (me.family == PIANO && walked)) soko.since = me.T;
   if (me.T - soko.since >= (me.trail || me.epoch || me.family == PIANO ? 8 : FIFTH)) {  // over for good when a crate has moved, or after a reset: that took all the ants there are
-    if (me.family == PIANO) return beginHaul() ? wait() : halt(NO_ROUTE);
+    if (me.family == PIANO) {
+      if (beginHaul()) return wait();
+      if (!soko.pins && !me.epoch) return halt(NO_ROUTE);
+      soko.job = REST; me.last = me.T;            // some gate may hang at its other end, or stand wrong: once more from the start
+      return wait();
+    }
     if (allHome() && (soko.crates || !fog(hx, hy))) { soko.job = SOLVED; me.last = me.T; }
     // No board is solved at the start: then there is more behind a crate.
     else if (!tellApart() || !planLegs(hx, hy)) soko.job = REST;

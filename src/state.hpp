@@ -198,6 +198,7 @@ struct BitCount {
   int n = 0;
   constexpr void operator()(int &, int bits) { n += bits; }
 };
+static State me;                                  // the ant whose turn it is
 inline int stateBits(State &s) { BitCount c; fields(c, s); return c.n; }
 constexpr int exploringBits() {  // the most that an ant without a plan can need
   State s{};
