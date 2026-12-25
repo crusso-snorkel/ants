@@ -13,12 +13,12 @@ constexpr int FIVE = 31;                          // a roster
 static int lodge, window;                         // the places on both sides
 inline bool bridge() {
   for (int t : upTo{lodge ? 0 : S * S}) if (on(grid, t) == WALL) for (int d : {1, S}) {
-    const int a = t - d, b = t + d;
+    int a = t - d, b = t + d;
     if (lodge || !freeFloor(a % S, a / S) || !freeFloor(b % S, b / S)) continue;
     const int size = reach(a % S, a / S, freeFloor);
     if (on(seen, b)) continue;
-    const bool less = size < reach(b % S, b / S, freeFloor);
-    lodge = less ? a : b; window = less ? b : a;
+    if (size >= reach(b % S, b / S, freeFloor)) a ^= b ^= a ^= b;
+    if (!(on(grid, a) & GOAL)) { lodge = a; window = b; }
   }
   return lodge;
 }
@@ -234,7 +234,9 @@ inline Action gather() {
           bool ready = me.roster < 16 || (me.roster == FIVE && whole(lodge) && whole(window)), told = near2(me.x, me.y) && me.roster < 16;
           for (int i : upTo{nears}) told |= lodger(i);
           reach(me.x, me.y, freeFloor);
-          if (!ready || !(told || on(seen, lodge))) if (const int at = search(me.x, me.y, freeFloor, near2); at >= 0) return towards(at);
+          int sides = on(seen, lodge) * 3;        // is there a room of its own at all? The others have been on both sides of it, or it is only the next room
+          for (int x : upTo{S}) if (seen[lodge / S][x]) sides |= x < lodge % S ? 1 : 2;
+          if (sides > 2 && (!ready || !(told || on(seen, lodge)))) if (const int at = search(me.x, me.y, freeFloor, near2); at >= 0) return towards(at);
         }
       }
       me.phase = SOKO; soko.since = me.T;

@@ -53,6 +53,10 @@ inline void look() {
         if (n.s.phase == DEPOT) extra(r, nx[nears - 1]);
         if (n.s.phase == SOKO) sokoExtra(r, n.s, other);
         nearSoko[nears - 1] = other;
+        if (other.job == PUSHING && me.family == PIANO && me.phase == SOKO && soko.job == MEET && soko.crates && n.s.hash == me.hash) {  // it has planned for me, see beginHaul()
+          soko = other;
+          for (auto p : {&State::cx, &State::cy, &State::begun, &State::fill, &State::leg, &State::legs, &State::pushed, &State::last, &State::trail, &State::wrong}) me.*p = n.s.*p;
+        }
         n.u = u - 2; n.v = v - 2; n.key = r.key; n.left = r.left; n.value = r.value;
       }
     }

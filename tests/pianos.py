@@ -72,25 +72,31 @@ SEVERAL = {40: (0, [(["###", "###", "##.", "##.", "###", "###"], (5, 10, 0), (14
            44: (1, [(ELL, (64, 9, 90), (16, 12, 0)), (["####", "####", "##..", "##..", "####", "####"], (47, 16, 0), (16, 15, 0)), (["########"] * 2 + ["..##...."] * 2, (29, 23, 0), (19, 14, 90)),
                     (["##...."] * 4 + ["######"] * 2, (6, 27, 0), (15, 17, 0)), (["####.."] * 2 + ["..##.."] * 2 + ["..####"] * 2, (26, 7, 0), (19, 17, 0))])}
 
-PINNED, MIRRORED = (46, 47, 48, 49, 50), ((46, 2), (46, 5), (46, 7), (47, 6), (47, 7), (48, 1), (49, 4), (49, 7), (50, 3), (50, 4))  # their pieces are listed with experiment 014, the pinned ones without a goal
+PINNED, MIRRORED = (46, 47, 48, 49, 50), ((46, 2), (46, 5), (46, 7), (47, 6), (47, 7), (48, 1), (48, 4), (48, 5), (49, 1), (49, 2), (49, 3), (49, 4), (49, 7), (50, 3), (50, 4))  # their pieces are listed with experiment 014, the pinned ones without a goal
 def pinned(task):
     scout = pathlib.Path(__file__).resolve().parent.parent / "experiments/014-sokoban-scout/piano.jsonl"
     return [(p["shape"], p["start"], (0, 0, -1) if p["pinned"] else p["goal"]) for b in map(json.loads, scout.open()) if b["task"] == task for p in b["pieces"]]
 
 def mirrored(name, turns, rows, starts, pieces, how):
-    """The same board mirrored: how is 1 left to right + 2 upside down + 4 at the diagonal. A shape is only mirrored itself if it does not look the same turned."""
-    w, h = max(map(len, rows)), len(rows); rows = [r.ljust(w) for r in rows]
+    """The same board mirrored: how is 1 left to right + 2 upside down + 4 at the diagonal. An odd number of these turns every diagram over, too: it is mirrored itself then, or the piece would cover
+    other tiles at 30 degrees, although not at the start. Of all that covers the start and the goal, the one that stays like the first at every angle, or the nearest to that (the middle between two tiles may be the other one now)."""
+    w, h = max(map(len, rows)), len(rows); rows = [r.ljust(w) for r in rows]; odd = bin(how).count("1") & 1
     def to(x, y):
         x, y = w - 1 - x if how & 1 else x, h - 1 - y if how & 2 else y
         return (y, x) if how & 4 else (x, y)
-    def pose(shape, new, p, pin=False):                # where new covers the same tiles; a middle between two tiles may be the other one now, but a hinge stays if it can
-        if p[2] < 0: return p
-        want = {to(*q) for q in footprint(shape, p)}; x, y = to(*p[:2])
-        fits = [(x + u, y + v, a) for a in range(0, 360, 15) for u in (0, 1, -1) for v in (0, 1, -1) if footprint(new, (x + u, y + v, a)) == want]
-        return next((q for q in fits if q[:2] == (x, y)), fits[0]) if fits and pin else fits[0] if fits else None
+    def tiles_at(shape, p, k): return footprint(shape, (*p[:2], (p[2] + 15 * k) % 360))
+    def pose(shape, new, p):                           # (angles at which it is not the same, not the same middle, pose)
+        want = [{to(*q) for q in tiles_at(shape, p, -k if odd else k)} for k in range(24)]; x, y = to(*p[:2])
+        fits = [q for a in range(0, 360, 15) for u in (0, 1, -1) for v in (0, 1, -1) for q in [(x + u, y + v, a)] if footprint(new, q) == want[0]]
+        return min(((sum(tiles_at(new, q, k) != want[k] for k in range(24)), q[:2] != (x, y), q) for q in fits), default=None)
+    def move(shape, start, goal):
+        found = []
+        for new in ([r[::-1] for r in shape], shape) if odd else (shape,):
+            a, b = pose(shape, new, start), goal[2] < 0 or pose(shape, new, goal)
+            if a and b: found.append((a[:2], new, a[2], goal if b is True else b[2]))
+        return min(found, key=lambda f: f[0])[1:]
     tiles = {to(x, y): rows[y][x] for y in range(h) for x in range(w)}; W, H = (h, w) if how & 4 else (w, h)
-    moved = [next(q for new in (s, [r[::-1] for r in s]) for q in [(new, pose(s, new, a, b[2] < 0), pose(s, new, b))] if None not in q) for s, a, b in pieces]
-    return name, turns, ["".join(tiles[x, y] for x in range(W)) for y in range(H)], [to(*p) for p in starts], moved
+    return name, turns, ["".join(tiles[x, y] for x in range(W)) for y in range(H)], [to(*p) for p in starts], [move(*p) for p in pieces]
 
 def refused():
     """Boards of kinds that the solver does not know yet: nobody may push, paint or ask for a reset. Small pieces that touch where no goal shows how to cut them, bars that begin askew without a wall to hang in, and a goal

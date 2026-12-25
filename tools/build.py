@@ -10,14 +10,18 @@ More than MOST_PAGES pages, or a program that does not compile, is an error and 
 The short form drops comments and spaces and renames everything that is not part of C++ or of ants.hpp. Two names may get
 the same short name if they never occur in the same top-level declaration and are not both global. Frequent keywords get
 short names, too, with #define lines; see ALIASES. So do runs of tokens that come again and again; see squeeze(). There the
-preprocessor has to prove that it gets the same tokens back. Local variables lose their const. --readable keeps the names, and
---no-macros leaves out the runs and keeps const: the compiled program must be the same, byte by byte.
+preprocessor has to prove that it gets the same tokens back. Local variables lose their const, and get the letters that make
+most runs the same; see fit(). In all forms constants and variables share a type, members of the state have a name of their own,
+see direct(), and all but step() is in a namespace without a name. --readable keeps the names, and --no-macros leaves out the runs,
+keeps const and does not choose letters again: the compiled program must be the same, byte by byte.
 --define is for the failure tests in tests/check_solver.py; the default build has none, and TEST_ blocks are left out of it.
 """
 import argparse, collections, functools, heapq, json, pathlib, re, string, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIMIT, BUDGET, MOST_PAGES = 100_000, 88_779, 12    # the kit's; ours for mazes, Sokoban and Piano, to be raised for the next family. Beyond 16 pages the kit's engine leaves its fast path
 LONGEST = 48                                       # tokens in one run that gets a name, see squeeze()
+RARE = 40                                          # see counted()
+NAMED, OFTEN = {}, 11                              # see direct()
 LETTERS = 6                                        # of the names with one letter: for runs
 CPP, IMAGE = ROOT / "kit_ants_v0.15.0/services/engine/engine/cpp", "kit_ants_v0150-engine"
 TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_]\w*|\.?\d(?:[\w.\']|(?<=[eEpP])[+-])*|\s+|<<=|>>=|\+\+|--|&&|\|\||->|::|[-+*/%&|^<>=!]=|<<|>>|.', re.S)
@@ -29,16 +33,6 @@ WORD = re.compile(r"[A-Za-z_]\w*$")
 # Long words of C++ that the short form gives a short name with #define, if that saves bytes. The compiled program stays the same.
 ALIASES = ("return", "unsigned char", "unsigned", "static", "const", "constexpr", "template", "struct", "bool", "auto", "int", "for", "const int")
 
-
-def inline(path, done):
-    path = path.resolve()
-    if path in done: return []
-    done.add(path)
-    out = []
-    for line in path.read_text().splitlines():
-        m = re.match(r'\s*#include "(.+)"', line)
-        out += inline(path.parent / m[1], done) if m else [line]
-    return out
 
 def clean(lines, defines):
     out, keep, inside_test = [], True, False
@@ -52,11 +46,6 @@ def clean(lines, defines):
         text = re.sub(r"\s*//.*$", "", text)
         if text: out.append(text)
     return out
-
-def build(defines=(), source=ROOT / "src"):        # readable, one file
-    names = [d.partition("=")[0] for d in defines]
-    head = [f"#define {n} {v or 1}" for n, _, v in (d.partition("=") for d in defines)]
-    return "\n".join(head + clean(inline(pathlib.Path(source) / "main.cpp", set()), names)) + "\n"
 
 # ---- The short form ----
 def modules(source):                                 # (module, text) in the order of inclusion
@@ -93,7 +82,7 @@ def chunks(tokens):                                # top-level declarations
 
 def globals_of(chunk):                             # names that the declaration puts at namespace scope (or more)
     # The members of a union without a name are globals, too.
-    if "enum" in chunk[:1] or chunk[:3] == ["static", "union", "{"]: return {t for t in chunk if WORD.match(t)}
+    if "enum" in chunk[:1] or ["union", "{"] in (chunk[:2], chunk[1:3]): return {t for t in chunk if WORD.match(t)}
     out, depth, paren, body = set(), 0, 0, chunk[-1] == "}"
     for t in chunk:
         if t in "([": paren += 1
@@ -191,21 +180,194 @@ def expanded(text):                                # the tokens after the prepro
     text = subprocess.run(["clang++", "-E", "-P", "-x", "c++", "-"], input=text.split("\n", 1)[1], text=True, capture_output=True, check=True).stdout
     return [t for t in TOKEN.findall(text) if not t.isspace()]
 
-def shorten(source=ROOT / "src", defines=(), aliases=True, macros=True):       # the short program, and {module: bytes}. shorten.names: what became of every name
+def counted(parts):                                # small numbers with a name: the number itself is no longer, and needs no declaration
+    value, uses, out = {}, collections.Counter(t for _, c in parts for i, t in enumerate(c) if c[i - 1] != "::"), []
+    small = lambda t, v: t.isupper() and (len(v) == 1 or (len(v) == 2 and uses[t] <= RARE))
+    for m, c in parts:
+        if c[0] == "enum" and uses[c[1]] == 1:
+            rows = [r.split() for r in " ".join(c[c.index("{") + 1:c.index("}")]).split(" , ")]; rows = {r[0]: r[2] if len(r) == 3 else str(i) for i, r in enumerate(rows)}
+            if all(v.isdigit() and (small(t, v) or "=" in c) for t, v in rows.items()):
+                value.update({t: [v] for t, v in rows.items() if small(t, v)}); rest = {t: v for t, v in rows.items() if t not in value}
+                if not rest: continue
+                c = ["constexpr", "int", *[q for t, v in rest.items() for q in (",", t, "=", v)][1:], ";"]
+        if c[:2] == ["constexpr", "int"] and "(" not in c[:4] and "{" not in c:
+            rows, now, depth = [], [], 0
+            for t in c[2:]:
+                depth += (t in "([") - (t in ")]")
+                if t in ",;" and not depth: rows.append(now); now = []
+                else: now.append(t)
+            keep = []
+            for q in rows:
+                if len(q) == 3 and q[1] == "=" and (q[2] in value or q[2].isdigit()) and small(q[0], "".join(value.get(q[2], [q[2]]))): value[q[0]] = value.get(q[2], [q[2]])
+                else: keep += [","] + q
+            if not keep: continue
+            c = c[:2] + keep[1:] + [";"]
+        out.append((m, c))
+    return [(m, [q for i, t in enumerate(c) for q in (value[t] if t in value and c[i - 1] not in ("::", ".", "->") else [t])]) for m, c in out]
+
+def gathered(parts):                               # constants that need nothing of what stands in between, and variables one after the other, share one type
+    out, last = [], {}
+    for m, c in parts:
+        own = 2 if c[:2] == ["constexpr", "int"] else c[0] in ("int", "bool"); kind = tuple(c[:own])
+        if own and c[-1] == ";" and "(" not in (c[:c.index("=")] if "=" in c else c):
+            i = last.get(kind, -1)
+            if i >= 0 and (i == len(out) - 1 if own == 1 else not set(c[own:]) & {t for _, d in out[i + 1:] for t in globals_of(d) - FIXED}):
+                out[i] = out[i][0], out[i][1][:-1] + [","] + c[own:]; continue
+            last[kind] = len(out)
+        out.append((m, c))
+    return out
+
+def direct(parts):
+    """The members of what is there only once get a name of their own, where that is shorter: a reference that the compiler sees through."""
+    kinds, out = {}, []                            # {struct: {member: type}}
+    for _, c in parts:
+        if c[0] != "struct" and c[:2] != ["static", "struct"]: continue
+        c = c[c.index("struct"):]
+        if "{" not in c: continue
+        own = kinds.setdefault(c[1], dict(kinds.get(c[3], {})) if c[2] == ":" else {}); depth = 0; now = []
+        for t in c[c.index("{") + 1:]:
+            depth += (t in "([{") - (t in ")]}")
+            if depth < 0: break
+            now.append(t)
+            if t == ";" and not depth:
+                if "(" not in now and WORD.match(now[0]) and now[0] not in ("static", "unsigned", "constexpr", "const"):
+                    for i in range(1, len(now) - 1):
+                        if now[i - 1] in (now[0], ",") and WORD.match(now[i]) and now[i + 1] in ",;": own[now[i]] = now[0]
+                now = []
+            elif t == "}" and not depth: now = []
+    count = collections.Counter(tuple(c[i:i + 3]) for _, c in parts for i in range(len(c) - 2) if c[i + 1] == "." and c[i - 1] not in (".", "->", "::"))
+    for m, c in parts:
+        things = {t: kinds[c[0]] for t in sorted(globals_of(c)) if t != c[0] and c[c.index(t) + 1] in ",;"} if c[-1] == ";" and c[0] in kinds else {c[-2]: kinds[c[1]]} if c[0] == "struct" and WORD.match(c[-2]) and c[1] in kinds else {}
+        out.append((m, [])); i = 0
+        while i < len(c):
+            if (*c[i:i + 3],) in NAMED and c[i - 1] not in (".", "->", "::"): out[-1][1].append(NAMED[(*c[i:i + 3],)]); i += 3
+            else: out[-1][1].append(c[i]); i += 1
+        for t, own in things.items():
+            kind = collections.defaultdict(list)
+            for x, k in own.items():
+                if count[t, ".", x] >= OFTEN: NAMED[t, ".", x] = f"{t}_{x}"; kind[k].append(x)
+            for k, xs in kind.items(): out.append((m, [k] + [q for x in xs for q in (",", "&", f"{t}_{x}", "=", t, ".", x)][1:] + [";"]))
+    return out
+
+BASIC = {"int", "bool", "char", "auto", "unsigned", "short", "long"}
+def scopes(c, types):
+    """The scopes of a function: [first token, last one, the scope that it is the body of, or itself], and what is declared right in each: {(scope, name): token}. What is overlooked here
+    does no harm: then a name counts for the next scope around it."""
+    pair, stack = {}, []
+    for i, t in enumerate(c):
+        if t in "([{": stack.append(i)
+        elif t in ")]}": pair[stack.pop()] = i
+    def end(i):                                    # the last token of the statement that begins here
+        if c[i] == "{": return pair[i]
+        if c[i] in ("if", "for", "while", "switch"):
+            j = i + 1 + (c[i + 1] == "constexpr"); j = end(pair[j] + 1)
+            return end(j + 2) if c[i] == "if" and c[j + 1] == "else" else j
+        if c[i] == "do": i = end(i + 1) + 1
+        while c[i] != ";": i = pair.get(i, i) + 1
+        return i
+    found = [[0, len(c) - 1, 0]]
+    for i, t in enumerate(c):
+        if t in ("if", "for", "while", "switch") and c[i - 1] != "}" * (t == "while" and any(c[j] == "do" and end(j + 1) == i - 1 for j in range(i))): found.append([i, end(i), None])
+        elif t == "(" and c[i - 1] == "]" and c[pair[i] + 1] in ("{", "mutable", "->"): found.append([i, pair[c.index("{", pair[i])], None])
+        elif t == "{": found.append([i, pair[i], None])
+    found.sort(key=lambda s: (s[0], -s[1])); inner = [0] * len(c)
+    for k, (a, b, _) in enumerate(found):
+        if found[k][2] is None: up = inner[a]; found[k][2] = found[up][2] if c[a] == "{" and found[up][1] == b or c[a] == "{" and up and c[found[up][0]] == "if" and c[a - 1] in (")", "else") else k
+        inner[a:b + 1] = [k] * (b + 1 - a)
+    where = {}
+    def note(i):
+        if WORD.match(c[i]): where.setdefault((inner[i], c[i]), i)
+    for i, t in enumerate(c):
+        if t not in types or c[i - 1] in (".", "->", "::", "struct"): continue
+        j = i + 1
+        while c[j] in ("&", "*", "const") or c[j] in types: j += 1
+        if c[j] == "[" and t == "auto":
+            for k in range(j + 1, pair[j]): note(k)
+        if not WORD.match(c[j]) or c[j + 1] not in ("=", ";", ",", ")", ":", "[", "{", "("): continue
+        note(j); up = max((a for a in pair if a < i <= pair[a]), default=-1)
+        if up < 0 or (c[up] == "(" and c[up - 1] not in ("for", "if", "while", "switch")) or c[up] == "[": continue
+        while j < len(c) and c[j] not in (";", ":", ")", "}"):  # and what else is declared with it
+            j = pair.get(j, j) + 1
+            if c[j] == "," and c[j + 1] in ("&", "*"): j += 1
+            if c[j - (c[j] in ("&", "*"))] == ",": note(j + 1)
+    return found, inner, where
+
+def fit(parts, rows, fixed, letters):
+    """Chooses the single letters of local names again, scope by scope, so that more runs of tokens are the same as in other functions. rows: the short names so far, and then the new ones."""
+    types = BASIC | {c[i + 1] for _, c in parts for i, t in enumerate(c[:-1]) if t in ("struct", "enum") and WORD.match(c[i + 1])}
+    ids, sizes = {}, (2, 3, 4, 5, 7)
+    code = lambda t: ids.setdefault(t, chr(0x4E00 + len(ids)))
+    text = ["".join(map(code, r)) for r in rows]; letters = [code(f) for f in letters]; long_ = {c for t, c in ids.items() if len(t) > 1}
+    grams = lambda r: [r[i:i + n] for n in sizes for i in range(len(r) - n + 1)]
+    seen = collections.Counter(g for r in text for g in grams(r)); worth = (0, .2, 1, 2, 3, 4, 5)
+    jobs = []
+    for i, (_, c) in enumerate(parts):
+        if c[-1] != "}" or {"struct", "union", "enum"} & set(c): continue
+        found, inner, where = scopes(c, types); names = collections.defaultdict(list); parent = lambda k: inner[found[k][0] - 1] if k else -1
+        for j, t in enumerate(c):
+            if not WORD.match(t): continue
+            if t in fixed or t.startswith("__") or c[j - 1] in (".", "->", "::"): names[t, -1].append(j); continue
+            k = inner[j]
+            while k and where.get((k, t), len(c)) > j: k = parent(k)
+            names[t, k].append(j)
+        jobs.append((i, [(at, k >= 0, *found[found[k][2] if k >= 0 else 0][:2]) for (_, k), at in names.items()]))
+    for i, own in sorted(jobs * 3, key=lambda j: len(rows[j[0]])):
+        r = list(text[i]); seen.subtract(grams(text[i])); own.sort(key=lambda o: -len(o[0]))
+        def clash(o, f, but=None):                 # who has this letter where it would be in the way
+            return [u for u in own if u is not o and u is not but and r[u[0][0]] == f and (any(o[2] <= j <= o[3] for j in u[0]) or (u[1] and any(u[2] <= j <= u[3] for j in o[0])))]
+        def score(spots):
+            row, v = "".join(r), 0
+            for n in sizes:
+                done = -1
+                for p in spots:
+                    last = min(p, len(row) - n)
+                    for q in range(max(p - n, done, -1) + 1, last + 1): v += worth[min(seen[row[q:q + n]], len(worth) - 1)]
+                    done = max(done, last)
+            return 2 * v
+        for o in own:
+            if not o[1]: continue
+            a = r[o[0][0]]; best, most = None, 0
+            for f in letters:
+                if f == a: continue
+                others = clash(o, f)
+                if len(others) > 1 or (others and (not others[0][1] or (a in long_ and len(others[0][0]) >= len(o[0])))): continue
+                u = others[0] if others else None
+                if u and clash(u, a, o): continue
+                spots = sorted(o[0] + u[0]) if u else o[0]; was = score(spots)
+                for j in o[0]: r[j] = f
+                for j in u[0] if u else (): r[j] = a
+                gain = score(spots) - was + (4 * (len(o[0]) - (len(u[0]) if u else 0)) if a in long_ else 0)
+                for j in o[0]: r[j] = a
+                for j in u[0] if u else (): r[j] = f
+                if gain > most: best, most = (f, u), gain
+            if best:
+                for j in o[0]: r[j] = best[0]
+                for j in best[1][0] if best[1] else (): r[j] = a
+        text[i] = "".join(r); seen.update(grams(text[i]))
+    back = {c: t for t, c in ids.items()}
+    for r, t in zip(rows, text): r[:] = [back[c] for c in t]
+
+def shorten(source=ROOT / "src", defines=(), macros=True, readable=False):       # the short program, and {module: bytes}. shorten.names: what became of every name
     text = "".join(f"#define {d.partition('=')[0]} {d.partition('=')[2] or 1}\n" for d in defines); names = [d.partition("=")[0] for d in defines]
     for name, lines in modules(source): text += f"struct Module_{name};\n" + "\n".join(clean([l for l in lines if not l.startswith("#include")], names)) + "\n"
     text = subprocess.run(["clang++", "-E", "-P", "-x", "c++", "-"], input=text, text=True, capture_output=True, check=True).stdout
     module, parts = "", []
     for c in chunks([t for t in TOKEN.findall(text) if not t.isspace()]):
         if c[0] == "struct" and c[1].startswith("Module_"): module = c[1][7:]; continue
-        # One translation unit: the word does nothing, except before a static member of a struct.
-        parts.append((module, [t for i, t in enumerate(c) if t != "inline" or c[i + 1:i + 2] == ["static"] or c[i - 1:i] == ["static"]]))
+        # One translation unit: the word does nothing, except before a static member of a struct. All but step() gets into a namespace without a name, where static says nothing.
+        while "static_assert" in c:                # the tests compile the sources, and that is where these count
+            i = c.index("static_assert"); del c[i:c.index(";", i) + 1]
+        if not c: continue
+        c = [t for i, t in enumerate(c) if t != "inline" or c[i + 1:i + 2] == ["static"] or c[i - 1:i] == ["static"]]
+        parts.append((module, c[c[0] == "static":]))
+    NAMED.clear()
+    parts = direct(gathered(counted(parts)))
     for _, c in parts if macros else ():           # const says nothing to the compiler about a local variable that it cannot see for itself. Without it more runs are the same
         depth = 0
         for i in range(len(c) - 1, -1, -1):
             depth += (c[i] == "}") - (c[i] == "{")
-            if depth and c[0] != "struct" and c[i] == "const" and c[i - 1] != "static" and WORD.match(c[i + 1]) and WORD.match(c[i + 2]): del c[i]
-    if aliases:                                    # from here on a keyword with an alias is a name like any other
+            if (depth or c[-1] == "}") and c[0] != "struct" and c[i] == "const" and c[i - 1] != "static" and WORD.match(c[i + 1]) and WORD.match(c[i + 2]): del c[i]
+    if not readable:                               # from here on a keyword with an alias is a name like any other
         for _, c in parts:
             for i in range(len(c) - 2, -1, -1):
                 if f"{c[i]} {c[i + 1]}" in ALIASES: c[i:i + 2] = [f"{c[i]} {c[i + 1]}"]
@@ -235,7 +397,12 @@ def shorten(source=ROOT / "src", defines=(), aliases=True, macros=True):       #
         if t in world: owner[f] = t
     sizes, out = collections.OrderedDict(), []
     s = "#include <initializer_list>\n"; sizes["include"] = len(s)
-    short = [[new.get(t, t) for t in c for t in ({"true": ("!", "0"), "false": ("!", "1")}.get(t, (t,)))] for _, c in parts]
+    short = [[new.get(t, t) for t in c] for _, c in parts]
+    if macros: fit(parts, short, world | kept, [f for f in fresh if len(f) == 1 and f not in {new[t] for t in aliases}])
+    if readable: short = [[t for t in c] for _, c in parts]
+    last = next(i for i, (_, c) in enumerate(parts) if c[-1] == "}" and "step" in c[:c.index("{")]); short[last].insert(0, "}"); short[0][:0] = ["namespace", "{"]
+    if readable: return s + re.sub(r"(?<=[;{}]) ", "\n", " ".join(t for c in short for t in c).replace(". *", ".*")) + "\n", {}
+    short = [[t for t in c for t in ({"true": ("!", "0"), "false": ("!", "1")}.get(t, (t,)))] for c in short]
     whole = s + "".join(map(joined, short)) + "\n"  # without the #define lines: nothing in the sources may bring a directive here
     bare = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', "''", whole.split("\n", 1)[1])
     assert "/*" not in bare and "//" not in bare and "#" not in bare
@@ -279,10 +446,9 @@ if __name__ == "__main__":
     p.add_argument("--no-pages", action="store_true")
     p.add_argument("--no-macros", action="store_true")
     a = p.parse_args()
-    text, sizes = shorten(a.source, a.define, macros=not a.no_macros)
-    if a.readable: text = build(a.define, a.source)
+    text, sizes = shorten(a.source, a.define, not (a.no_macros or a.readable), a.readable)
     size = len(text.encode())
-    if size > (LIMIT if a.readable or a.no_macros else BUDGET): sys.exit(f"Error: {size} bytes, over the {LIMIT if a.readable or a.no_macros else BUDGET} limit")
+    if size > BUDGET and not (a.readable or a.no_macros): sys.exit(f"Error: {size} bytes, over the {BUDGET} limit")  # the other forms are only there to be compared
     wasm, pages = (None, None) if a.no_pages else compiled(text)
     if pages and pages > MOST_PAGES: sys.exit(f"Error: starts with {pages} pages, over the limit of {MOST_PAGES}")
     a.out.parent.mkdir(parents=True, exist_ok=True)

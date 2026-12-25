@@ -431,7 +431,7 @@ static void reviewed() {
 // Pinned pieces: hinges, gates that turn, gears, and free pieces that have to make room for each other.
 static void pinned() {
   auto fresh = [](const std::vector<std::string> &rows) {
-    draw(rows); grownPages = addedSize = 0; added = nullptr; fails = bans = who = 0; mate = -1; haste = 1; doubt = ~0; soko = Soko{}; budget = 3 << 20; CHECK(findPieces(0));
+    draw(rows); grownPages = addedSize = 0; added = nullptr; fails = bans = who = 0; haste = 1; doubt = ~0; soko = Soko{}; budget = 3 << 20; CHECK(findPieces(0));
   };
   auto tile = [](int x, int y) { return (40 + y) * S + 40 + x; };
   auto change = [](std::vector<std::string> rows, int x, int y, char c) { rows[y][x] = c; return rows; };
@@ -504,7 +504,7 @@ static void pinned() {
     fresh(lane); CHECK(pieces == 3 && frees == 2); goal[0] = pose[0] + 28 * ANGLES; goal[1] = pose[1] - 26 * ANGLES;
     int plans = 0, crew = tile(9, 8);
     while (pose[0] != goal[0] || pose[1] != goal[1]) {
-      CHECK(plans++ < 6); budget = 3 << 20; const int n = both ? bothHome(crew) : nextMoves(crew); CHECK(n > 0 && mate == -1 && haste == 1);
+      CHECK(plans++ < 6); budget = 3 << 20; const int n = both ? bothHome(crew) : nextMoves(crew); CHECK(n > 0 && haste == 1);
       for (int k = 0; k < n; k++) CHECK(shove(chain[k] >> 3, chain[k] & 7));
       crew = wayCrew; CHECK(!both || plans < 2);
     }
@@ -514,7 +514,7 @@ static void pinned() {
 // The review of the pinned pieces, one by one.
 static void locked() {
   auto fresh = [](const std::vector<std::string> &rows, bool found = true) {
-    draw(rows); grownPages = addedSize = 0; added = nullptr; fails = bans = who = 0; mate = -1; haste = 1; doubt = ~0; soko = Soko{}; budget = 3 << 20; CHECK(findPieces(0) == found);
+    draw(rows); grownPages = addedSize = 0; added = nullptr; fails = bans = who = 0; haste = 1; doubt = ~0; soko = Soko{}; budget = 3 << 20; CHECK(findPieces(0) == found);
   };
   auto tile = [](int x, int y) { return (40 + y) * S + 40 + x; };
   auto look = [](int x, int y) {                  // what an ant there sees if the pieces are where pose[] says
@@ -577,26 +577,12 @@ static void locked() {
     "#                     0      #", "#  AAAA               0  BBB #", "#  AAAA               0  BBB #", "#  AAAA               0  BBB #", "#  AAAA               0      #", "#                     0      #", "##############################"};
   int plans = 0;
   for (int most = 0; most <= 224; most += 32) {
-    fresh(lane); goal[0] = pose[0] + 12 * ANGLES; goal[1] = pose[1] - 14 * ANGLES; grownMost = most; ends = 1; endPose[0] = goal[0]; copy(was, pose); budget = 500;
-    CHECK(gatesFor(0, tile(9, 8), ~0)); setLoose(0, ~0, crowd | 2); mate = 1; exhausted = true;
-    const int n = seek(pose[0], tile(9, 8), [&](const Step &) { return false; }); mate = -1; grownMost = 224; plans += nodes > 100;
-    CHECK(n < 0 && !exhausted && hand == 0 && cache == masks && !memcmp(&body, &part[0], sizeof body) && !memcmp(was, pose, sizeof was));
+    fresh(lane); goal[0] = pose[0] + 12 * ANGLES; goal[1] = pose[1] - 14 * ANGLES; grownMost = most; ends = 1; endPose[0] = goal[0]; copy(was, pose); budget = 60;
+    CHECK(gatesFor(0, tile(9, 8), ~0)); setLoose(0, ~2, crowd); exhausted = true;
+    const int n = seek(pose[0], tile(9, 8), [&](const Step &) { return false; }); grownMost = 224; plans += nodes > 60;
+    CHECK(n < 0 && !exhausted && hand == 0 && !memcmp(&body, &part[0], sizeof body) && !memcmp(was, pose, sizeof was));
   }
   CHECK(plans > 0);
-  // Two at once: the same poses count twice if the ants are on different sides, and only then.
-  {
-    std::vector<std::string> pipe(10, "#" + std::string(26, ' ') + "#"); pipe.front() = pipe.back() = std::string(28, '#');
-    for (int y = 0; y < 4; y++) { pipe[1 + y].replace(7, 4, "AAAA"); pipe[5 + y].replace(13, 4, "BBBB"); pipe[3 + y][25] = '0'; }
-    fresh(pipe); CHECK(frees == 2); goal[0] = pose[0] + 14 * ANGLES; goal[1] = pose[1] - 10 * ANGLES; ends = 1; endPose[0] = goal[0]; gates = crowd = 0; setLoose(0, ~0, 2); mate = 1; budget = 3000; nodes = 0;
-    seek(pose[0], tile(5, 3), [&](const Step &) { return false; }); mate = -1; std::map<std::array<int, 3>, std::vector<int>> all; int twice = 0;
-    for (int i = 1; i <= nodes; i++) all[{(int)node[i].pose, (int)node[i].other, (int)node[i].state}].push_back(node[i].crew);
-    for (auto &[k, crews] : all) if (crews.size() > 1) {
-      twice++; copy(was, pose); pose[0] = k[0]; pose[1] = k[1]; setDown(0); copy(pose, was);
-      for (int a : crews) { reach(a % S, a / S, notSolid); for (int b : crews) CHECK(a == b || !on(seen, b)); }
-    }
-    CHECK(nodes > 100 && twice > 0);
-  }
-
   // A gate may turn into what nobody has seen, there and back, but never off the grid.
   {
     fresh(across); for (int y = 1; y < 4; y++) for (int x = 1; x < 15; x++) grid[40 + y][40 + x] = 0;
@@ -648,14 +634,14 @@ static void locked() {
 static void pushed() {
   auto fresh = [](const std::vector<std::string> &rows) { draw(rows); grownPages = addedSize = trapsSet = lodge = bans = 0; added = nullptr; budget = 1 << 20; me.box = knownBox(); return findPieces(me.epoch); };
   auto tile = [](int x, int y) { return (40 + y) * S + 40 + x; };
-  // A bar at 45 degrees hangs where a wall is on both sides of it, whichever way it slants. Half a turn further it covers the same tiles: each reset tries another.
+  // A bar at 45 degrees hangs where a wall is on both sides of it, whichever way it slants. Half a turn further it covers the same tiles: me.wrong says which it is.
   for (int how : {0, 1}) {
     std::vector<std::string> rows(17, "#" + std::string(19, ' ') + "#"); rows.front() = rows.back() = std::string(21, '#'); for (auto &r : rows) r[10] = '#';
     for (int k = -3; k <= 3; k++) rows[8 + k][how ? 10 - k : 10 + k] = '0';
     std::set<int> angles;
-    for (int epoch : {0, 1, 2}) {
-      draw(rows); me.epoch = epoch; CHECK(findPieces(0) && pieces == 1 && !frees && pose[0] / ANGLES == tile(10, 8) && lies(0, pose[0]) == at(rows, '0'));
-      angles.insert(pose[0] % ANGLES); CHECK(epoch != 2 || pose[0] % ANGLES == (how ? 21 : 3)); const Patch before = lies(0, pose[0]); CHECK((shove(0, TURN) || shove(0, BACK)) && lies(0, pose[0]) != before);
+    for (int wrong : {0, (int)LEFTIES}) {
+      draw(rows); me.wrong = wrong; CHECK(findPieces(0) && pieces == 1 && !frees && pose[0] / ANGLES == tile(10, 8) && lies(0, pose[0]) == at(rows, '0'));
+      angles.insert(pose[0] % ANGLES); CHECK(pose[0] % ANGLES == ((how ? 21 : 3) + (wrong ? 12 : 0)) % ANGLES); const Patch before = lies(0, pose[0]); CHECK((shove(0, TURN) || shove(0, BACK)) && lies(0, pose[0]) != before);
     }
     CHECK(angles.size() == 2);
     rows[7][10] = rows[9][10] = ' '; draw(rows); CHECK(!findPieces(0));  // it hangs nowhere
@@ -691,6 +677,22 @@ static void pushed() {
     for (int j : upTo{frees}) if (passive(j)) CHECK(fieldAt(j, goal[j]) == 0 && fieldAt(j, pose[j]) > 0);
     unlist(); }
 
+  // As many as there may be: every pose has its place in a key, the search ends well, and so it does without memory. A patch of goals that is no piece is no template.
+  {
+    std::vector<std::string> rows(48, "#" + std::string(56, ' ') + "#"); rows.front() = rows.back() = std::string(58, '#');
+    auto fill = [&](int x, int y, int w, int h, char c) { for (int v = 0; v < h; v++) for (int u = 0; u < w; u++) rows[y + v][x + u] = c; };
+    fill(3, 3, 5, 5, 'A'); fill(3, 40, 5, 5, '.');
+    for (int i = 0; i < 7; i++) { fill(11 + 6 * i, 3, 3, 3, 'B' + i); fill(11 + 6 * i, 40, 3, 3, '.'); fill(8 + 6 * i, 20, 1, 6, '0' + i); }
+    CHECK(fresh(rows) && frees == 8 && pieces == 15 && findSlots()); int was[MOST_PIECES]; copy(was, pose);
+    auto start = [&] { dive = 6; budget = 8 * 60; CHECK(survey()); seekGroup(tile(3, 30), 1, 3); CHECK(nodes > 0); const Joint n = *(Joint *)(heap + surveyed + 4 * (QUEUES + TABLE + S * S)); unlist(); return n; };
+    for (int i : upTo{pieces}) {                  // another pose of any of them is another key
+      const Joint first = start(); if (i < frees) pose[i] += ANGLES; else pose[i]++;
+      CHECK(memcmp(first.key, start().key, sizeof first.key)); copy(pose, was);
+    }
+    for (int most : {0, 4, 40, 224}) { fresh(rows); findSlots(); grownMost = most; budget = 400; const int n = pushHome(tile(3, 30)); CHECK(n < 0 || most == 224); for (const Body &b : part) CHECK(!b.listed); CHECK(!memcmp(pose, was, sizeof was)); } grownMost = 224;
+    fill(14, 8, 32, 32, ' '); fill(12, 7, 32, 32, '.'); for (int i = 0; i < 7; i++) fill(8 + 6 * i, 20, 1, 6, '.'); fresh(rows); CHECK(!moulds || mouldSize[0] < MOST_AREA / 2);
+  }
+
   // Five ants: a room of its own behind a wall one tile thick. The one in the smaller room stays, whatever its number is, and the others count from 0 to 3.
   {
     std::vector<std::string> rows{"####################################", "#                                  #", "#                                  #", "#  AAAAA                         0 #", "#  AAAAA                         0 #", "#  AAAAA                         0 #", "#  AAAAA                         0 #", "#  AAAAA                         0 #", "#                                  #", "#           BBB     ...   .....    #", "#           BBB     ...   .....    #", "#           BBB     ...   .....    #", "#                         .....    #", "#                         .....    #", "#                                  #", "#                                  #", "#                                  #", "#                                  #", "#                                  #", "#                                  #", "#######                            #", "#     #                            #", "#     #                            #", "####################################"};
@@ -700,8 +702,9 @@ static void pushed() {
       const int places_[5] = {tile(8, 16), tile(9, 16), tile(8, 17), tile(9, 17), tile(10, 17)};
       nears = 0; for (int i = 0; i < 5; i++) { const int p = i == inside_ ? tile(1, 21) : places_[i]; if (i == mine) { me.x = p % S; me.y = p / S; } }
       for (int i = 0; i < 5; i++) if (i != mine) { const int p = i == inside_ ? tile(1, 21) : places_[i]; Neighbour &n = near[nears]; n = Neighbour{}; n.s.id = i; n.u = p % S - me.x; n.v = p / S - me.y; n.s.family = PIANO; n.s.sync = i == inside_ ? 7 : 0; nearSoko[nears++] = Soko{}; }
-      CHECK(beginHaul() && soko.job == PUSHING && me.slot == mine - (mine > inside_) && on(grid, lodge) == WALL);
-      CHECK(moveOf(me.legs - 1) == LOOK && soko.len[me.legs - 1] == SHOWN || me.legs > 2);
+      CHECK(beginHaul() && me.slot == mine - (mine > inside_) && on(grid, lodge) == WALL);
+      CHECK(me.slot ? soko.job == MEET && soko.crates : soko.job == PUSHING);  // the first one plans, and the others copy that
+      if (!me.slot) CHECK(moveOf(me.legs - 1) == LOOK && soko.len[me.legs - 1] == SHOWN || me.legs > 2);
       for (int i : upTo{nears}) CHECK(lodger(i) == (near[i].s.id == inside_));
     }
     // One too few, or a sixth: nothing begins.

@@ -21,28 +21,30 @@ inline void tells(int i, int k) {
 }
 // ran gets the tiles where no ant may be when the piece at hand does m: all that something runs over, and those from which an ant that pushes would step to
 // where another piece comes to lie, for it may turn in behind the first. False: it cannot do m.
-inline bool runsOver(int m) {
+inline bool runsOver(int m, bool stay) {
   int was[MOST_PIECES];
   copy(was, pose);
-  wipe(ran);
+  clean(ran);
   const bool good = shove(hand, m, true);
   for (int i : upTo{m < TURN ? pieces : 0}) tilesOf(i, pose[i], [&](int t) { on(ran, clip(t - stepTo(m))) = true; });
-  copy(pose, was);
+  if (!stay) copy(pose, was);
   body = part[hand];
   return good;
 }
 // The best places for move m, into to[], and in me.fill which way they push. The last search says where the ants can go, and how far that is. Two for a turn, clear of all
 // that it runs over. all: also the places for the other two, or for four that look. along: a slide may take other
-// pieces with it, and none of them may run over an ant either.
-inline int takePlaces(int pose, int m, bool all, bool along) {
+// pieces with it, and none of them may run over an ant either. 2: ran has all that already.
+inline int takePlaces(int pose, int m, bool all, int along) {
   int best = m == LOOK ? 0 : NONE_BEST, n, pick[4], spot[MOST_AREA];
   const bool slides = m < TURN, turns = !slides && m < LOOK;
   const int need = slides ? 4 : 2, at = pose / ANGLES;
-  const Mask &over = pathOf(pose, m), &now = maskOf(pose);  // first, for it may need ran, too
+  const Mask &now = maskOf(pose);
   if (now.at[0] == 32767) return NONE_BEST;       // too large, see put()
-  wipe(ran);
-  for (int i : upTo{turns ? over.n : 0}) on(ran, clip(at + over.at[i])) = true;
-  if (m < LOOK && along && !runsOver(m)) return NONE_BEST;
+  if (!along || m == LOOK) {
+    const Mask &over = pathOf(pose, m);           // first, for it may need ran, too
+    wipe(ran);
+    for (int i : upTo{turns ? over.n : 0}) on(ran, clip(at + over.at[i])) = true;
+  } else if (along < 2 && !runsOver(m)) return NONE_BEST;
   for (int d : upTo{4}) {
     if (!turns && d != m) continue;
     n = 0;
@@ -216,18 +218,10 @@ inline int bringHome(int crew, bool strict = false) {
 // it takes to set b free, or to bring it home. From there on the pieces must be able to go home one by one, b too.
 // more: or it may take another push from there, round one corner, to bring it home. 0: there is no need to.
 inline int pushOut(int b, int crew, bool more = false) {
-  int start[MOST_PIECES], free[4], hopeless[4] = {}, blocked = 0;
+  int start[MOST_PIECES], free[4], blocked = 0;
   gates = 0;
   copy(start, pose);
-  // A search that has failed has been to all poses from which there is no way either.
-  auto stays = [&] {
-    if (freed(b, crew)) return false;
-    if (!exhausted) return true;                  // no patience or no room left: that says nothing about where it was
-    for (int i = 1; i <= nodes; i++) for (int d : upTo{4})
-      if (const int far = node[i].pose - start[b], one = stepTo(d) * ANGLES; far % one == 0 && (unsigned)(far / one) < MOST_WIDE) hopeless[d] |= 1 << far / one;
-    return true;
-  };
-  if (!stays()) return 0;
+  if (freed(b, crew)) return 0;
   for (int d : upTo{4}) free[d] = start[b];
   for (int k = 1; k < MOST_WIDE && blocked < 15; k++) for (int d : upTo{4}) {
     copy(pose, start);
@@ -236,7 +230,7 @@ inline int pushOut(int b, int crew, bool more = false) {
     if (blocked >> d & 1 || !canMove(pose[b], d, fixed)) { blocked |= 1 << d; continue; }
     const int there = free[d] = pose[b] = afterMove(pose[b], d);
     const int t = there / ANGLES, g = goal[b] / ANGLES;
-    if (more ? there % ANGLES != goal[b] % ANGLES || (t % S != g % S && t / S != g / S) : there != goal[b] && (hopeless[d] >> k & 1 || stays())) continue;
+    if (more ? there % ANGLES != goal[b] % ANGLES || (t % S != g % S && t / S != g / S) : there != goal[b] && !freed(b, crew)) continue;
     int best = NONE_BEST, last = 0, helper = 0;
     haste = 2;
     for (int a : upTo{frees}) {
@@ -345,17 +339,11 @@ inline int park(int crew) {
   copy(pose, start);
   return -1;
 }
-// Two pieces that must get past each other: all moves until both are at home.
+// Pieces that must get past each other: all moves until all are at home.
 inline int bothHome(int crew) {
-  for (int q : upTo{frees}) for (int c : upTo{q}) if (pose[c] != goal[c] && pose[q] != goal[q]) {
-    if (!gatesFor(c, crew, ~0)) continue;
-    setLoose(c, ~0, crowd | 1 << q);
-    mate = q; haste = 5;
-    const int n = seek(pose[c], crew, [&](const Step &s) { return s.pose == goal[c] && s.other == goal[mate]; });
-    mate = -1; haste = 1;
-    if (n > 0) return n;
-  }
-  return -1;
+  const int n = survey() ? seekGroup(crew, ALL, 3) : -1;
+  unlist();
+  return n;
 }
 // Can the ants get to where something is not known yet?
 inline bool frontier() {
@@ -462,7 +450,8 @@ inline bool planHaul() {
   copy(was, pose);
   const bool known = findSlots();
   if (!known && pieces == frees) return false;
-  budget = 3 << 20 >> me.epoch / 2;               // a board that cannot be solved must not use up the time of all the others
+  dive = 0;
+  budget = 3 << 20 >> me.epoch / (small ? 8 : 2);               // a board that cannot be solved must not use up the time of all the others
   for (bans = 0; bans < 64;) {
     int steps = known ? nextMoves(from[0]) : -1;
     if (steps < 0 && pieces > frees) steps = openUp(from[0]);
@@ -493,6 +482,11 @@ inline bool planHaul() {
         if (left || (doubt && me.roster == FIVE)) chain[steps++] = chain[k];
         doubt = left & -left;
         continue;
+      }
+      if (!ready && small) {                      // all goes well up to here, and that took long to find out. The move before the one that shuts someone in is the last one
+        me.legs -= !n;
+        if (trapped && me.legs && !--soko.len[me.legs - 1]) me.legs--;
+        if (me.legs) break;
       }
       if (!ready || !shove(who, m)) { banned[bans++] = trapped && k ? last : key; me.legs = 0; break; }
       last = key;
@@ -554,14 +548,16 @@ inline bool beginHaul() {
     if (!findPieces(idea)) continue;
     if (pieces > 1 || !frees) { if (i) break; }
     else if (me.wrong >> idea & 1) continue;
+    me.slot = slotOf(me.id);
+    if (small && me.slot) { soko.crates = 1; return true; }  // that takes long, so one does it for all, and the others copy it in the next turn; see look()
     if (!planHaul()) continue;
-    me.slot = slotOf(me.id); me.trail = 1;
+    me.trail = 1;
     soko.how = idea; soko.job = PUSHING;
     noted(wait());
     return setOff(me.T + 1);
   }
-  if (!me.wrong) return false;
-  me.wrong = 0;                                   // the right one was among them
+  if (!(me.wrong & ~LEFTIES)) return false;
+  me.wrong &= LEFTIES;                                   // the right one was among them
   return beginHaul();
 }
 // Is everything in sight as it should be?
@@ -594,6 +590,21 @@ inline bool keepHinge(int i, int end, bool sure) {
 // Which end does piece i turn about?
 inline int endOf(int i) { return pose[i] / ANGLES != endTile(bar[i], 0, 0); }
 inline Action failHaul(bool stalled = false) {
+  int was[MOST_PIECES], right = 0;
+  copy(was, pose);
+  if (pieces > frees && !fits()) {                // the bars may be of the other kind, see hinged()
+    int old[MOST_PIECES];
+    copy(old, began);
+    for (bool good : {true, false}) {
+      me.wrong ^= LEFTIES;
+      findPieces(soko.how);
+      for (int i : upTo{pieces}) pose[i] = i < frees ? was[i] : began[i] - began[i] % ANGLES + (was[i] + began[i] % ANGLES + ANGLES - old[i] % ANGLES) % ANGLES;
+      if (good && fits()) {
+        soko.job = REST; me.noticed = me.last = me.T;
+        return wait();
+      }
+    }
+  }
   if (who >= frees) {                             // a gate that has not turned as it should have: it may hang at the other end
     if (began[who] % 6 == 0 && bar[who].w && !proven(bar[who]) && !fits()) {
       const int p = pose[who], end = !endOf(who), a = (p - began[who] + ANGLES) % ANGLES, n = a > 12 ? ANGLES - a : a;
@@ -609,8 +620,6 @@ inline Action failHaul(bool stalled = false) {
     soko.job = REST; me.last = me.T;
     return wait();
   }
-  int was[MOST_PIECES], right = 0;
-  copy(was, pose);
   const bool one = pieces < 2, sure = one || !fits();  // if all is as it should be, the plan or the walk has failed, and not the idea
   const int c = who, m = moveOf(me.leg), by = was[c] / ANGLES - began[c] / ANGLES, turns = (was[c] - began[c]) % ANGLES + ANGLES;
   const int at = one ? 0 : 4 * c, mine = one ? soko.how : ideaOf(me.wrong, c);
@@ -654,6 +663,7 @@ inline Action haul() {
   setDown(who);
   bool next = !me.begun && me.pushed >= len;
   if (me.begun) {
+    for (int i : upTo{4}) if (me.T == me.begun && from[i] == here) me.slot = i;
     if (!rehearseWalk()) return failHaul();
     if (me.T > me.last) {                         // the piece was turned in the last turn, or they have looked
       if (m < LOOK && !shove(who, m)) return failHaul();
