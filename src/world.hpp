@@ -50,7 +50,7 @@ inline void look() {
         fields(r, n.s);
         nx[nears - 1] = Extra{};
         Soko other{};
-        if (n.s.phase == DEPOT) extra(r, nx[nears - 1]);
+        if (n.s.phase == DEPOT) extra(r, n.s, nx[nears - 1]);
         if (n.s.phase == SOKO) sokoExtra(r, n.s, other);
         nearSoko[nears - 1] = other;
         if (other.job == PUSHING && me.family == PIANO && me.phase == SOKO && soko.job == MEET && soko.crates && n.s.hash == me.hash) {  // it has planned for me, see beginHaul()
@@ -95,7 +95,8 @@ inline void settle() {
     // An ant without a plan may have seen a crate only where a crew had pushed it. Neither keeps its map.
     // Sokoban, every other time: walls and goals stay where they are, also those that nobody can see before a push. The rest is seen again.
     // Piano: then the whole map stays, for nobody writes to it while a free piece moves; and the pinned ones turn back.
-    bool known = me.phase == SOKO && !isMaze() && !me.errors && me.frame < 32 && me.sx >= 8 && (me.family == PIANO || !(me.epoch & 1));
+    const int rel = me.family == PIANO ? 64 : 32;
+    bool known = me.phase == SOKO && !isMaze() && !me.errors && me.frame < rel && me.sx >= 8 && (me.family == PIANO || !(me.epoch & 1));
     if (known) { soko.pins = 0; me.x = me.sx; me.y = me.sy; known = openMap(); }
     if (known) {
       each([](int x, int y) { auto &t = grid[y][x]; t = t == WALL || me.family == PIANO ? t : t & GOAL ? FLOOR | GOAL : 0; });
@@ -107,7 +108,7 @@ inline void settle() {
     bool shared = me.phase == DEPOT || me.plan.pack || (me.phase == SPARE && !me.plan.crates);
     drop |= shared;
     if (shared && !me.id) me.moves = (me.moves + (me.phase == DEPOT ? 2 : 1)) & 7;  // elsewhere next time, at once if the depot failed
-    if (me.errors || me.frame >= 32 || me.sx < 8) { me.sx = me.sy = MID; me.frame = me.id; me.errors = 0; }
+    if (me.errors || me.frame >= rel || me.sx < 8) { me.sx = me.sy = MID; me.frame = me.id; me.errors = 0; }
     if (drop) { me.box = Rect{}; me.hash = me.whole = me.size = 0; }
     me.x = me.sx; me.y = me.sy; me.epoch = me.epoch == 15 && (me.roster == 15 || me.family == PIANO) ? 4 : (me.epoch + 1) & 15;  // Sokoban: four of them later patient again, but never as at first
     me.phase = EXPLORE; me.why = NONE; me.last = me.T; me.born = me.T / WINDOW;
@@ -130,6 +131,7 @@ inline void identify() {
     if (o.family > me.family) me.family = o.family;
     if ((o.why == CRATE_SHAPE || o.why == NO_ROUTE) && me.phase == EXPLORE && o.phase == EXPLORE && o.epoch == me.epoch) me.why = o.why;
   }
+  if (me.id >= IDS && me.family == PIANO) me.roster |= 32;
 }
 
 // Has anyone in sight left the gathering place in this attempt? Then a crew exists.

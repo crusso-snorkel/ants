@@ -37,7 +37,7 @@ int main() {
     Reader<Values> r{m};
     fields(r, s);
     Extra x{};
-    if (s.phase == DEPOT) extra(r, x);              // stands between the state and the map
+    if (s.phase == DEPOT) extra(r, s, x);              // stands between the state and the map
     Soko k{};
     if (s.phase == SOKO) sokoExtra(r, s, k);
     int ox = sx[s.frame < n ? s.frame : 0] - MID, oy = sy[s.frame < n ? s.frame : 0] - MID;
@@ -46,6 +46,7 @@ int main() {
       last[ant] = key; tiles_[ant] = marks[ant] = 0;
       for (int i = 0; i < s.size; i++) { int b; r(b, 8); code[i] = b; }
       codeSize = s.size;
+      me.family = s.family;
       if (s.box.w) decode(s.box.w, s.box.h);
       // A map that the depot hands out is cut to what its readers may use: everything else in it is wall. Its floor must be real.
       const bool cut = s.plan.hash && (s.plan.pack || (s.plan.parks && !s.plan.crates));

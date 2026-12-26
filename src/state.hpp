@@ -84,7 +84,7 @@ template <class IO> constexpr void header(IO &io, State &s) {
 }
 // Where the ant is and what it needs to settle its last action.
 template <class IO> constexpr void ownFields(IO &io, State &s) {
-  io(s.frame, 6);
+  io(s.frame, 6 + (s.family == PIANO));
   io(s.act, 2);
   if (s.act) io(s.dir, 2);
   if (s.act == WALK) io(s.rivals, 24);

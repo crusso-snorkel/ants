@@ -9,7 +9,7 @@ inline Action toSite(int close = 0) { return goTo(ex.px - baseX, ex.py - baseY, 
 inline bool seated() { return ex.role >= KEEP; }
 inline int roomBits() {                            // for the map, whatever this turn's action adds
   State s = me; s.act = WALK; s.box.w = 1;
-  BitCount c; fields(c, s); extra(c, ex);
+  BitCount c; fields(c, s); extra(c, s, ex);
   return CAPACITY - c.n - (ex.site ? 0 : 20);      // it may hear of the depot at any time
 }
 inline void dropMap() { me.box = Rect{}; me.size = me.hash = me.whole = 0; opened = false; }
@@ -25,7 +25,7 @@ inline bool store(int limit = MAP_BYTES * 8) {     // the grid becomes my map, i
 inline void skin(bool sides = false) {
   reach(me.x, me.y, freeFloor);
   for (int b = 1; b < S - 1; b++) for (int a = 1; a < S - 1; a++) {
-    if (!grid[b][a] || seen[b][a] || (grid[b][a] & CRATE)) continue;
+    if (!grid[b][a] || seen[b][a] || (grid[b][a] & (CRATE | (me.family == PIANO ? GOAL : 0)))) continue;
     bool touched = false;
     for (int i : upTo{9}) if (!sides || i & 1) { int u = a + i % 3 - 1, v = b + i / 3 - 1; touched |= seen[v][u] || (grid[v][u] & CRATE); }
     if (!touched || (grid[b][a] & 3) == FLOOR) grid[b][a] = 0;
@@ -218,7 +218,8 @@ inline int chooseSite() {                          // an open 5x5 in open countr
       if (dist[y][x] > SITE_WAY) break;
       if (avoid[y][x] || !by(x, y, MID - baseX, MID - baseY, SITE_FAR)) continue;
       for (int v = -SITE_VIEW; v <= SITE_VIEW; v++) for (int u = -SITE_VIEW; u <= SITE_VIEW; u++)
-        if (inside(x + u, y + v) && seen[y + v][x + u]) value += by(u, v, 0, 0, 2) ? 14 : by(u, v, 0, 0, 4) ? 4 : 1;
+        if (inside(x + u, y + v) && seen[y + v][x + u])
+          value += (by(u, v, 0, 0, 2) ? 14 : by(u, v, 0, 0, 4) ? 4 : 1) - (me.family == PIANO && (grid[y + v][x + u] & GOAL) ? 14 : 0);
       if (value > best) { best = value; bx = x; by_ = y; }
     }
     if (top < best) top = best;
@@ -380,14 +381,15 @@ inline bool halve(int keeper) {
 }
 
 inline Action handOut();
+inline Action pianoHost();
 inline Action host() {
   if (!atSite(0) && !antAt(ex.px - baseX, ex.py - baseY) && (me.T & 7)) return toSite();  // back from a reset that did not come about
-  if (ex.ready) return handOut();
+  if (ex.ready) return me.family == PIANO ? pianoHost() : handOut();
   if (me.why) return wait();                       // failed: nobody is sent out any more
   int before = me.present;
   me.present |= 1;
   for (int i : upTo{nears}) if (friendly(i) && nx[i].role >= HOME) {
-    me.present |= 1 << near[i].s.id;               // it knows this frame
+    if (near[i].s.id < IDS) me.present |= 1 << near[i].s.id;  // it knows this frame
     if (nx[i].role != OUT) for (int j = 0; j < ex.outs; j++) if (ex.outId[j] == near[i].s.id) {
       ex.outs--; ex.outId[j] = ex.outId[ex.outs]; ex.outX[j] = ex.outX[ex.outs]; ex.outY[j] = ex.outY[ex.outs];
     }
@@ -417,7 +419,7 @@ inline Action host() {
     } else if (role != HOME) forget();
     if (ex.order) return wait();
   }
-  int leaving = 0, split = -1, idle = -1, stuck = -1, load = -1, seats = 1;
+  int leaving = 0, split = -1, idle = -1, stuck = -1, load = -1, seats = 1, freeNear = 0;
   for (int i : upTo{nears}) if (friendly(i)) {
     const Extra &o = nx[i];
     leaving += o.role == OUT;
@@ -426,13 +428,14 @@ inline Action host() {
       if (o.full) split = i;
       if (o.cell && ex.cell && within(ex, o)) return wait();  // a cell is being divided
     }
-    if (o.role == FREE && (idle < 0 || near[i].s.id < near[idle].s.id)) idle = i;
+    if (o.role == FREE) { freeNear++; if (idle < 0 || near[i].s.id < near[idle].s.id) idle = i; }
     if (docks(i) && (load < 0 || o.since < nx[load].since)) load = i;
     if (docks(i) && me.T - o.since > 24 && (stuck < 0 || near[i].s.id < near[stuck].s.id)) stuck = i;
   }
   collect();
   const int seat = idle < 0 ? -1 : freeSeat();
-  bool spare = count(me.present) - seats > 2, taker = idle >= 0 && seat >= 0 && spare;  // never the last two who can look for others
+  const bool piano = me.family == PIANO;
+  bool spare = count(me.present) - seats > (piano ? 4 : 2) || (piano && freeNear > 4), taker = idle >= 0 && seat >= 0 && spare;  // never the last pushers
   auto drop = [&](int i) { ex.order = DROP; ex.who = near[i].s.id; return wait(); };
   auto give = [&] { ex.order = TAKE; ex.who = near[idle].s.id; ex.seat = seat; return wait(); };
   if (ex.cell && !ex.full) absorb(HOST_BITS);
@@ -467,6 +470,12 @@ inline Action host() {
     int marks = 0;
     each([&](int x, int y) { marks |= all_[y][x] & GOAL; });
     if (!marks) return wait();
+    if (piano) {
+      if (ex.outs && me.T - me.last < 250) return wait();
+      if (ex.cell) { if (idle >= 0 && seat < 0) me.why = NO_ROUTE; return idle >= 0 && seat >= 0 ? give() : wait(); }
+      ex.ready = 1; ex.step = 0; forget(); me.last = me.T;
+      return wait();
+    }
     copy(spare_, grid);
     copy(grid, all_);
     crates = 0;
@@ -514,7 +523,7 @@ inline Action keep() {
       ex.full = 0;
       store();                                     // the host has checked that the rest fits
     }
-  } else if (!ex.full && h >= 0 && !nx[h].ready) absorb(KEEPER_BITS);
+  } else if (!ex.full && h >= 0 && (!nx[h].ready || (me.family == PIANO && nx[h].order == MAIL))) absorb(KEEPER_BITS);
   bool in = atSite(2);
   int close = h >= 0 && nx[h].ready && nx[h].order == POST && near[h].s.plan.parks;  // still here: a pusher, whose pack is beside the host
   Action a = close ? toSite(1) : goTo(ex.px + SEATS[ex.seat][0] - baseX, ex.py + SEATS[ex.seat][1] - baseY);
@@ -629,27 +638,35 @@ inline Action idle() {
     ex.role = HOME; ex.docked = 0; ex.since = me.T;
     return wait();
   }
-  bool mine = h >= 0 && nx[h].order && nx[h].who == me.id;
+  const bool piano = me.family == PIANO, mine = h >= 0 && nx[h].order && nx[h].who == me.id;
   if (h >= 0) {
     const Extra &o = nx[h];
-    if (o.ready) me.present = 1;                   // tells the others that everyone is wanted at the depot
-    if (mine && (o.order == GO || (o.order == TAKE && o.cell))) {
-      copyGrid(h);
-      if (o.order == GO) {                         // with what the depot knows around the place of the trip
-        takeWay(o); ex.role = OUT; ex.at = 0; ex.wx = ex.px; ex.wy = ex.py;
-        if (!store()) dropMap();
-      } else {
-        ex.role = KEEP; takeCell(o); ex.seat = o.seat;
-        store();
+    if (piano && o.ready) {
+      bool inCrew = !o.step;
+      for (int k : upTo{4}) inCrew |= o.step && o.outId[k] == me.id;
+      if (inCrew) { ex.full = 0; return toSite(1); }
+      ex.full = me.present = 1;
+    } else {
+      if (o.ready) me.present = 1;                 // tells the others that everyone is wanted at the depot
+      if (mine && (o.order == GO || (o.order == TAKE && o.cell))) {
+        copyGrid(h);
+        if (o.order == GO) {                       // with what the depot knows around the place of the trip
+          takeWay(o); ex.role = OUT; ex.at = 0; ex.wx = ex.px; ex.wy = ex.py;
+          if (!store()) dropMap();
+        } else {
+          ex.role = KEEP; takeCell(o); ex.seat = o.seat;
+          store();
+        }
+        return wait();
       }
-      return wait();
+      if (!o.complete || o.ready) ex.full = 0; else if (!me.present) ex.full = 1;
     }
-    if (!o.complete || o.ready) ex.full = 0; else if (!me.present) ex.full = 1;
   }
   bool asked = false;                              // someone on the way home may be stuck behind me
-  for (int i : upTo{nears}) { asked |= nx[i].role == HOME; if (nx[i].role == FREE && friendly(i) && near[i].s.present) { me.present = 1; ex.full = 0; } }
+  for (int i : upTo{nears}) { asked |= nx[i].role == HOME; if (!piano && nx[i].role == FREE && friendly(i) && near[i].s.present) { me.present = 1; ex.full = 0; } }
   // Nothing to explore: out of the way of those who come home, but back every now and then for news.
-  if (ex.full && !mine && ((me.T >> 5) + me.id) % 4) {
+  if (ex.full && !mine && ((piano && me.present) || ((me.T >> 5) + me.id) % 4)) {
+    if (piano && me.present && (!atSite(4) || waited() > 80)) { dropMap(); me.phase = LATE; me.trail = 1; me.present = 0; ex = Extra{}; return wait(); }
     if (asked) return walk((me.id + me.T / 5 * 3) & 3);
     auto roomy = [](int x, int y) {
       if (by(x + baseX, y + baseY, ex.px, ex.py, 4)) return false;

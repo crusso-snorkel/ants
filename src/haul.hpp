@@ -535,7 +535,7 @@ inline bool beginHaul() {
   if (crew == FIVE) {
     reach(me.x, me.y, freeFloor);
     crew = 1 << me.id;
-    for (int i : upTo{nears}) crew |= on(seen, (me.y + near[i].v) * S + me.x + near[i].u) << near[i].s.id;
+    for (int i : upTo{nears}) if (near[i].s.id < IDS) crew |= on(seen, (me.y + near[i].v) * S + me.x + near[i].u) << near[i].s.id;
   }
   if (count(crew) != 4 || me.id > 4) return false;
   auto slotOf = [&](int id) { return count(crew & ((1 << id) - 1)); };

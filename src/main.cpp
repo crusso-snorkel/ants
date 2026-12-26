@@ -8,7 +8,7 @@ Action finish(Action action) {
   Writer w;
   if (me.phase == DEPOT && !seated() && ex.role != CARRY && me.size * 8 > roomBits()) dropMap();  // the last resort: a load may go, what a seated ant keeps never
   fields(w, me);
-  if (me.phase == DEPOT) extra(w, ex);
+  if (me.phase == DEPOT) extra(w, me, ex);
   if (me.phase == SOKO) sokoExtra(w, me, soko);
   for (int i : upTo{me.size}) { int b = raw[i]; w(b, 8); }
   if (w.at > CAPACITY) {                          // cannot happen while plans are checked for size
@@ -54,7 +54,7 @@ Action stand(bool agrees) {
 Action step() {
   Reader<ants::Memory> r{memory};
   fields(r, me);
-  if (me.phase == DEPOT) extra(r, ex);
+  if (me.phase == DEPOT) extra(r, me, ex);
   if (me.phase == SOKO) sokoExtra(r, me, soko);
   if (me.phase == HALT) return wait();
   for (int i : upTo{me.size}) { int b; r(b, 8); raw[i] = b; }
@@ -84,10 +84,11 @@ Action step() {
   }
   // From here on: mazes, and Sokoban until it has a plan.
   if (me.x < 8 || me.y < 8 || me.x > 1015 || me.y > 1015) return halt(MAP_FULL);
-  if (me.id >= IDS) return me.family == UNKNOWN ? roam() : halt(NOT_MAZE);  // goes and finds out
+  if (me.id >= (me.family == PIANO ? LIMITS[PIANO].ids : IDS)) return me.family == UNKNOWN ? roam() : halt(NOT_MAZE);  // goes and finds out
   if (me.phase == SOKO && isMaze()) {              // a fifth ant: a maze after all
     if (soko.crates) soko.job = REST; else me.phase = EXPLORE;  // the map is still good, unless crates have moved
   }
+  if (me.phase == SOKO && me.family == PIANO && me.roster > FIVE) { enterDepot(); return finish(wait()); }
   if (me.phase == SOKO && soko.job) return finish(joinsWindow() ? takeWindow() : warehouse());
 #ifdef TEST_CONFLICT
   if (me.T == TEST_CONFLICT && me.id == 2) me.errors = 1;
@@ -131,6 +132,7 @@ Action step() {
     bool enter = me.T > me.born * WINDOW + STALL_FROM - WINDOW / 2 && isMaze() && !me.present && (!me.why || me.why == MAP_FULL || me.why == NO_ROUTE);
     for (int i : upTo{nears}) enter |= near[i].s.phase == DEPOT && near[i].s.epoch == me.epoch;
     enter |= !me.id && me.why == MAP_FULL && isMaze();
+    enter |= me.family == PIANO && (me.roster > FIVE || me.id >= 5);
     if (enter) { enterDepot(); return finish(wait()); }
   }
   // A full memory, and it may still be no maze. Ant 0 goes home while it knows the way: a depot can only begin there.
@@ -155,7 +157,7 @@ Action step() {
     }
     if (adopt != me.frame && openMap()) {         // move everything to the other frame at once
       baseX += shiftX; baseY += shiftY; me.frame = adopt;
-      if (me.present) me.present = 1 << me.id;    // who was present in the old frame says nothing here
+      if (me.present) me.present = me.id < IDS ? 1 << me.id : 0;  // who was present in the old frame says nothing here
       if (me.box.w) me.hash = hashGrid(me.box, baseX, baseY);
       return finish(wait());
     }

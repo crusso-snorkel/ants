@@ -138,7 +138,7 @@ inline bool layPack(int j, int from, int to) {
     s.phase = DEPOT; s.legs = 0;
     for (int role : {CARRY, HOST}) {
       Extra x = ex; x.role = role; x.site = x.ready = 1; x.order = POST; x.legs = packLegs;
-      BitCount c; fields(c, s); extra(c, x);
+      BitCount c; fields(c, s); extra(c, s, x);
       if (c.n > most) most = c.n;
     }
     good = most + codeSize * 8 <= PACK_BITS || BECAUSE(16);
@@ -417,7 +417,7 @@ inline bool healthy() {
 }
 inline void relocate() {                           // I do not know where I am. Whoever meets me tells me.
   dropMap(); baseX = baseY = 0;
-  me.x = me.y = me.sx = me.sy = MID; me.frame = 32 + me.id; me.errors = 0; me.plan = Plan{}; me.present = 0;
+  me.x = me.y = me.sx = me.sy = MID; me.frame = (me.family == PIANO ? 64 : 32) + me.id; me.errors = 0; me.plan = Plan{}; me.present = 0;
   ex = Extra{}; ex.role = WANDER;
 }
 inline Action depot() {
@@ -446,7 +446,7 @@ inline Action depot() {
   // Who is lost may never hear that all is done, so it agrees now and then. Ant 0 does not: with it the depot begins, and
   // where it has been left, there is a crew.
   if (alone && me.id && !fixed && !(me.T & 15)) return done();
-  if (ex.role == FREE && !alone) ex.since = me.T;
+  if (ex.role == FREE && !alone && (me.family != PIANO || !me.present)) ex.since = me.T;
   // The crew is at work, the depot is gone and nobody shows me the parking map: I am late, and wait as stage A's latecomers do.
   const bool stray = !fixed && ex.role != CARRY && alone, late = stray && crewLeft();
   if (late && adopt == me.frame) {                 // a change of frame comes first: a poster counts in frame zero
@@ -471,9 +471,10 @@ inline Action depot() {
   }
   if (adopt != me.frame) {
     if (ex.role == WANDER) learn(WANDER_BITS);
-    bool unsure = me.frame >= 32 || me.sx + baseX < 8;
+    const int rel = me.family == PIANO ? 64 : 32;
+    bool unsure = me.frame >= rel || me.sx + baseX < 8;
     baseX += shiftX; baseY += shiftY; me.frame = adopt;
-    if (unsure && adopt < 32) { me.sx = -baseX; me.sy = -baseY; }   // where it started is not known: 0, 0 in the frame
+    if (unsure && adopt < rel) { me.sx = -baseX; me.sy = -baseY; }  // where it started is not known: 0, 0 in the frame
     if (me.box.w) me.hash = hashGrid(me.box, baseX, baseY);
     if (!adopt && ex.role == WANDER) { ex.role = HOME; ex.since = me.T; }
     return wait();

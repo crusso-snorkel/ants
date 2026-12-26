@@ -1,7 +1,7 @@
 // Sokoban: four ants and no others. They meet, wait for a sign of a fifth, and then all work out the same plan from the same map.
 // The map keeps the crates where they stood when it was made; the legs tell where they are now.
 #pragma once
-#include "haul.hpp"
+#include "packing.hpp"
 
 constexpr int MOST_PLANS = 24;                    // in one attempt. Whoever needs more goes round in circles
 
