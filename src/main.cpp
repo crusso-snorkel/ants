@@ -28,15 +28,7 @@ Action halt(int why) {
 }
 
 // ---- The other families: each gets the ant as soon as it is known, with a memory and limits of its own ----
-Action otherFamily() {
-#ifdef TEST_ROAM                                   // walks far, to prove that places and IDs beyond a maze's limits work
-  int k = me.T / 40 % 8 < 7 ? me.id & 3 : me.id + 1 & 3;
-  for (int i = 0; i < 4 && me.act == STAY; i++) walk((k + i) & 3);
-  if (me.act == WALK) return finish(move("NESW"[me.dir]));
-  return finish(wait());
-#endif
-  return halt(NOT_MAZE);
-}
+
 
 inline void tooLate() { me.phase = LATE; me.why = NONE; me.plan = Plan{}; me.present = 0; }
 // Walks about without a map, to meet others or to see what kind of board this is.
@@ -47,7 +39,15 @@ Action roam() {
 }
 // Without a map or a plan of use: agrees if there is a crew, and stays out of the way of crates.
 Action stand(bool agrees) {
-  if (openMap()) backOff();
+  if (me.family == PIANO && me.phase == LATE && !me.box.w) {
+    int ax = 0, ay = 0, hot = 0, best = -999, bd = -1;
+    for (int i : upTo{nears}) if (near[i].s.phase != LATE) { ax += near[i].u; ay += near[i].v; hot = 1; }
+    if (!hot && by(me.x, me.y, me.sx, me.sy, 6)) { ax = me.sx - me.x; ay = me.sy - me.y; hot = 1; }
+    for (int v : upTo{5}) for (int u : upTo{5}) if (!hot && view[v][u] == Object::BlockA) { ax += u - 2; ay += v - 2; hot = 1; }
+    if (hot) for (int d : upTo{4}) if (view[2 + DY[d]][2 + DX[d]] == Object::Empty)
+      if (int sc = -(DX[d] * ax + DY[d] * ay) * 2 - (d == (me.dir ^ 2)); sc > best) { best = sc; bd = d; }
+    if (bd >= 0) return finish(walk(bd));
+  } else if (openMap()) backOff();
   return finish(agrees && me.act != WALK ? done() : acted());
 }
 
@@ -71,16 +71,24 @@ Action step() {
   // in a row clears it. The first was joint, so everyone knows about it now and calls this one too.
   if (unsure) me.act = RESET;
   if (wasReset || unsure) return finish(reset());
-  identify();
+  for (int v : upTo{5}) for (int u : upTo{5}) { if (ground[v][u] >= Tile::Input) me.family = ARC; if (view[v][u] == Object::BlockA && me.family == UNKNOWN) me.family = SOLIDS; }
+  if (me.id < IDS) me.roster |= 1 << me.id;
+  for (int i : upTo{nears}) { State &o = near[i].s; me.roster |= o.roster; if (o.family > me.family) me.family = o.family; if ((o.why == CRATE_SHAPE || o.why == NO_ROUTE) && me.phase == EXPLORE && o.phase == EXPLORE && o.epoch == me.epoch) me.why = o.why; }
+  if (me.id >= IDS && me.family == PIANO) me.roster |= 32;
   bool other = me.family == ARC;                  // or whoever is near has given Piano up
 #ifdef TEST_ROAM
   other |= me.family == PIANO;
 #endif
   for (int i : upTo{nears}) other |= me.family == PIANO && near[i].s.phase == HALT;
   if (other) {
-    const int mid = LIMITS[me.family].mid;         // places count from my own start again, whatever frame I had joined
+    const int mid = LIMITS[me.family].mid;
     if (me.family != was) shift(me, mid - me.sx, mid - me.sy);
-    return otherFamily();
+#ifdef TEST_ROAM
+    int k = me.T / 40 % 8 < 7 ? me.id & 3 : me.id + 1 & 3;
+    for (int i = 0; i < 4 && me.act == STAY; i++) walk((k + i) & 3);
+    return finish(me.act == WALK ? move("NESW"[me.dir]) : wait());
+#endif
+    return halt(NOT_MAZE);
   }
   // From here on: mazes, and Sokoban until it has a plan.
   if (me.x < 8 || me.y < 8 || me.x > 1015 || me.y > 1015) return halt(MAP_FULL);
@@ -88,8 +96,8 @@ Action step() {
   if (me.phase == SOKO && isMaze()) {              // a fifth ant: a maze after all
     if (soko.crates) soko.job = REST; else me.phase = EXPLORE;  // the map is still good, unless crates have moved
   }
-  if (me.phase == SOKO && me.family == PIANO && me.roster > FIVE) { enterDepot(); return finish(wait()); }
-  if (me.phase == SOKO && soko.job) return finish(joinsWindow() ? takeWindow() : warehouse());
+  if (me.phase == SOKO && me.family == PIANO && me.roster > FIVE && !isPackCrew()) { enterDepot(); return finish(wait()); }
+  if (me.phase == SOKO && (soko.job || isPackCrew())) return finish(joinsWindow() ? takeWindow() : (soko.job ? warehouse() : (openMap() ? (reach(me.x, me.y, freeFloor), meet()) : wait())));
 #ifdef TEST_CONFLICT
   if (me.T == TEST_CONFLICT && me.id == 2) me.errors = 1;
 #endif
@@ -147,7 +155,7 @@ Action step() {
     if (me.phase == SOKO && changed) me.last = me.T;  // still finding out
     if (!fits && (!me.why || me.why == MAP_FULL)) {
       if (isMaze()) { enterDepot(); return finish(wait()); }
-      if (me.family <= SOLIDS && me.phase != SOKO && opened && !me.why && me.id) { makeRoom(); fits = true; }
+      if (me.family <= SOLIDS && me.phase != SOKO && opened && !me.why && me.id) { readMap(); observe(); storeNear(WANDER_BITS); fits = true; }
     }
     if (!fits && me.phase == SOKO) { soko.job = REST; return finish(wait()); }  // and asks for a reset from now on
     if (!fits) me.why = me.why ? me.why : MAP_FULL;

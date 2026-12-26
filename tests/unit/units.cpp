@@ -330,7 +330,7 @@ static void sokoban() {
     // Pieces of another kind: a board of another family.
     closed(roster); turn(2); CHECK(load(2).phase == SOKO); tiles[8].role = (int)Tile::Input; turn(2); CHECK(load(2).phase == HALT && load(2).why == NOT_MAZE);
     // A pinned piece is one of Piano. There is nothing to do with it alone.
-    State p = fresh(2, MID, MID); tiles[8] = FakeTile{}; tiles[8].object = 3; store(2, p); CHECK(turn(2) == wait() && load(2).family == PIANO && load(2).phase == HALT);
+    State p = fresh(2, MID, MID); p.roster = roster; tiles[8] = FakeTile{}; tiles[8].object = 3; store(2, p); CHECK(turn(2) == wait() && load(2).family == PIANO && load(2).phase == HALT);
   }
   // The walk over the whole board between two legs, on random boards: the engine's rules hold for every step, and all four arrive.
   int walks = 0, longest = 0;

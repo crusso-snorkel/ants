@@ -59,7 +59,32 @@ inline int takePlaces(int pose, int m, bool all, int along = 0);
 inline bool runsOver(int m, bool stay = false);
 
 // Works out the lists of all gates. If there is no room for all of it, then heapUsed stays too large, and nobody gets any more.
-inline void listGates() {
+
+template <class F> void inList(List &l, F f) { for (int i : upTo{l.n}) f(((int *)heap)[l.from + i]); }
+
+// The cheapest moves from this pose until done(), into chain[]; how many, or -1. done(step): asked for every step; seen and order[] are what the
+// ants can reach then. The same poses count again if the ants are in another room. The gates are not on the map now, and neither is the piece
+// at hand, unless it stays.
+template <class Done> int seek(int p, int crew, Done done, bool stays = false) {
+  heap = added; heapSize = addedSize; heapUsed = 0;
+  exhausted = false;
+  const bool field = ends && pieces > frees;  // with pinned pieces: how far it is without gates and ants
+  if (!need(4 * QUEUES + 4 * TABLE + 2 * POSES * field, true)) return -1;
+  int waiting = 0, low = 0, found = 0, count = 0;
+  const int fixedSize = heapUsed;
+  __builtin_memset(heap, 0, fixedSize);
+  auto queue = [](int i) -> int & { return ((int *)heap)[i % QUEUES]; };
+  auto far = [](int p) -> unsigned short & { return ((unsigned short *)(heap + 4 * QUEUES + 4 * TABLE))[p]; };
+  if (field) {
+    if (!need(4 * POSES, true)) return -1;
+    int *todo = (int *)(heap + fixedSize), n = 0;
+    auto reached = [&](int p, int d) { if (!far(p)) { far(p) = d; todo[n++] = p; } };
+    for (int i : upTo{ends}) reached(endPose[i], 1);
+    for (int i = 0; i < n; i++) for (int m : upTo{6}) if (canMove(todo[i], m, fixed)) reached(afterMove(todo[i], m), far(todo[i]) + 1);
+    heapUsed = fixedSize;
+    if (!far(p)) { exhausted = true; return -1; }
+  }
+  {
   int was[MOST_PIECES], want[MOST_PIECES];
   copy(was, pose);
   auto add = [&](List &l, int v) {
@@ -70,7 +95,7 @@ inline void listGates() {
   };
   __builtin_memset(lists, 0, sizeof lists);
   for (int k : upTo{gates}) for (int s : upTo{gate[k].n}) {
-    const Gate &g = gate[k];
+    Gate &g = gate[k];
     const int to = (s + 1) % g.n;
     setGate(g, s);
     for (int i : upTo{pieces}) if (g.all >> i & 1) tilesOf(i, pose[i], [&](int t) { add(lists[k][s][0], t); });
@@ -96,31 +121,6 @@ inline void listGates() {
   }
   copy(pose, was);
 }
-template <class F> void inList(const List &l, F f) { for (int i : upTo{l.n}) f(((int *)heap)[l.from + i]); }
-
-// The cheapest moves from this pose until done(), into chain[]; how many, or -1. done(step): asked for every step; seen and order[] are what the
-// ants can reach then. The same poses count again if the ants are in another room. The gates are not on the map now, and neither is the piece
-// at hand, unless it stays.
-template <class Done> int seek(int pose, int crew, Done done, bool stays = false) {
-  heap = added; heapSize = addedSize; heapUsed = 0;
-  exhausted = false;
-  const bool field = ends && pieces > frees;  // with pinned pieces: how far it is without gates and ants
-  if (!need(4 * QUEUES + 4 * TABLE + 2 * POSES * field, true)) return -1;
-  int waiting = 0, low = 0, found = 0, count = 0;
-  const int fixedSize = heapUsed;
-  __builtin_memset(heap, 0, fixedSize);
-  auto queue = [](int i) -> int & { return ((int *)heap)[i % QUEUES]; };
-  auto far = [](int p) -> unsigned short & { return ((unsigned short *)(heap + 4 * QUEUES + 4 * TABLE))[p]; };
-  if (field) {
-    if (!need(4 * POSES, true)) return -1;
-    int *todo = (int *)(heap + fixedSize), n = 0;
-    auto reached = [&](int p, int d) { if (!far(p)) { far(p) = d; todo[n++] = p; } };
-    for (int i : upTo{ends}) reached(endPose[i], 1);
-    for (int i = 0; i < n; i++) for (int m : upTo{6}) if (canMove(todo[i], m, fixed)) reached(afterMove(todo[i], m), far(todo[i]) + 1);
-    heapUsed = fixedSize;
-    if (!far(pose)) { exhausted = true; return -1; }
-  }
-  listGates();
   body = part[hand];
   if (!need(sizeof(Step), true)) return -1;       // number 0 is nobody
   exhausted = true;
@@ -131,7 +131,7 @@ template <class Done> int seek(int pose, int crew, Done done, bool stays = false
   auto fresh = [&](const Step &n, int as) {
     int *table = (int *)heap + QUEUES, same[16], many = 0;
     unsigned slot = roll((int)n.pose * 577 + (int)n.state * 31) >> 7;
-    for (; table[slot %= TABLE]; slot++) if (const Step &o = node[table[slot]]; o.pose == n.pose && o.state == n.state && many < 16) same[many++] = o.crew;
+    for (; table[slot %= TABLE]; slot++) if (Step &o = node[table[slot]]; o.pose == n.pose && o.state == n.state && many < 16) same[many++] = o.crew;
     if (search(n.crew % S, n.crew / S, notSolid, [&](int x, int y) { for (int i : upTo{many}) if (same[i] == y * S + x) return true; return false; }) >= 0) return false;
     table[slot] = as;
     return true;
@@ -157,7 +157,7 @@ template <class Done> int seek(int pose, int crew, Done done, bool stays = false
     first = ++nodes; waiting++;
     if (left < low) low = left;
   };
-  put(0, {pose, LOOK, 0, crew, gates ? gate[0].now + (gates > 1 ? ANGLES * gate[1].now : 0) : 0});
+  put(0, {p, LOOK, 0, crew, gates ? gate[0].now + (gates > 1 ? ANGLES * gate[1].now : 0) : 0});
   while (waiting && !found && budget-- > 0) {
     while (!queue(low)) low++;
     const int i = queue(low);
@@ -191,7 +191,7 @@ template <class Done> int seek(int pose, int crew, Done done, bool stays = false
         later(afterMove(p, m), hand * 8 + m, cost, crew + stepTo(m), n.state);
       }
       for (int k : upTo{gates}) for (int back : upTo{2}) {
-        const Gate &g = gate[k];
+        Gate &g = gate[k];
         const int s = stateOf(n.state, k), next = (s + (back ? g.n - 1 : 1)) % g.n;
         if (!g.ring && s == (back ? 0 : g.n - 1)) continue;
         // The other gate, the free pieces and all else must be out of the way.
@@ -272,7 +272,7 @@ inline bool survey() {
   int *todo = (int *)(heap + surveyed);
   for (int j : upTo{frees}) if (passive(j) && kindOf[j] == j) {
     const int turn = start[j] % ANGLES;
-    auto fits = [&](int at) { bool good = true; tilesOf(j, at * ANGLES + turn, [&](int t) { good = good && floorAt(t % S, t / S); }); return good; };
+    auto fits = [&](int at) { bool good = true; tilesOf(j, at * ANGLES + turn, [&](int t) { good &= floorAt(t % S, t / S); }); return good; };
     wipe(keepOff());                              // the directions that one of this kind can be pushed in from each tile, as bits
     for (int c : upTo{pieces}) for (int k : upTo{passive(c) ? 0 : c < frees && other ? 4 : 1}) {
       int n = 1;
@@ -302,7 +302,7 @@ inline bool survey() {
           bool good = first || !(on(keepOff(), u) >> m & 1);
           if (!good || !fits(u)) continue;
           pose[c] = now; pose[j] = u * ANGLES + turn;
-          tilesOf(j, pose[j], [&](int t) { good = good && !on(ran, t); });
+          tilesOf(j, pose[j], [&](int t) { good &= !on(ran, t); });
           if (!good || !shove(c, m, false, 1 << c | 1 << j)) continue;
           const int d = pose[j] / ANGLES - u;
           int bit = 0;
@@ -404,7 +404,7 @@ inline int seekGroup(int crew, int aim, int tier) {
     }
     unsigned slot = h >> 8;
     many = 0;
-    for (; table[slot %= TABLE]; slot++) if (const Joint &o = node[table[slot]]; many < 64 && !__builtin_memcmp(o.key, n.key, sizeof n.key)) same[many++] = o.crew;
+    for (; table[slot %= TABLE]; slot++) if (Joint &o = node[table[slot]]; many < 64 && !__builtin_memcmp(o.key, n.key, sizeof n.key)) same[many++] = o.crew;
     if (from) {
       q = 0;
       for (fails = 0; !q && fails < 6; fails++) {  // from other places, if someone would be shut in after it
@@ -450,7 +450,7 @@ inline int seekGroup(int crew, int aim, int tier) {
     shift(pose, here);
     copy(pose, here);
     bool good = homes() >= want && (aim < 0 || covered(aim));
-    for (int k : upTo{trapsSet}) good = good && traps[k] != lying(small);
+    for (int k : upTo{trapsSet}) good &= traps[k] != lying(small);
     if (good) { found = i; break; }
     room = walkFrom(n.crew);
     for (int c : upTo{pieces}) if (!passive(c) && !(idle >> c & 1)) {
@@ -461,7 +461,7 @@ inline int seekGroup(int crew, int aim, int tier) {
         bool good = true;
         const int off = (goal[c] - here[c] % ANGLES + ANGLES) % ANGLES;
         if (!small && !(tier & 4) && c < frees && m >= TURN) good = off && (off > 12) == (m == BACK);  // else there is too much to look at
-        for (int k : upTo{bans}) good = good && (unsigned)banned[k] != edgeOf(c, m, n.move);
+        for (int k : upTo{bans}) good &= (unsigned)banned[k] != edgeOf(c, m, n.move);
         body = part[c];
         if (good && runsOver(m, true)) put(i, c, m);
         copy(pose, here);
@@ -523,7 +523,7 @@ inline int pushOn(int crew, int base) {
 inline int pushHome(int crew) {
   int n = -1, all = budget;
   if (survey()) for (; n < 0 && all > 0 && dive < 9; dive += n < 0) {
-    seed = dive + 8 * me.epoch << (roams < 99);  // the straight ones are of no use there
+    seed = (dive + 8 * me.epoch) << (roams < 99);  // the straight ones are of no use there
     trapsSet = 0;
     rest = roams < 99 || all < 400000 ? all : 400000;
     all -= rest;

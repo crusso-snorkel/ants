@@ -11,7 +11,6 @@ inline Action nextPack();
 inline Action goTo(int gx, int gy, int close = 0);
 inline Action toPack(int close = 1);
 inline void enterDepot();
-inline void makeRoom();
 
 // One step in direction k, if the tile is free. Records rivals so that settle() can tell who got it.
 inline Action acted() { return me.act == WALK ? move("NESW"[me.dir]) : wait(); }  // after walk() or backOff()
@@ -49,7 +48,7 @@ inline bool standsFirm() {
 // an ant that planned only around the ants in sight would keep walking back into them. It goes around
 // ants in sight, crosses assigned places if that helps, and otherwise queues. queue: never crosses them if
 // there is a way without; that ant is the last to arrive, so assigned places are occupied.
-template <class B, class R> Action walkTo(int gx, int gy, B blocked, R taken, bool queue = false) {
+template <class F, class G> Action walkTo(int gx, int gy, F blocked, G taken, bool queue = false) {
   auto goal = [&](int x, int y) { return x == gx && y == gy; };
   auto open = [&](int x, int y) { return floorAt(x, y) && !crateAt(x, y) && !blocked(x, y); };
   auto fair = [&](int x, int y) { return open(x, y) && (!taken(x, y) || goal(x, y)); };
@@ -69,16 +68,15 @@ template <class B, class R> Action walkTo(int gx, int gy, B blocked, R taken, bo
 constexpr int SETUP = 4;                          // windows that a new depot has before anyone may ask for a reset because there is none
 constexpr int FALLBACK1 = 8192, FALLBACK2 = 14336;
 constexpr int SLOW = 4000;                        // turns for a map of a Sokoban board
-inline int windowEnd() { return (me.T + WINDOW - 1) / WINDOW * WINDOW; }
 inline bool joinsWindow() {
-  int end = windowEnd();
+  int end = (me.T + WINDOW - 1) / WINDOW * WINDOW;
   if (end - me.T > 1) return false;
   // Stage B: whoever is not at a healthy depot asks. A crew at work does not take part, and that is enough to stop it.
   if (me.phase == DEPOT) return ex.role == CARRY ? ex.at == ex.legs || waited() > 200 : (end >= (me.epoch ? 0 : STALL_FROM) && end >= (me.born + SETUP) * WINDOW && !healthy()) || me.why;
   // Sokoban: no plan, or four that have not come to agree for a long time, because one of them is lost. They do not know why. The same
   // if only some think that all is done, or if one cannot finish its map, also after a push: a reset takes all four.
   // Four in a line: the two in the middle hear of it a turn later, and nobody counts on in the turn of the paint. So 1 to 3.
-  if (me.phase == SOKO) return me.family && (soko.job == REST || (!soko.job && (me.T - soko.since < 4 || me.T - soko.since > FIFTH + 200) && me.T - me.last > (me.trail || me.epoch ? 700 : 1200)) || (soko.job == SOLVED && me.T - me.last > 600));
+  if (me.phase == SOKO) return !isPackCrew() && me.family && (soko.job == REST || (!soko.job && (me.T - soko.since < 4 || me.T - soko.since > FIFTH + 200) && me.T - me.last > (me.trail || me.epoch ? 700 : 1200)) || (soko.job == SOLVED && me.T - me.last > 600));
   if (me.phase == EXPLORE && me.family == SOLIDS && me.roster == 15 && me.T - me.born * WINDOW > SLOW) return true;
   // A plan that someone never confirms, because they got lost, would hold the whole team for good.
   bool stalled = me.phase == EXPLORE && me.plan.hash && !me.plan.go && me.T - me.last > (me.plan.pack ? 800 : 64);

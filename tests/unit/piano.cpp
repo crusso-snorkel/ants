@@ -10,6 +10,80 @@
 #undef player_id
 #define player_id current
 #include "../../src/main.cpp"
+
+// Stage 5a helpers that were inlined into the solver. Kept here so the unit checks still call them.
+inline void hideCaps() {
+  auto piece = [](int t) { return on(grid, t) & (CRATE | HIDDEN); };
+  auto beyond = [&](int t, int d) {
+    do t += stepTo(d); while (inside(t % S, t / S) && !on(grid, t));
+    return piece(t);
+  };
+  for (bool more = true; more;) {
+    more = false;
+    each([&](int x, int y) {
+      const int t = y * S + x;
+      if (grid[y][x] || !inside(x, y)) return;
+      for (int k : upTo{2}) if ((piece(t + stepTo(1 - k)) || piece(t - stepTo(1 - k))) && beyond(t, k) && beyond(t, k + 2)) { grid[y][x] = FLOOR | HIDDEN; more = true; }
+    });
+  }
+}
+inline bool untold(int i) {
+  int all = 0, told = 0;
+  wipe(news);
+  for (int k : upTo{6}) tells(i, k);
+  each([&](int x, int y) { all |= news[y][x]; for (int q : to) if (by(x, y, q % S, q / S, 2)) told |= news[y][x]; });
+  return all != told;
+}
+
+inline void setEnds(int c) {
+  const unsigned want = trace(c, goal[c]);
+  ends = 0;
+  for (int i : upTo{36}) if (const int p = (goal[c] / ANGLES + i / 12 * S + i / 4 % 3 - S - 1) * ANGLES + (goal[c] + i % 4 * 6) % ANGLES; trace(c, p) == want) endPose[ends++] = p;
+}
+inline bool looksOn() {
+  for (int i : upTo{pieces}) if (pose[i] != began[i] && (i < frees || !bar[i].w)) return false;
+  if (pieces == frees) return false;
+  reach(me.x, me.y, notSolid);
+  return frontier();
+}
+inline void listGates() {
+  int was[MOST_PIECES], want[MOST_PIECES];
+  copy(was, pose);
+  auto add = [&](List &l, int v) {
+    if (!need(4, true)) return;
+    const int n = heapUsed / 4 - 1;
+    if (!l.n++) l.from = n;
+    ((int *)heap)[n] = v;
+  };
+  __builtin_memset(lists, 0, sizeof lists);
+  for (int k : upTo{gates}) for (int s : upTo{gate[k].n}) {
+    const Gate &g = gate[k];
+    const int to = (s + 1) % g.n;
+    setGate(g, s);
+    for (int i : upTo{pieces}) if (g.all >> i & 1) tilesOf(i, pose[i], [&](int t) { add(lists[k][s][0], t); });
+    if (!to && !g.ring) continue;
+    wipe(ran);
+    shove(g.by, TURN, true, g.all);
+    each([&](int x, int y) { if (ran[y][x]) add(lists[k][s][1], y * S + x); });
+    for (int back : upTo{2}) {
+      const int now = back ? to : s, then = back ? s : to;
+      setGate(g, then);
+      copy(want, pose);
+      for (int i : upTo{pieces}) if (g.all >> i & 1) {
+        setGate(g, now);
+        const int m = turned(pose[i], TURN) == want[i] ? TURN : BACK;
+        if (i != g.by && (!shove(i, m, false, g.all) || __builtin_memcmp(pose, want, sizeof want))) continue;
+        setGate(g, now);
+        for (int d : upTo{4}) tilesOf(i, pose[i], [&](int t) {
+          const int q = t - stepTo(d), lever = leverOf(pose[i] / ANGLES, q, d);
+          if (lever && (lever > 0) == (m == TURN) && !on(ran, q)) add(lists[k][now][2 + back], q | d << 15 | (i * 8 + m) << 17);
+        });
+      }
+    }
+  }
+  copy(pose, was);
+}
+
 #include <array>
 #include <chrono>
 #include <cmath>

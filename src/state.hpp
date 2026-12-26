@@ -24,7 +24,7 @@ enum Why { NONE, NOT_MAZE, MAP_FULL, CRATE_SHAPE, NO_ROUTE, CONFLICT };
 struct Limits { int ids, coord, mid; };          // ant IDs, bits of a coordinate, the coordinate of an ant's own start
 constexpr Limits LIMITS[4] = {{30, 10, 512}, {30, 10, 512}, {60, 10, 512}, {30, 12, 2048}};
 constexpr int IDS = LIMITS[SOLIDS].ids, MID = LIMITS[SOLIDS].mid, MAX_LEGS = 30, MAX_CRATES = 11;  // mazes and Sokoban; one of them is a spare for tellApart()
-static const char KEYS[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&(";
+static char KEYS[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&(";
 constexpr int VALUES = sizeof KEYS - 1, CAPACITY = VALUES * 31;
 // { } + entries "A":2147483647, less the last comma.
 static_assert(2 + VALUES * 15 - 1 <= 1024, "memory limit");
@@ -73,67 +73,27 @@ struct State {
 };
 
 // The same place in every family's memory, so that any ant can read any other. The family comes before what depends on it.
-template <class IO> constexpr void header(IO &io, State &s) {
-  io(s.T, 15);
-  io(s.id, 6);
-  io(s.phase, 3);
-  io(s.why, 3);
-  io(s.family, 2);
-  io(s.x, LIMITS[s.family].coord);
-  io(s.y, LIMITS[s.family].coord);
-}
-// Where the ant is and what it needs to settle its last action.
-template <class IO> constexpr void ownFields(IO &io, State &s) {
-  io(s.frame, 6 + (s.family == PIANO));
-  io(s.act, 2);
-  if (s.act) io(s.dir, 2);
-  if (s.act == WALK) io(s.rivals, 24);
-  if (s.act == PUSH) io(s.foot, 4);
-  io(s.sync, 3);
-  io(s.epoch, 4);
-  io(s.sx, 10);
-  io(s.sy, 10);
-  io(s.errors, 2);
-  if (s.family == PIANO && s.phase == SOKO) {      // four ants, and the last bit: there are others
-    int team = (s.roster & 15) | (s.roster > 15) << 4;
-    io(team, 5);
-    s.roster = team;
-  } else io(s.roster, IDS);
-  io(s.last, 15);
-  io(s.trail, 1);
-}
-template <class IO> constexpr void mapFields(IO &io, State &s) {
-  io(s.box.w, 8);
-  if (s.box.w) {
-    io(s.box.x, 10);
-    io(s.box.y, 10);
-    io(s.box.h, 8);
-    io(s.hash, 20);
-    io(s.whole, 1);
-    io(s.size, 9);
-  }
-}
 template <class IO> constexpr void fields(IO &io, State &s) {
-  header(io, s);
-  if (s.family == ARC) {                           // a stand-in until this family has a state of its own
-    io(s.act, 2);
-    if (s.act) io(s.dir, 2);
-    if (s.act == WALK) io(s.rivals, 24);
-    io(s.roster, 30);
+  io(s.T, 15); io(s.id, 6); io(s.phase, 3); io(s.why, 3); io(s.family, 2);
+  io(s.x, LIMITS[s.family].coord); io(s.y, LIMITS[s.family].coord);
+  if (s.family == ARC) {
+    io(s.act, 2); if (s.act) io(s.dir, 2); if (s.act == WALK) io(s.rivals, 24); io(s.roster, 30);
     return;
   }
   if (s.family == PIANO) {
-    int some = s.wrong != 0;
-    io(some, 1);
+    int some = s.wrong != 0; io(some, 1);
     if (some) io(s.wrong, 32);
-    if (s.phase != SOKO) io(s.noticed, 15);        // see sokoExtra()
+    if (s.phase != SOKO) io(s.noticed, 15);
   }
-  ownFields(io, s);
-  if (s.phase != SOKO) {
-    io(s.moves, 3); io(s.born, 7);
-    io(s.abort, 1);
-  }
-  mapFields(io, s);
+  io(s.frame, 6 + (s.family == PIANO));
+  io(s.act, 2); if (s.act) io(s.dir, 2); if (s.act == WALK) io(s.rivals, 24); if (s.act == PUSH) io(s.foot, 4);
+  io(s.sync, 3); io(s.epoch, 4); io(s.sx, 10); io(s.sy, 10); io(s.errors, 2);
+  if (s.family == PIANO && s.phase == SOKO) { int team = (s.roster & 15) | (s.roster > 15) << 4; io(team, 5); s.roster = team; }
+  else io(s.roster, IDS);
+  io(s.last, 15); io(s.trail, 1);
+  if (s.phase != SOKO) { io(s.moves, 3); io(s.born, 7); io(s.abort, 1); }
+  io(s.box.w, 8);
+  if (s.box.w) { io(s.box.x, 10); io(s.box.y, 10); io(s.box.h, 8); io(s.hash, 20); io(s.whole, 1); io(s.size, 9); }
   if (s.phase == SOKO) return;                     // no crew of a maze and no plan for one; see soko.hpp
   if (s.why == MAP_FULL) io(s.tried, 20);
   int some = s.present != 0;
@@ -194,7 +154,7 @@ struct Writer {
   int at = 0;  // bits so far; what does not fit is counted but not stored
   Writer() { for (unsigned &v : outgoing) v = 0; }
   void operator()(int &v, int n) {
-    unsigned bits = (unsigned)v & (n < 32 ? (1u << n) - 1 : ~0u);
+    unsigned bits = (unsigned)v & (n < 32 ? (1u << n) - 1 : ~0);
     while (n) {
       int used = at % 31, take = n < 31 - used ? n : 31 - used;
       if (at < CAPACITY) outgoing[at / 31] |= (bits & ((1u << take) - 1)) << used;

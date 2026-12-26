@@ -5,8 +5,10 @@
 static int across;                                // so near to where it begins, pick() may cross what is to be avoided
 
 // Would taking this tile keep its free neighbours joined within the 3x3 around it?
-inline bool keepsFloor(int x, int y) {
-  static const int RX[8] = {-1, 0, 1, 1, 1, 0, -1, -1}, RY[8] = {-1, -1, -1, 0, 1, 1, 1, 0};
+
+// A place to wait: free, off the ways, and cutting nothing off.
+inline bool standsWell(int x, int y) { if (avoid[y][x] || !open_[y][x]) return false;
+  static int RX[8] = {-1, 0, 1, 1, 1, 0, -1, -1}, RY[8] = {-1, -1, -1, 0, 1, 1, 1, 0};
   bool on[8];
   int sides = 0, runs = 0;
   for (int i : upTo{8}) on[i] = open_[y + RY[i]][x + RX[i]];
@@ -25,13 +27,10 @@ inline bool keepsFloor(int x, int y) {
   return runs == 1;
 }
 
-// A place to wait: free, off the ways, and cutting nothing off.
-inline bool standsWell(int x, int y) { return !avoid[y][x] && open_[y][x] && keepsFloor(x, y); }
-
 // Fills out[] with up to n places near crate c, outside avoid[][]. chain: each in sight of another.
 // Returns how many it filled. The list for a smaller n is a prefix of the list for a larger one.
 // from: a tile from which to go there without crossing avoid[][], nearest first; or else null.
-inline int pick(int c, int n, bool chain, int (*out)[2], const int *from = nullptr) {
+inline int pick(int c, int n, bool chain, int (*out)[2], const int *from = 0) {
   int found = 0, start = -1;
   for (int i = 0; i < shapes[c].n && start < 0; i++)
     for (int k = 0; k < 4 && start < 0; k++) {

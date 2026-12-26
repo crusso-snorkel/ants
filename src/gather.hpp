@@ -86,19 +86,18 @@ inline void fillGrid() {
   r = {r.x - 1, r.y - 1, r.w + 2, r.h + 2};
   each([&](int x, int y) { if (!r.has(x, y)) grid[y][x] = 0; });
 }
+
+
 inline bool finishMap() {
-  fillGrid();
-  if (!keepMap()) return false;
-  me.whole = 1;
+  fillGrid(); if (!keepMap()) return false; me.whole = 1;
   if (!findCrates(me.box) || !findGoals(me.box)) me.why = CRATE_SHAPE;
   return true;
 }
-
 // Hash of everything the team must agree on.
 inline int planHash() {
-  unsigned h = 2166136261u;
+  unsigned h = 2166136261;
   auto add = [&](int v) { h = mix(h, v); };
-  const Plan &p = me.plan;
+  Plan &p = me.plan;
   add(me.hash); add(me.frame); add(me.epoch); add(me.present); add(p.home); add(p.crates); add(p.parks);
   for (int c : p.crew) add(c);
   for (int i : upTo{p.crates}) { add(p.crate[i]); add(p.goal[i]); }
@@ -133,26 +132,14 @@ inline int findPlaces(int n) {
 
 inline bool makePlan() {
   if (!openMap() || !findCrates(me.box) || !findGoals(me.box)) return false;
-  int n = 0, ids[4], from[4][2], legs = 0, found = findPlaces(teamSize());
+  int n = 0, ids[4], legs = 0;
   for (int i = 0; i < IDS && n < 4; i++) if (me.present >> i & 1) ids[n++] = i;
-  for (int i : upTo{4}) {
-    from[i][0] = me.x; from[i][1] = me.y;
-    if (ids[i] < found) { from[i][0] = places[ids[i]][0]; from[i][1] = places[ids[i]][1]; }
-    for (int j : upTo{nears}) if (near[j].s.id == ids[i]) { from[i][0] = me.x + near[j].u; from[i][1] = me.y + near[j].v; }
-  }
-#ifdef TEST_NO_ROUTE                               // so many attempts find no plan
+#ifdef TEST_NO_ROUTE
   if (me.epoch < TEST_NO_ROUTE) return false;
 #endif
   Plan &p = me.plan;
   if (!planAll(me.box, p, me.x, me.y, count(me.present) - 4, &legs)) return false;
   for (int i : upTo{4}) p.crew[i] = ids[i];
-  if (p.crates) {
-    int who[4] = {0, 1, 2, 3};
-    if (!planStep(me.box, p, 0, me.x, me.y)) return false;
-    int c = p.crate[0];
-    assignSlots(shapes[c], homeX[c], homeY[c], route.stand[0], from, who);
-    for (int i : upTo{4}) p.crew[i] = ids[who[i]];
-  }
   // Would a pusher's memory hold all of it?
   static State s;
   s = me; s.phase = CREW; s.act = WALK; s.legs = legs; s.plan.hash = 1;
@@ -168,12 +155,7 @@ inline bool makePlan() {
 // The parking places, and which one an ant that is not in the crew goes to first.
 inline int parkX(int i) { return me.box.atX(me.plan.park[i]); }
 inline int parkY(int i) { return me.box.atY(me.plan.park[i]); }
-inline int myPark() {
-  int index = 0;
-  for (int i : upTo{me.id}) index += me.present >> i & 1;
-  for (int c : me.plan.crew) index -= c < me.id;
-  return index;
-}
+
 
 // Runs at a gathering place: pool who is here, copy and confirm the host's plan, then leave together.
 // Needs no map, except for the host in the one turn when it plans.
@@ -182,7 +164,7 @@ inline Action agree() {
   Plan &p = me.plan;
   if (!p.hash) me.present |= 1 << me.id;
   for (int i : upTo{nears}) {
-    const State &o = near[i].s;
+    State &o = near[i].s;
     if (o.phase != EXPLORE || o.frame != me.frame || o.epoch != me.epoch) continue;
     if (!p.hash && !o.plan.hash) me.present |= o.present;
     if (!p.hash && o.plan.hash && (o.present >> me.id & 1)) {
@@ -207,7 +189,7 @@ inline Action agree() {
   }
   if (p.hash && host && !p.go && (me.acks & me.present) == me.present) p.go = me.T + count(me.present) + 2;  // time for the news to pass along the chain
   if (p.go && me.T >= p.go) {
-    me.phase = SPARE; me.slot = myPark();
+    me.phase = SPARE; me.slot = 0; for (int i : upTo{me.id}) me.slot += me.present >> i & 1; for (int c : me.plan.crew) me.slot -= c < me.id;
     for (int i : upTo{4}) if (p.crew[i] == me.id) { me.phase = CREW; me.slot = i; }
     me.turn = 0; me.legs = me.leg = me.pushed = me.begun = 0; me.last = me.T;
   }
@@ -237,7 +219,7 @@ inline Action gather() {
           for (int i : upTo{nears}) told |= lodger(i);
           reach(me.x, me.y, freeFloor);
           int sides = on(seen, lodge) * 3;        // is there a room of its own at all? The others have been on both sides of it, or it is only the next room behind a gate
-          for (int i : upTo{S}) sides |= seen[lodge / S][i] << (i > lodge % S) | seen[i][lodge % S] << 2 + (i > lodge / S);
+          for (int i : upTo{S}) sides |= seen[lodge / S][i] << (i > lodge % S) | seen[i][lodge % S] << (2 + (i > lodge / S));
           if ((good > 1 || sides % 4 > 2 || sides > 11) && (!ready || !(told || on(seen, lodge)))) if (const int at = search(me.x, me.y, freeFloor, near2); at >= 0) return towards(at);
         }
       }

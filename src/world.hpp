@@ -29,6 +29,7 @@ inline int highest(int set) { return 32 - __builtin_clz((unsigned)set | 1); }  /
 constexpr int PATIENCE = 1000;                    // then the host leaves with the ants it has
 // Mazes are the only boards with single-crate pushing that have more than four ants.
 inline bool isMaze() { return me.family == SOLIDS && (me.roster >> 4); }
+inline bool isPackCrew() { return me.family == PIANO && (me.frame & 64); }
 
 
 inline void look() {
@@ -75,7 +76,7 @@ inline void settle() {
   if (act == WALK) {
     // Lost only to a lower ID that stood beside our tile, claimed it too and is now one tile ahead.
     for (int i : upTo{nears}) {
-      const Neighbour &n = near[i];
+      Neighbour &n = near[i];
       if (n.u == DX[k] && n.v == DY[k] && n.s.act == WALK && n.s.id < me.id &&
           ((me.rivals >> (6 * ((n.s.dir + 2) & 3))) & 63) == n.s.id + 1) return;
     }
@@ -119,25 +120,12 @@ inline void settle() {
 }
 
 // Reads family clues from the view and from neighbours. ARC and piano boards need positive evidence.
-inline void identify() {
-  for (int v : upTo{5}) for (int u : upTo{5}) {
-    if (ground[v][u] >= Tile::Input) me.family = ARC;
-    if (view[v][u] == Object::BlockA && me.family == UNKNOWN) me.family = SOLIDS;
-  }
-  if (me.id < IDS) me.roster |= 1 << me.id;
-  for (int i : upTo{nears}) {
-    const State &o = near[i].s;
-    me.roster |= o.roster;
-    if (o.family > me.family) me.family = o.family;
-    if ((o.why == CRATE_SHAPE || o.why == NO_ROUTE) && me.phase == EXPLORE && o.phase == EXPLORE && o.epoch == me.epoch) me.why = o.why;
-  }
-  if (me.id >= IDS && me.family == PIANO) me.roster |= 32;
-}
+
 
 // Has anyone in sight left the gathering place in this attempt? Then a crew exists.
 inline bool crewLeft() {
   for (int i : upTo{nears}) {
-    const State &o = near[i].s;
+    State &o = near[i].s;
     if (o.epoch != me.epoch || (o.phase != CREW && o.phase != SPARE && o.phase != LATE)) continue;
     if (o.phase != LATE || o.trail) me.trail = 1;
     return true;
@@ -152,9 +140,9 @@ inline void shift(State &s, int dx, int dy) {
   if (s.box.w) { s.box.x += dx; s.box.y += dy; }
 }
 inline void unlay() { shift(me, baseX, baseY); baseX = baseY = 0; opened = false; }  // positions count in the frame again
-inline bool wide(const Rect &r) { return r.w > SPAN || r.h > SPAN; }
+inline bool wide(Rect &r) { return r.w > SPAN || r.h > SPAN; }
 // Lays the grid around the given area of the frame. My positions count in the grid from here on.
-inline void layGrid(const Rect &r) {
+inline void layGrid(Rect &r) {
   int x = r.x + r.w / 2 - S / 2, y = r.y + r.h / 2 - S / 2;
   shift(me, baseX - x, baseY - y);
   baseX = x; baseY = y;
@@ -183,7 +171,7 @@ inline bool openMap() {
   turnPins(true);
   return opened = true;
 }
-inline void adoptCode(const Rect &b) {              // the map coded last is mine from here on
+inline void adoptCode(Rect &b) {              // the map coded last is mine from here on
   __builtin_memcpy(raw, code, codeSize);
   me.size = codeSize; me.box = b; me.hash = hashGrid(b, baseX, baseY);
 }
@@ -234,39 +222,25 @@ inline void observe() {
 
 // How to turn a neighbour's frame into mine. A walking neighbour's position is one move old, so only
 // neighbours that stood still last turn can relate two frames.
-inline bool related(const Neighbour &n, int &ax, int &ay) {
+inline bool related(Neighbour &n, int &ax, int &ay) {
   ax = -baseX; ay = -baseY;
   if (n.s.frame == me.frame) return true;
   ax = me.x + n.u - n.s.x; ay = me.y + n.v - n.s.y;
   return n.s.act == STAY;
 }
-inline bool useful(const Neighbour &n) {          // does it have a map that I should look at?
-  const State &o = n.s;
-  return (o.phase == EXPLORE || (o.phase == SOKO && nearSoko[&n - near].job != PUSHING)) && !o.plan.pack && o.epoch == me.epoch && o.box.w >= 3 && o.box.h >= 3 && o.box.h < S && o.box.w < S && o.size <= MAP_BYTES &&
-         (o.frame != me.frame || o.hash != me.hash);
-}
+
+
 inline void readCode(const Neighbour &n, unsigned char *to) {  // its coded map
   Reader<ants::Snapshot> r{sense(n.u, n.v).memory};
   r.key = n.key; r.left = n.left; r.value = n.value;
   for (int i = 0; i < n.s.size && i < MAP_BYTES; i++) { int b; r(b, 8); to[i] = b; }
 }
-inline void takeMap(const Neighbour &n, int ax, int ay) {
-  readCode(n, code);
-  codeSize = n.s.size;
-  decode(n.s.box.w, n.s.box.h);
-  if (n.s.whole) {                                // take it as it is, after comparing
-    each([&](int x, int y) {
-      int a = x - n.s.box.x - ax, b = y - n.s.box.y - ay, mine = grid[y][x];
-      int now = a >= 0 && b >= 0 && a < n.s.box.w && b < n.s.box.h ? cells[b][a] : 0;
-      if (mine && now && (now & 3) == FLOOR) mark(x, y, now);
-      grid[y][x] = now;
-    });
-    me.whole = changed = true;
-    return;
-  }
-  for (int y : upTo{n.s.box.h}) for (int x : upTo{n.s.box.w}) mark(n.s.box.x + ax + x, n.s.box.y + ay + y, cells[y][x]);
-}
 
+
+inline bool useful(Neighbour &n) {
+  State &o = n.s;
+  return (o.phase == EXPLORE || (o.phase == SOKO && nearSoko[&n - near].job != PUSHING)) && !o.plan.pack && o.epoch == me.epoch && o.box.w >= 3 && o.box.h >= 3 && o.box.h < S && o.box.w < S && o.size <= MAP_BYTES && (o.frame != me.frame || o.hash != me.hash);
+}
 // Updates the map from the view and the neighbours. Returns false if what I see does not fit in memory;
 // then the old map stays. A neighbour's map that does not fit is left out.
 inline bool updateMap() {
@@ -307,7 +281,17 @@ inline bool updateMap() {
       int ax, ay;
       if (!take[i] || me.whole) continue;
       related(near[i], ax, ay);
-      takeMap(near[i], ax, ay);
+      Neighbour &n = near[i];
+      readCode(n, code); codeSize = n.s.size; decode(n.s.box.w, n.s.box.h);
+      if (n.s.whole) {
+        each([&](int x, int y) {
+          int a = x - n.s.box.x - ax, b = y - n.s.box.y - ay, mine = grid[y][x];
+          int now = a >= 0 && b >= 0 && a < n.s.box.w && b < n.s.box.h ? cells[b][a] : 0;
+          if (mine && now && (now & 3) == FLOOR) mark(x, y, now);
+          grid[y][x] = now;
+        });
+        me.whole = changed = true;
+      } else for (int y : upTo{n.s.box.h}) for (int x : upTo{n.s.box.w}) mark(n.s.box.x + ax + x, n.s.box.y + ay + y, cells[y][x]);
     }
     if (!changed || keepMap()) {
       if (changed) { if (me.why == MAP_FULL) me.why = NONE; return true; }
@@ -328,7 +312,7 @@ inline void compareFrames() {
   stranger = false; adopt = me.frame; shiftX = shiftY = 0;
   bool committed = me.plan.hash;
   for (int i : upTo{nears}) {
-    const State &o = near[i].s;
+    State &o = near[i].s;
     if (o.phase == HALT || o.phase == LOST || o.epoch != me.epoch) continue;
     if (o.frame == me.frame) {
       if (o.act == STAY && (me.x + near[i].u != o.x || me.y + near[i].v != o.y)) me.errors = 1;

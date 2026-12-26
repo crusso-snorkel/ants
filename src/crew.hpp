@@ -21,20 +21,11 @@ inline void layCrateNow() {
   for (int i : upTo{crates}) stamp(crateNow, i, nowX[i], nowY[i], true);
 }
 // Where every crate stands now, and what the pushers have to walk around.
-inline void layCrates() {
-  const Plan &p = me.plan;
-  for (int c : upTo{crates}) { nowX[c] = homeX[c]; nowY[c] = homeY[c]; }
-  for (int i : upTo{me.turn}) { nowX[p.crate[i]] = me.box.atX(p.goal[i]); nowY[p.crate[i]] = me.box.atY(p.goal[i]); }
-  int c = me.turn < p.crates ? p.crate[me.turn] : -1;
-  if (c >= 0 && me.legs) { nowX[c] = me.cx; nowY[c] = me.cy; }
-  layCrateNow();
-  layObstacles(c);
-  layParked(me.box, p);
-}
+
 
 // Starts on the next crate. Every pusher computes the same route and the same places.
 inline bool beginCrate() {
-  const Plan &p = me.plan;
+  Plan &p = me.plan;
   int hx = me.box.atX(p.home), hy = me.box.atY(p.home), from[4][2];
   if (me.turn) {                                  // from the last places at the crate before this one
     int c = p.crate[me.turn - 1], stand = me.stand[me.legs - 1], x = me.box.atX(p.goal[me.turn - 1]), y = me.box.atY(p.goal[me.turn - 1]);
@@ -43,31 +34,18 @@ inline bool beginCrate() {
   }
   if (!planStep(me.box, p, me.turn, hx, hy) || !route.legs) return false;
   int c = p.crate[me.turn];
-  if (me.turn) {
-    int who[4] = {0, 1, 2, 3}, was = me.slot;
-    assignSlots(shapes[c], nowX[c], nowY[c], route.stand[0], from, who);
-    for (int i : upTo{4}) if (who[i] == was) me.slot = i;
-  }
   me.cx = nowX[c]; me.cy = nowY[c]; me.leg = me.pushed = me.begun = me.acks = me.sync = 0; me.legs = route.legs; me.fill = route.fill;
   for (int i : upTo{route.legs}) { me.stand[i] = route.stand[i]; me.len[i] = route.len[i]; }
   me.last = me.T + 2 * route.approach;
   return true;
 }
 
-inline int crewOf(const Plan &p) { int all = 0; for (int c : p.crew) all |= 1 << c; return all; }
+inline int crewOf(Plan &p) { int all = 0; for (int c : p.crew) all |= 1 << c; return all; }
 inline Action giveUp() { me.abort = 1; return wait(); }
 
 inline Action offMap(int x, int y, int close = 0);
 // The four leave a meeting together: whoever left at once would take the new pack out of sight of the last one.
-inline bool waitsForCrew() {
-  const int all = crewOf(me.plan);
-  for (int i : upTo{nears}) {
-    const State &o = near[i].s;
-    if (o.phase == CREW && o.epoch == me.epoch && o.plan.hash == me.plan.hash) { me.acks |= o.acks; if (o.plan.go > me.plan.go) me.plan.go = o.plan.go; }
-  }
-  if ((me.acks & all) == all && !me.plan.go) me.plan.go = me.T + 6;  // time for the word to reach all four
-  return !me.plan.go || me.T < me.plan.go;
-}
+
 // Everything in sight must be as expected. All four check this every turn. Only a crew with the whole map knows every tile, and movers of a piece.
 inline bool asExpected() {
   for (int v : upTo{5}) for (int u : upTo{5}) {
@@ -78,8 +56,8 @@ inline bool asExpected() {
 }
 // The leg at hand: the way to its places, then the pushes. first: each still finds its own way there, and any place will do.
 // Otherwise they come together, from where the last leg has left them: from, counted from the crate. Both families do it like this.
-inline Action carry(const Shape &s, int stand, const int (*from)[2], bool first) {
-  const Plan &p = me.plan;
+inline Action carry(Shape &s, int stand, const int (*from)[2], bool first) {
+  Plan &p = me.plan;
   // Before the first push there may be a crowd: the last pusher has to get past everybody who parks.
   // tooLong: all this time at the crate, and it has not moved.
   tooLong = me.T > me.last + (first ? 4 * STUCK : STUCK);
@@ -143,10 +121,10 @@ inline Action carry(const Shape &s, int stand, const int (*from)[2], bool first)
   }, true);
 }
 inline Action crew() {
-  const Plan &p = me.plan;
+  Plan &p = me.plan;
   if (me.abort) return wait();
   if (!findCrates(me.box)) return giveUp();
-  if (p.pack > 1 && !me.turn && !me.legs && waitsForCrew()) return me.T > me.last + 500 ? giveUp() : toPack();  // never on without the last one. Close together, or one may not see the others
+  if (p.pack > 1 && !me.turn && !me.legs) { int all = crewOf(p); for (int i : upTo{nears}) if (State &o = near[i].s; o.phase == CREW && o.epoch == me.epoch && o.plan.hash == p.hash) { me.acks |= o.acks; if (o.plan.go > me.plan.go) me.plan.go = o.plan.go; } if ((me.acks & all) == all && !me.plan.go) me.plan.go = me.T + 6; if (!me.plan.go || me.T < me.plan.go) return me.T > me.last + 500 ? giveUp() : toPack(); }  // never on without the last one. Close together, or one may not see the others
   if (me.turn < p.crates && !me.legs && !beginCrate()) return giveUp();
   while (me.turn < p.crates && me.pushed >= me.len[me.leg]) {
     me.pushed = 0;
@@ -154,7 +132,9 @@ inline Action crew() {
     if (++me.turn < p.crates && !beginCrate()) return giveUp();
     if (me.turn == p.crates) me.last = me.T;
   }
-  layCrates();
+  for (int c : upTo{crates}) { nowX[c] = homeX[c]; nowY[c] = homeY[c]; }
+  for (int i : upTo{me.turn}) { nowX[p.crate[i]] = me.box.atX(p.goal[i]); nowY[p.crate[i]] = me.box.atY(p.goal[i]); }
+  { int c = me.turn < p.crates ? p.crate[me.turn] : -1; if (c >= 0 && me.legs) { nowX[c] = me.cx; nowY[c] = me.cy; } layCrateNow(); layObstacles(c); layParked(me.box, p); }
   if (p.pack && !floorAt(me.x, me.y)) return me.T > me.last + 500 ? giveUp() : toPack(0);
   if (!asExpected()) return giveUp();
   for (int i : upTo{nears}) if (near[i].s.phase == CREW && near[i].s.epoch == me.epoch && near[i].s.abort) return giveUp();
@@ -174,7 +154,7 @@ inline Action crew() {
     for (int v : upTo{5}) for (int u : upTo{5}) if (view[v][u] == Object::BlockA && ground[v][u] != Tile::Target) return giveUp();
     return done();
   }
-  const Shape &s = shapes[p.crate[me.turn]];
+  Shape &s = shapes[p.crate[me.turn]];
   const int before = me.leg ? me.stand[me.leg - 1] : 0;
   return carry(s, me.stand[me.leg], s.group(before), !me.leg && !me.pushed);
 }
@@ -183,13 +163,12 @@ inline Action crew() {
 // interchangeable too. Parking places are numbered outwards, so in a narrow lane the higher ones lie deeper:
 // a parked ant moves on to a higher place if someone still looks for one, and an ant that finds its place
 // taken tries the next one.
-inline bool parkFree(int i) { return inView(parkX(i), parkY(i)) && seenAt(parkX(i), parkY(i)) == Object::Empty; }
 inline bool parked() {
-  const Plan &p = me.plan;
+  Plan &p = me.plan;
   if (me.slot >= p.parks) return true;
   // Two that meet in a narrow lane, each on the way to behind the other, trade their places. Both see the same, so both do it.
   if (!p.crates && !(me.T & 15)) for (int i : upTo{nears}) {
-    const State &o = near[i].s;
+    State &o = near[i].s;
     auto far = [&](int u, int v, int k) { return steps(me.x + u - parkX(k), me.y + v - parkY(k)); };
     if (o.phase != SPARE || o.epoch != me.epoch || o.slot >= p.parks || far(0, 0, me.slot) + far(near[i].u, near[i].v, o.slot) <= far(0, 0, o.slot) + far(near[i].u, near[i].v, me.slot)) continue;
     me.slot = o.slot;
@@ -202,7 +181,7 @@ inline bool parked() {
   bool searching = false;
   int heard = 0;
   for (int i : upTo{nears}) {
-    const State &o = near[i].s;
+    State &o = near[i].s;
     if (o.phase != SPARE || o.epoch != me.epoch) continue;
     bool there = false;
     for (int j : upTo{p.parks}) there |= me.x + near[i].u == parkX(j) && me.y + near[i].v == parkY(j);
@@ -210,7 +189,7 @@ inline bool parked() {
     if (o.sync > heard + 1) heard = o.sync - 1;
   }
   if (!p.crates) { me.sync = searching ? 7 : heard; searching = me.sync; }  // stage B: the word is passed on along the lane, up to seven ants
-  for (int i = p.parks - 1; searching && i > me.slot; i--) if (parkFree(i)) { me.slot = i; return false; }
+  for (int i = p.parks - 1; searching && i > me.slot; i--) if (inView(parkX(i), parkY(i)) && seenAt(parkX(i), parkY(i)) == Object::Empty) { me.slot = i; return false; }
   return true;
 }
 // Away from the crates in sight, step by step until there is room for one to pass.
@@ -231,7 +210,7 @@ inline Action spare() {
   if (me.epoch == 0) return done();
 #endif
   if (me.T < me.last + LEAD) return done();
-  const Plan &p = me.plan;
+  Plan &p = me.plan;
   // Stage B: out of the way of a crate first, half of the time. If it only did so when held up, it might step back before the crate on
   // just those turns on which the crew pushes.
   if (!p.crates && me.T & 32) { backOff(); if (me.act == WALK) return acted(); }

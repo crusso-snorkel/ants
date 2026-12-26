@@ -33,12 +33,12 @@ inline void trace(Tiles &to, int x, int y) {       // the way the last search fo
 }
 // All tiles that the crew and the crate use in step k of the plan.
 inline bool markWays(int k, Tiles &to) {
-  const Plan &p = whole_;
+  Plan &p = whole_;
   int c = p.crate[k];
   if (!planStep(box_, p, k, endX_[k], endY_[k])) return false;
-  const Shape &s = shapes[c];
+  Shape &s = shapes[c];
   int x = nowX[c], y = nowY[c];
-  auto sweep = [&](const Shape &q, int a, int b) { for (int i : upTo{q.n}) room(to, a + q.x[i], b + q.y[i], 1); };
+  auto sweep = [&](Shape &q, int a, int b) { for (int i : upTo{q.n}) room(to, a + q.x[i], b + q.y[i], 1); };
   if (k) sweep(shapes[p.crate[k - 1]], nowX[p.crate[k - 1]], nowY[p.crate[k - 1]]);
   const int(*z)[2] = s.group(route.stand[0]);
   for (int i : upTo{8}) {                    // to each of the four places, also around the other three
@@ -62,7 +62,7 @@ inline bool markWays(int k, Tiles &to) {
 }
 // What can be walked to from (x, y) when the first k crates are home, around the bearers of packs 2 .. j-1.
 inline int reachFrom(int x, int y, int j, int k) {
-  const Plan &p = whole_;
+  Plan &p = whole_;
   for (int c : upTo{crates}) { nowX[c] = homeX[c]; nowY[c] = homeY[c]; }
   for (int i : upTo{k}) { nowX[p.crate[i]] = box_.atX(p.goal[i]); nowY[p.crate[i]] = box_.atY(p.goal[i]); }
   layObstacles(-1);
@@ -71,22 +71,11 @@ inline int reachFrom(int x, int y, int j, int k) {
 }
 // Where the pack that begins with step k changes hands: the bearer stands on the first good place off all ways, the crew comes
 // to the tile before it.
-inline bool chooseMeeting(int j, int k) {
-  const int n = reachFrom(endX_[k], endY_[k], j, k);
-  for (int i = 1; i < n; i++) {
-    int x = order[i] % S, y = order[i] / S;
-    if (!standsWell(x, y)) continue;
-    int d = lastStep(x, y);
-    packs_[j] = {k, x - DX[d], y - DY[d], x, y};
-    trace(avoid, x - DX[d], y - DY[d]);
-    return true;
-  }
-  return BECAUSE(17);
-}
+
 // Makes pack j, steps from .. to-1, in the grid and in me.plan. False if somebody could not hold it.
 inline bool layPack(int j, int from, int to) {
-  const Plan &p = whole_;
-  const Pack &here = packs_[j], &next = packs_[j + 1];
+  Plan &p = whole_;
+  Pack &here = packs_[j], &next = packs_[j + 1];
   const int mx = from ? here.meetX : endX_[0], my = from ? here.meetY : endY_[0];
   wipe(ways_);
   for (int k = from; k < to; k++) if (!markWays(k, ways_)) return BECAUSE(18);
@@ -99,7 +88,7 @@ inline bool layPack(int j, int from, int to) {
     bool floor = ways_[y][x] && (full_[y][x] & 3) == FLOOR;
     int own = 0;
     for (int k : upTo{p.crates}) {
-      const Shape &s = shapes[p.crate[k]];
+      Shape &s = shapes[p.crate[k]];
       bool home = s.has(x - hx[k], y - hy[k]), goal = s.has(x - box_.atX(p.goal[k]), y - box_.atY(p.goal[k]));
       if (k >= from && k < to) own |= (home ? CRATE : 0) | (goal ? GOAL : 0);
       if (k < from ? goal : k >= to && home) floor = false;  // a crate that stands still in this pack
@@ -150,7 +139,7 @@ inline bool layPack(int j, int from, int to) {
 }
 // The straight legs from the depot to the bearer's place of pack j, on the board as it is now.
 inline bool layBearer(int j) {
-  const Pack &m = packs_[j];
+  Pack &m = packs_[j];
   reachFrom(me.x, me.y, j, 0);
   ex.tx = m.x + baseX; ex.ty = m.y + baseY;
   bool good = seen[m.y][m.x] && writeLegs(m.x, m.y);
@@ -179,7 +168,7 @@ inline int layPacks(int want) {
     to = 0;
     for (int e = from + 1; e <= whole_.crates; e++) {
       packs_[j + 1] = Pack{};
-      if (e < whole_.crates && (j == MOST_PACKS || !chooseMeeting(j + 1, e))) continue;
+      if (e < whole_.crates) { if (j == MOST_PACKS) continue; int n = reachFrom(endX_[e], endY_[e], j + 1, e), ok = 0; for (int i = 1; i < n && !ok; i++) if (int x = order[i] % S, y = order[i] / S; standsWell(x, y)) { int d = lastStep(x, y); packs_[j + 1] = {e, x - DX[d], y - DY[d], x, y}; trace(avoid, x - DX[d], y - DY[d]); ok = 1; } if (!ok) { BECAUSE(17); continue; } }
       if (!layPack(j, from, e)) { if (to) break; continue; }
       to = e; best = packs_[j + 1];
     }
@@ -199,34 +188,11 @@ inline int layPacks(int want) {
   return packCount;
 }
 // The parking map: a piece of floor round the depot, and one place off all ways for each of n ants.
-inline bool layParking(int n) {
-  static int place[IDS][2];
-  const int from[2] = {me.x, me.y};
-  for (int i = 2; i <= packCount; i++) { grid[packs_[i].y][packs_[i].x] = WALL; avoidTile(packs_[i].x, packs_[i].y, 0); }
-  // The depot lies on the crew's way. Beyond it nobody shall cross that way: a crate would come to stand before a parked ant's nose.
-  bool found = false;
-  for (across = 7; across < 2 * S && !found; across += found ? 0 : S) found = pick(whole_.crate[0], n, false, place, from) == n;
-  Rect all{me.x - 6, me.y - 6, 13, 13};
-  for (int i : upTo{n}) all.add(place[i][0], place[i][1]);
-  for (int more = 0; more < 60 && found; more += 4) {
-    Rect r{all.x - more, all.y - more, all.w + 2 * more, all.h + 2 * more};
-    reach(me.x, me.y, [&](int x, int y) { return r.has(x, y) && freeFloor(x, y) && (!avoid[y][x] || by(x, y, me.x, me.y, across)); });
-    bool good = true;
-    for (int i : upTo{n}) good = good && seen[place[i][1]][place[i][0]];
-    if (!good) continue;
-    r = {r.x - 1, r.y - 1, r.w + 2, r.h + 2};
-    if (!holds(r)) return false;
-    each([&](int x, int y) { grid[y][x] = !r.has(x, y) ? 0 : seen[y][x] ? FLOOR : WALL; });
-    me.plan = Plan{}; me.plan.hash = me.plan.go = 1; me.plan.parks = n;
-    for (int i : upTo{n}) me.plan.park[i] = r.number(place[i][0], place[i][1]);
-    return store();
-  }
-  return false;
-}
+
 
 // Copies the plan and the map that neighbour i shows. last comes along: it says when the poster was made.
 inline void take(int i) {
-  const State &o = near[i].s;
+  State &o = near[i].s;
   unlay();
   readCode(near[i], raw);
   me.box = o.box; me.size = o.size; me.hash = o.hash; me.whole = 1;
@@ -235,7 +201,7 @@ inline void take(int i) {
 // Is there a poster for me? Pushers get pack 1 and wait beside the host; the rest get the parking map and go.
 inline bool answer() {
   for (int i : upTo{nears}) {
-    const State &o = near[i].s;
+    State &o = near[i].s;
     if (o.epoch != me.epoch || o.frame || !o.plan.hash || !o.box.w) continue;
     bool host = o.phase == DEPOT && nx[i].role == HOST && nx[i].order == POST, mine = crewOf(o.plan) >> me.id & 1, parking = o.plan.parks && !o.plan.crates;
     if (o.plan.pack > 1) {                         // a later pack: only from the host, only for one
@@ -325,16 +291,37 @@ inline Action handOut() {
     ex.who = near[idle].s.id;
     good = layPacks(ex.step + 2); me.present = 1 << ex.who;
   } else if (ex.step == first) {                   // free ants in sight first, then other free ants, keepers last
-    int left = ex.team & ~ex.gone & ~1, n = 0, ids[4], from[4][2], who[4] = {0, 1, 2, 3};
+    int left = ex.team & ~ex.gone & ~1, n = 0, ids[4];
     for (int set : {left & here, left & ~keepers, left}) for (int id = 0; id < IDS && n < 4; id++) if (set >> id & 1 && !(ex.crew >> id & 1)) { ex.crew |= 1 << id; ids[n++] = id; }
     good = n == 4 && layPacks(1); me.present = ex.crew;
-    for (int k : upTo{n}) { int i = find(ids[k]); from[k][0] = me.x + (i < 0 ? 0 : near[i].u); from[k][1] = me.y + (i < 0 ? 0 : near[i].v); }
-    if (good && planStep(box_, whole_, 0, me.x, me.y)) { int c = whole_.crate[0]; assignSlots(shapes[c], homeX[c], homeY[c], route.stand[0], from, who); }
-    for (int k : upTo{n}) me.plan.crew[k] = ids[who[k]];
+    for (int k : upTo{n}) me.plan.crew[k] = ids[k];
     me.plan.go = 0;
   } else {
     me.present = me.roster & ~ex.gone & ~ex.crew;  // a place for each, also for those who come late
-    good = layPacks(0) && layParking(count(me.present));
+    good = layPacks(0) && [&](int n){
+  static int place[IDS][2];
+  const int from[2] = {me.x, me.y};
+  for (int i = 2; i <= packCount; i++) { grid[packs_[i].y][packs_[i].x] = WALL; avoidTile(packs_[i].x, packs_[i].y, 0); }
+  // The depot lies on the crew's way. Beyond it nobody shall cross that way: a crate would come to stand before a parked ant's nose.
+  bool found = false;
+  for (across = 7; across < 2 * S && !found; across += found ? 0 : S) found = pick(whole_.crate[0], n, false, place, from) == n;
+  Rect all{me.x - 6, me.y - 6, 13, 13};
+  for (int i : upTo{n}) all.add(place[i][0], place[i][1]);
+  for (int more = 0; more < 60 && found; more += 4) {
+    Rect r{all.x - more, all.y - more, all.w + 2 * more, all.h + 2 * more};
+    reach(me.x, me.y, [&](int x, int y) { return r.has(x, y) && freeFloor(x, y) && (!avoid[y][x] || by(x, y, me.x, me.y, across)); });
+    bool good = true;
+    for (int i : upTo{n}) good &= seen[place[i][1]][place[i][0]];
+    if (!good) continue;
+    r = {r.x - 1, r.y - 1, r.w + 2, r.h + 2};
+    if (!holds(r)) return false;
+    each([&](int x, int y) { grid[y][x] = !r.has(x, y) ? 0 : seen[y][x] ? FLOOR : WALL; });
+    me.plan = Plan{}; me.plan.hash = me.plan.go = 1; me.plan.parks = n;
+    for (int i : upTo{n}) me.plan.park[i] = r.number(place[i][0], place[i][1]);
+    return store();
+  }
+  return false;
+}(count(me.present));
     int n = 0;
     for (int id : upTo{IDS}) if (ex.crew >> id & 1) me.plan.crew[n++] = id;
     me.last = me.T;
@@ -351,7 +338,7 @@ inline Action muster() {
   int here = 1 << me.id, crew = crewOf(p);
   bool host = false;
   for (int i : upTo{nears}) {
-    const State &o = near[i].s;
+    State &o = near[i].s;
     if (o.epoch != me.epoch) continue;
     host |= friendly(i) && nx[i].role == HOST;
     if (o.plan.pack != 1) continue;
@@ -390,7 +377,7 @@ inline Action carry() {
 // The crew has pushed all crates of its pack home. The next pack waits near a place on this map.
 inline Action nextPack() {
   for (int i : upTo{nears}) {
-    const State &o = near[i].s;
+    State &o = near[i].s;
     if (o.epoch != me.epoch || o.plan.pack != me.plan.pack + 1 || (o.phase != CREW && nx[i].role != CARRY)) continue;
     int crew[4], slot = me.slot, present = me.present;
     copy(crew, me.plan.crew);
@@ -424,12 +411,15 @@ inline Action depot() {
   stranger = false; adopt = me.frame;
   const bool fixed = seated();
   for (int i : upTo{nears}) {                // whoever has a seat is right about places
-    const State &o = near[i].s;
+    State &o = near[i].s;
     if (o.epoch != me.epoch || o.phase == HALT || o.phase == LOST) continue;
-    if (o.phase == DEPOT && o.why) me.why = NO_ROUTE;  // the host has failed. Everyone passes it on, and asks for a reset
+    if (o.phase == DEPOT && o.why) me.why = NO_ROUTE;
+    if (me.family == PIANO && !me.noticed && !fixed && ex.role != CARRY && o.phase == LATE && o.trail) {
+      if (o.frame == me.frame) { me.sx = o.sx; me.sy = o.sy; } return goLate(1);
+    }  // the host has failed. Everyone passes it on, and asks for a reset
     if (o.frame == me.frame) {
       if (o.act == STAY && (me.x + near[i].u != o.x || me.y + near[i].v != o.y) && !fixed) me.errors = 1;
-      if (o.phase == DEPOT && nx[i].site > ex.site && !me.frame && ex.role != HOST) { ex.hugs = 0; takeSite(nx[i]); }
+      if (o.phase == DEPOT && nx[i].site > ex.site && !me.frame && ex.role != HOST) takeSite(nx[i]);
       continue;
     }
     stranger = true;
@@ -448,10 +438,10 @@ inline Action depot() {
   if (alone && me.id && !fixed && !(me.T & 15)) return done();
   if (ex.role == FREE && !alone && (me.family != PIANO || !me.present)) ex.since = me.T;
   // The crew is at work, the depot is gone and nobody shows me the parking map: I am late, and wait as stage A's latecomers do.
-  const bool stray = !fixed && ex.role != CARRY && alone, late = stray && crewLeft();
+  const bool stray = !fixed && ex.role != CARRY && alone && !(me.family == PIANO && me.noticed), late = stray && crewLeft();
   if (late && adopt == me.frame) {                 // a change of frame comes first: a poster counts in frame zero
     if (!me.frame && answer()) return wait();
-    if (waited() > 200) { dropMap(); me.phase = LATE; me.present = 0; ex = Extra{}; return wait(); }
+    if (waited() > 200) return goLate();
   }
   if (ex.role == CARRY) {                          // its map is no help on the way
     if (!opened) { Rect r{me.x - 2, me.y - 2, 5, 5}; r.add(ex.wx, ex.wy); if (wide(r)) { relocate(); return wait(); } layGrid(r); wipe(grid); opened = true; }
@@ -501,8 +491,8 @@ inline Action depot() {
     case WANDER: learn(WANDER_BITS); return wander();
     case HOME: return goHome();
     case FREE: return idle();
-    case OUT: return follow();
-    case WORK: return work();
+    case OUT: { Action a = along(1); if ((ex.at < ex.legs || !atCorner()) && waited() <= 300) return a; me.act = STAY; ex.role = WORK; ex.since = me.T; return wait(); }
+    case WORK: { Action a = wait(); if (!learn(MAP_BYTES * 8, false) || !explore(a, ex.tx - baseX, ex.ty - baseY, me.size * 8 < 900 ? 2 * WINDOW_R : WINDOW_R) || me.size * 8 > roomBits() - 120 || waited() > 900) { me.act = STAY; ex.role = HOME; ex.docked = 0; ex.since = me.T; return wait(); } return a; }
     case KEEP: return keep();
     default: return host();
   }

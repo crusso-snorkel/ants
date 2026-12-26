@@ -32,7 +32,7 @@ static union {
     int goals[MAX_CRATES][MOST_GOALS][2];
   };
   struct {                                        // Piano, behind the first two; see piano.hpp
-    bool both_[2][S][S], ran[S][S];
+    bool both_[2][S][S], ran[S][S];               // both_: keeps ran and news behind solid and crateNow, as in Stage 5a
     unsigned char news[S][S];                     // what there is to see; or 1 + the piece that lies there, or 0
     Mask masks[2 * ANGLES];
     unsigned char chain[MOST_CHAIN], kept[MOST_CHAIN];  // the moves of a plan; and of another one, while a search goes on
@@ -59,7 +59,7 @@ inline int pushDir(int side) { return (side + 2) & 3; }
 // The places beside a crate from which an ant pushes in direction d, in order along the side. A place in a gap one tile deep is no
 // use: the crate would run over it. Sokoban: the outermost place of every row first and then those with crate behind them, which
 // may be in a hole.
-inline int beside(const Shape &s, int d, int (&at)[MOST_TILES][2]) {
+inline int beside(Shape &s, int d, int (&at)[MOST_TILES][2]) {
   int n = 0;
   for (int deep : upTo{1 + !!forms}) for (int a = -1; a <= (DX[d] ? s.h : s.w); a++) for (int b = -1; b <= (DX[d] ? s.w : s.h); b++) {
     int u = DX[d] ? b : a, v = DX[d] ? a : b;      // a runs along the side
@@ -120,7 +120,7 @@ inline bool findCrates(const Rect &b, int bit = CRATE, int first = 0) {
   }
   return good && crates;
 }
-inline bool sameShape(const Shape &a, const Shape &b) {
+inline bool sameShape(Shape &a, Shape &b) {
   if (a.n != b.n || a.w != b.w || a.h != b.h) return false;
   for (int i : upTo{a.n}) if (!b.on[a.y[i]][a.x[i]]) return false;
   return true;

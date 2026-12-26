@@ -11,12 +11,11 @@ struct Extra {
   int cell, x0, y0, x1, y1, full;                  // the part of the plane whose tiles this ant keeps
   int docked, since, seat, look;                   // unloading; turn of the last progress; place in the 5x5
   int tx, ty, wx, wy, legs, at;                    // trip: its centre, next corner, the way there, legs done
-  int lost, hugs, head, hit;                       // see seek(): following a wall, which way, how near it had been before
   int order, who, outs, complete, ready;
   int step, packs, team, crew, gone;               // hand-out: posters done, number of packs, sets of IDs: all, the pushers, the bearers
   unsigned char leg[MOST_ROUTE], outId[MOST_OUTS], outX[MOST_OUTS], outY[MOST_OUTS];  // leg: direction + 4 * length
 };
-template <class IO> constexpr void extra(IO &io, const State &s, Extra &x) {
+template <class IO> constexpr void extra(IO &io, State &s, Extra &x) {
   auto byte = [&](unsigned char &v, int n) { int w = v; io(w, n); v = w; };
   auto place = [&](int &a, int &b) { io(a, 10); io(b, 10); };
   io(x.role, 3);
@@ -24,8 +23,7 @@ template <class IO> constexpr void extra(IO &io, const State &s, Extra &x) {
   if (x.site) place(x.px, x.py);
   io(x.since, 15);
   if (x.role == HOME) {
-    io(x.docked, 1); io(x.look, 1); io(x.lost, 1);
-    if (x.lost) { io(x.hugs, 1); io(x.head, 2); io(x.hit, 9); }
+    io(x.docked, 1); io(x.look, 1);
   }
   if (x.role >= KEEP) {
     io(x.cell, 1);
@@ -38,7 +36,7 @@ template <class IO> constexpr void extra(IO &io, const State &s, Extra &x) {
     io(x.order, 3); io(x.who, idBits); io(x.complete, 1); io(x.ready, 1);
     if (x.ready) {
       io(x.step, 4);
-      if (s.family == PIANO) { for (int i : upTo{4}) byte(x.outId[i], 6); }
+      if (s.family == PIANO) { for (int i : upTo{4}) byte(x.outId[i], 6); io(x.team, 16); io(x.packs, 6); io(x.crew, 1); io(x.gone, 4); for (int i : upTo{16}) { byte(x.outX[i], 8); if (i < 8) byte(x.outY[i], 8); } }
       else { io(x.packs, 4); io(x.team, IDS); io(x.crew, IDS); io(x.gone, IDS); }
     } else {
       io(x.outs, 5);

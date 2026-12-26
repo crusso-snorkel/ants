@@ -41,12 +41,12 @@ alignas(8) static union { Counts counts; Search plan; unsigned char steps[49][10
 
 struct Shares {
   unsigned of[MOST + 2];                          // 2^31 / (10 n + 1)
-  constexpr Shares() : of() { for (int n : upTo{MOST + 2}) of[n] = 0x80000000u / (n * 10 + 1); }
+  constexpr Shares() : of() { for (int n : upTo{MOST + 2}) of[n] = 0x80000000 / (n * 10 + 1); }
 };
 static constexpr Shares SHARE;
 
 struct Coder {
-  unsigned low = 0, range = ~0u, value = 0;
+  unsigned low = 0, range = ~0, value = 0;
   int at = 0;
   bool encoding, full = false;
   explicit Coder(bool e) : encoding(e) { if (!e) for (int i : upTo{4}) value = value << 8 | next(); }
@@ -57,7 +57,7 @@ struct Coder {
     if (!encoding) b = value - low < mid;
     if (b) range = mid; else { low += mid; range -= mid; }
     while (true) {
-      if ((low ^ (low + range)) >= (1u << 24)) { if (range >= (1u << 16)) break; range = -low & 0xFFFF; }
+      if ((low ^ (low + range)) >= (1 << 24)) { if (range >= (1 << 16)) break; range = -low & 0xFFFF; }
       if (encoding) put(low >> 24); else value = value << 8 | next();
       low <<= 8; range <<= 8;
     }
@@ -95,7 +95,7 @@ inline void runCoder(Coder &c, int w, int h) {
         unsigned one = (unsigned)mix / sum;       // three weights of at most 21,000: no overflow
         one = one < 40 ? 40 : one > 65496 ? 65496 : one;
         int b = c.bit(q ? (v & 3) == WALL : v > 0, one);
-        unsigned scale = (1u << 24) / (b ? one : 65536 - one);
+        unsigned scale = (1 << 24) / (b ? one : 65536 - one);
         for (int i : upTo{3}) {
           unsigned char *k = use[i][q];
           if (++k[b] + k[!b] > MOST) { k[0] >>= 1; k[1] >>= 1; }

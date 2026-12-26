@@ -58,27 +58,35 @@ inline Action meet() {
     reach(me.x, me.y, freeFloor);
     if (on(seen, lodge)) { soko.job = REST; me.sync = 7; me.trail = 1; return wait(); }  // it takes part in every reset, and in nothing else
   }
-  int gx = 0, gy = 0, hx = me.x, hy = me.y, agree = five || me.roster == 15;
-  int best = 3;
+  const bool pack = isPackCrew();
+  int gx = 0, gy = 0, hx = me.x, hy = me.y, agree = pack || five || me.roster == 15, seenCrew = 1;
+  int px = me.sx, py = me.sy, best = 3, bestD = 1 << 30;
+  if (pack) each([&](int x, int y) { if (startCrate(x, y)) { px = x; py = y; } });
   each([&](int x, int y) {
     int n = 0;
-    if (best < 9 && seen[y][x]) for (int i : upTo{9}) n += seen[y - 1 + i / 3][x - 1 + i % 3];
-    if (n > best) { best = n; gx = x; gy = y; }
+    if ((pack || best < 9) && seen[y][x]) for (int i : upTo{9}) n += seen[y - 1 + i / 3][x - 1 + i % 3];
+    if (pack) {
+      int d = steps(x - px, y - py);
+      if (n >= 4 && (d < bestD || (d == bestD && n > best))) { best = n; bestD = d; gx = x; gy = y; }
+    } else if (n > best) { best = n; gx = x; gy = y; }
   });
   for (int i : upTo{nears}) {
-    const State &o = near[i].s;
+    State &o = near[i].s;
     if (five && (lodger(i) || !on(seen, (me.y + near[i].v) * S + me.x + near[i].u))) continue;
     if (o.noticed - 1u < me.noticed - 1u) { me.noticed = o.noticed; me.wrong = o.wrong; }  // Piano: the first who did, and 0 is nobody
     if (o.noticed == me.noticed) me.wrong |= o.wrong;  // in the same turn: what either of them has ruled out
     if (soko.crates && (nearSoko[i].job == REST || o.phase == LOST)) soko.job = REST;  // it knows that this attempt has failed
-    if (o.phase != SOKO || nearSoko[i].job || o.frame != me.frame || o.hash != me.hash || o.roster != me.roster || (me.family == PIANO && o.act)) continue;  // Piano: whoever walks may be out of someone's sight now
+    if (o.phase != SOKO || nearSoko[i].job || o.frame != me.frame || o.hash != me.hash) continue;
+    seenCrew++;
+    if ((!pack && o.roster != me.roster) || (me.family == PIANO && o.act)) continue;  // Piano: whoever walks may be out of someone's sight now
     agree++; me.trail |= o.trail;                 // or some would wait longer than others
     if (!o.id) { hx += near[i].u; hy += near[i].v; }  // all count from ant 0
     if (nearSoko[i].since > soko.since) soko.since = nearSoko[i].since;
     if (nearSoko[i].plans > soko.plans) soko.plans = nearSoko[i].plans;
   }
-  if (agree != 4 || (me.family == PIANO && walked)) soko.since = me.T;
-  if (me.T - soko.since >= (me.trail || me.epoch || me.family == PIANO ? 8 : FIFTH)) {  // over for good when a crate has moved, or after a reset: that took all the ants there are
+  if (pack && me.T - me.last > 350) { soko.job = REST; return wait(); }
+  if (agree != 4 || (me.family == PIANO && walked) || (pack && !by(me.x, me.y, gx, gy, 4))) soko.since = me.T;
+  if (me.T - soko.since >= (pack ? 6 : me.trail || me.epoch || me.family == PIANO ? 8 : FIFTH)) {  // over for good when a crate has moved, or after a reset: that took all the ants there are
     if (me.family == PIANO) {
       if (beginHaul()) return wait();
       soko.job = REST; me.last = me.T;            // some gate may hang at its other end, or stand wrong, or another order may do: once more from the start
@@ -89,9 +97,10 @@ inline Action meet() {
     else if (!tellApart() || !planLegs(hx, hy)) soko.job = REST;
     return wait();
   }
+  if (pack && seenCrew == 4 && by(me.x, me.y, gx, gy, 4)) return wait();
   int seated = 0;                                 // the middle first, or three could shut the fourth out of it
-  for (int i : upTo{nears}) seated += by(me.x + near[i].u, me.y + near[i].v, gx, gy, 1);
-  const int r = seated == 3 ? 2 : antAt(gx, gy);  // and if they do, from here it sees them all
+  for (int i : upTo{nears}) if (!pack || near[i].s.phase == SOKO) seated += by(me.x + near[i].u, me.y + near[i].v, gx, gy, 1);
+  const int r = seated == 3 ? 2 : pack ? 1 : antAt(gx, gy);  // and if they do, from here it sees them all
   auto close = [&](int x, int y) { return by(x, y, gx, gy, r); };
   if (!gy || (best > 8 && me.x == gx && me.y == gy)) return wait();
   if (close(me.x, me.y)) {                        // changes places until all are there, or one could stand in the only door for good
@@ -105,6 +114,11 @@ inline Action meet() {
 
 // After the first plan: the legs one after the other, exactly as planned.
 inline Action warehouse() {
+  if (isPackCrew() && (soko.job == SOLVED || soko.job == REST)) {
+    me.trail = soko.job == SOLVED; me.noticed = 1; dropMap();
+    me.frame &= 63; me.phase = DEPOT; ex = Extra{}; ex.role = HOME; ex.site = 1; ex.px = me.sx; ex.py = me.sy; ex.since = me.T;
+    return wait();
+  }
   // All four come to think so in the same turn. If one of them has seen something else, it is not true, and nobody waits any longer.
   if (me.family == PIANO && me.sync == 7) {       // the fifth ant is done when it sees that the others are
     for (int i : upTo{nears}) if (nearSoko[i].job == SOLVED) return done();

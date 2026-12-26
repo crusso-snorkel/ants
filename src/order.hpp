@@ -13,17 +13,17 @@ inline void layObstacles(int except) {
   each([](int x, int y) { solid[y][x] = !floorAt(x, y); });
   for (int c : upTo{crates}) if (c != except) stamp(solid, c, nowX[c], nowY[c], true);
 }
-inline void layParked(const Rect &b, const Plan &p) {
+inline void layParked(Rect &b, Plan &p) {
   for (int i : upTo{p.parks}) solid[b.y + p.park[i] / b.w][b.x + p.park[i] % b.w] = true;
 }
 
 // Every place where all tiles of a crate would lie on goal tiles. Goal areas that touch each other can
 // allow more places than are right; the order search only accepts places that do not overlap.
-inline bool findGoals(const Rect &b) {
+inline bool findGoals(Rect &b) {
   int tiles = 0, needed = 0;
   for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) tiles += (grid[y][x] & GOAL) != 0;
   for (int c : upTo{crates}) {
-    const Shape &s = shapes[c];
+    Shape &s = shapes[c];
     needed += s.n; goalCount[c] = 0;
     for (int y = b.y; y + s.h <= b.y + b.h; y++) for (int x = b.x; x + s.w <= b.x + b.w; x++) {
       bool all = true;
@@ -39,7 +39,7 @@ inline bool findGoals(const Rect &b) {
 
 // Depth-first search over the order, nearest crate first. All other crates are obstacles.
 struct Order {
-  const Rect &b;
+  Rect &b;
   Plan &p;
   int searches = 0, known = 0;
   static constexpr int MOST_KNOWN = 1000;
@@ -55,7 +55,7 @@ struct Order {
     for (int c : upTo{crates}) {
       int kind = 0;
       while (!sameShape(shapes[kind], shapes[c])) kind++;
-      unsigned one = 2166136261u;
+      unsigned one = 2166136261;
       for (int v : {nowX[c], nowY[c], left >> c & 1, kind}) one = mix(one, v);
       h += one ^ one >> 15;
     }
@@ -100,7 +100,7 @@ struct Order {
 
 // The route for step k of a plan, with all crates and parked ants where they will be by then.
 // The crew comes from (hx, hy). Every pusher works this out for itself, and gets the same answer.
-inline bool planStep(const Rect &b, const Plan &p, int k, int hx, int hy) {
+inline bool planStep(Rect &b, Plan &p, int k, int hx, int hy) {
   for (int c : upTo{crates}) { nowX[c] = homeX[c]; nowY[c] = homeY[c]; }
   for (int i : upTo{k}) { nowX[p.crate[i]] = b.x + p.goal[i] % b.w; nowY[p.crate[i]] = b.y + p.goal[i] / b.w; }
   int c = p.crate[k], goal[1][2] = {{b.x + p.goal[k] % b.w, b.y + p.goal[k] / b.w}};
@@ -109,26 +109,10 @@ inline bool planStep(const Rect &b, const Plan &p, int k, int hx, int hy) {
   return planRoute(shapes[c], nowX[c], nowY[c], goal, 1, hx, hy, route);
 }
 
-// Orders four ants over the places of a route's first leg so that their walks add up to the least.
-// from: tiles where they stand. who[slot] = index into from.
-inline void assignSlots(const Shape &s, int cx, int cy, int stand, const int (*from)[2], int *who) {
-  int walk[4][4], best = 1 << 30;
-  for (int i : upTo{4}) {
-    reach(from[i][0], from[i][1], [&](int x, int y) { return !solid[y][x] && !s.has(x - cx, y - cy); });
-    for (int j : upTo{4}) {
-      const int *q = s.group(stand)[j];
-      walk[i][j] = seen[cy + q[1]][cx + q[0]] ? dist[cy + q[1]][cx + q[0]] : 999;
-    }
-  }
-  for (int code : upTo{256}) {
-    int r[4] = {code & 3, code >> 2 & 3, code >> 4 & 3, code >> 6}, used = 0, sum = 0;
-    for (int i : upTo{4}) { used |= 1 << r[i]; sum += walk[i][r[i]] * walk[i][r[i]]; }  // squares favour equal walks
-    if (used == 15 && sum < best) { best = sum; for (int i : upTo{4}) who[r[i]] = i; }
-  }
-}
+
 
 // Plans everything: the order, and n parking places off all routes that leave every route possible.
-inline bool planAll(const Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
+inline bool planAll(Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
   p.crates = p.parks = 0;
   p.home = (hy - b.y) * b.w + hx - b.x;
   wipe(goalTaken);
@@ -146,7 +130,7 @@ inline bool planAll(const Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
     p.parks = 0; *legs = 0;
     int x0 = hx, y0 = hy;
     for (int k : upTo{p.crates}) {
-      const Shape &s = shapes[p.crate[k]];
+      Shape &s = shapes[p.crate[k]];
       if (!planStep(b, p, k, x0, y0)) return false;
       if (route.legs > *legs) *legs = route.legs;
       int x = nowX[p.crate[k]], y = nowY[p.crate[k]];

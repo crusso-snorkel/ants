@@ -35,7 +35,7 @@ inline bool cutGoals(int used) {
   if (at == S * S || cuts-- < 0) return used == (1 << crates) - 1 && at == S * S;
   for (int j : upTo{crates}) {
     const int c = (j + me.epoch) % crates;
-    const Shape &s = shapes[c];
+    Shape &s = shapes[c];
     if (used >> c & 1 || failed >> kind[c] & 1) continue;
     for (int k : upTo{s.n}) {                     // which of its tiles lies here: the first, or one behind others that are hidden
       const int x = a - s.x[k], z = y - s.y[k];
@@ -74,7 +74,7 @@ inline bool split(int at, int most, int own, bool match) {
     const int x = at % S, y = at / S;
     if (!startCrate(x, y) || open_[y][x]) continue;
     if (crates < most) for (int f : upTo{forms}) {
-      const Shape &q = parts().form[(f + me.epoch) % forms];  // after a reset another one comes first
+      Shape &q = parts().form[(f + me.epoch) % forms];  // after a reset another one comes first
       for (int i : upTo{q.n}) {
         const int a = x - q.x[i], b = y - q.y[i];
         int sight = holds({a, b, q.w, q.h}) ? 0 : -REACH * REACH;
@@ -104,7 +104,7 @@ inline bool split(int at, int most, int own, bool match) {
 // Two crates that touch, with goals that touch as well. Every tile of one patch moves by one of two steps onto a tile of the other. If the
 // patches have one size, it is certain which: in reading order, the first of two tiles that could cover a third has to. If the
 // other one is larger, all that could go either way go the same way. The two halves are new forms.
-inline void addPairs(const Shape &s, const Shape &t) {
+inline void addPairs(Shape &s, Shape &t) {
   const int w = s.w + t.w - 1, h = s.h + t.h - 1;
   if (s.n > t.n || s.n < 2 * SMALLEST) return;
   short *steps = parts().steps, *fits = parts().fits;
@@ -362,7 +362,7 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
     if (low == QUEUES) return false;
     if (budget < 0) return false;
     const unsigned id = queue[low];
-    const Node &n = node(id);
+    Node &n = node(id);
     queue[low] = n.next;
     for (int i : upTo{moving}) { nowX[who[i]] = n.at[i] % S; nowY[who[i]] = n.at[i] / S; }
     load(true);
