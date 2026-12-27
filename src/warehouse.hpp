@@ -179,7 +179,7 @@ inline Action inspect() {
 
 // After the first plan: the legs one after the other, exactly as planned.
 inline Action warehouse() {
-  if (isPackCrew() && soko.job == SOLVED && me.T < me.last + 3)
+  if (isPackCrew() && me.wrong != INSPECTION && soko.job == SOLVED && me.T < me.last + 3)
     for (int i : upTo{nears}) if (near[i].s.phase == SOKO && near[i].s.hash == me.hash && nearSoko[i].job == MEET) {  // someone has seen that it is not
       soko.job = MEET; soko.crates = soko.plans = 0; soko.since = me.last = me.T; me.noticed = 1;
       return wait();

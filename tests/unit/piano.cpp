@@ -878,6 +878,104 @@ static void packingMeet() {
   freshTurn(1); CHECK(step() == paint(VOTE));
   freshTurn(1); tiles[12].paint = VOTE; CHECK(step() == reset());
 }
+static void packingInspect() {
+  // Two nearby inspecting crew ants that accept POST one turn apart and finish
+  // immediately keep the posted map hash. They must not ping-pong between MEET
+  // and SOLVED or block the next reset window.
+  constexpr int depotAt = MID + 12, vote = 24 * WINDOW - 1, t0 = vote - 7;
+  const int pos[3][2] = {{depotAt, depotAt}, {depotAt + 1, depotAt}, {depotAt, depotAt + 1}};
+  freshTurn(0);
+  draw({"   ", "   ", "   "});
+  me.x = me.y = 41; baseX = baseY = depotAt - 41;
+  me.sx = me.sy = MID - baseX; me.phase = DEPOT; me.T = t0; me.roster = 63;
+  ex.role = HOST; ex.ready = ex.site = 1; ex.px = ex.py = depotAt;
+  ex.step = 2; ex.order = POST; ex.crew = INSPECT; ex.since = t0;
+  for (int k : upTo{4}) ex.outId[k] = k + 1;
+  CHECK(keepMap()); finish(wait());
+
+  // Ant 1 takes POST on turn t0 + 1; ant 2 enters DEPOT ready to take POST on t0 + 2.
+  freshTurn(1);
+  me.id = 1; me.phase = DEPOT; me.family = PIANO; me.T = t0; me.roster = 63; me.noticed = 1;
+  me.x = pos[1][0]; me.y = pos[1][1]; me.sx = MID + 2; me.sy = MID;
+  ex.role = FREE; ex.site = 1; ex.px = ex.py = depotAt;
+  finish(wait());
+  freshTurn(1);
+  tiles[12 - 1].object = 4; tiles[12 - 1].ant = 0;
+  step();
+  CHECK(isPackCrew() && soko.job == MEET && me.wrong == INSPECTION && me.last == t0 + 1);
+
+  freshTurn(0); step(); CHECK(me.T == t0 + 1 && ex.order == POST && !ex.gone);
+
+  freshTurn(2);
+  me.id = 2; me.phase = DEPOT; me.family = PIANO; me.T = t0 + 1; me.roster = 63; me.noticed = 1;
+  me.sync = 2;  // already past the 2-turn stranger pause when seeing a crewmate
+  me.x = pos[2][0]; me.y = pos[2][1]; me.sx = MID; me.sy = MID + 2;
+  ex.role = FREE; ex.site = 1; ex.px = ex.py = depotAt;
+  finish(wait());
+
+  struct Turn { Action act; State s; Soko k; };
+  auto stepAll = [&](int paintAt = -1) {
+    std::map<std::string, int> old[3], next[3];
+    for (int i : upTo{3}) old[i] = memories[i];
+    std::array<Turn, 3> out{};
+    for (int i : upTo{3}) {
+      for (int j : upTo{3}) memories[j] = old[j];
+      freshTurn(i);
+      tiles[12].paint = paintAt;
+      for (int j : upTo{3}) if (j != i) {
+        FakeTile &f = tiles[12 + 5 * (pos[j][1] - pos[i][1]) + (pos[j][0] - pos[i][0])];
+        f.object = 4; f.ant = j;
+      }
+      out[i].act = step(); out[i].s = me; out[i].k = soko;
+      next[i] = memories[i];
+    }
+    for (int j : upTo{3}) memories[j] = next[j];
+    return out;
+  };
+
+  // t0 + 2: ant 1 finishes inspect() -> SOLVED; ant 2 takes POST -> MEET with the same hash.
+  auto r = stepAll();
+  CHECK(r[1].s.phase == SOKO && r[1].k.job == SOLVED && r[1].s.wrong == INSPECTION);
+  CHECK(r[2].s.phase == SOKO && r[2].k.job == MEET && r[2].s.wrong == INSPECTION);
+  CHECK(r[1].s.hash == r[2].s.hash);
+
+  // t0 + 3: ant 1 sees ant 2 in MEET with the same hash; it must return to DEPOT, not MEET.
+  r = stepAll();
+  CHECK(r[1].s.phase == DEPOT && r[1].s.trail && !r[1].s.why);
+  CHECK(r[2].s.phase == SOKO && r[2].k.job == SOLVED);
+
+  // t0 + 4: ant 2 also returns to DEPOT; neither bounces back to MEET/SOLVED.
+  r = stepAll();
+  CHECK(r[1].s.phase == DEPOT && r[1].s.trail && !r[1].s.why);
+  CHECK(r[2].s.phase == DEPOT && r[2].s.trail && !r[2].s.why);
+
+  // t0 + 5, t0 + 6: both stay in DEPOT cleanly until the vote window.
+  for (int t = 0; t < 2; t++) {
+    r = stepAll();
+    CHECK(r[1].s.phase == DEPOT && !r[1].s.why && r[2].s.phase == DEPOT && !r[2].s.why);
+  }
+  // t0 + 7 (vote) and t0 + 8 (vote + 1): all three participate in joint reset.
+  r = stepAll();
+  for (int i : upTo{3}) CHECK(r[i].act == paint(VOTE));
+  r = stepAll(VOTE);
+  for (int i : upTo{3}) CHECK(r[i].act == reset());
+
+  // Two-turn stagger (me.T == me.last + 2) away from the depot: a SOLVED inspector
+  // seeing a MEET teammate with the same hash keeps walking back toward DEPOT.
+  for (int i : {2, 1}) {
+    freshTurn(i);
+    draw({"       ", "       ", "       "});
+    me.id = i; me.x = i == 1 ? 44 : 46; me.y = 41; me.sx = 40; me.sy = 41;
+    me.T = 51; me.last = i == 1 ? 50 : 51;
+    me.roster = 63; me.phase = SOKO; me.frame = 64; me.wrong = INSPECTION;
+    soko.first = i - 1; soko.moved = 0x8080; soko.job = i == 1 ? SOLVED : MEET;
+    CHECK(keepMap()); finish(wait());
+  }
+  freshTurn(1);
+  tiles[14].object = 4; tiles[14].ant = 2;
+  const Action back = step();
+  CHECK(back == move('W') && me.phase == SOKO && soko.job == SOLVED && !me.why);
+}
 static void collateral() {
   // An eastward push slides the delivered square too. The moving piece
   // immediately covers every tile vacated by its neighbour, out of view.
@@ -939,6 +1037,7 @@ static void collateral() {
 static void packingChecks() {
   packingReset();
   packingMeet();
+  packingInspect();
   collateral();
 
   // Measure the actual WALK record after a zero mask becomes nonzero.
