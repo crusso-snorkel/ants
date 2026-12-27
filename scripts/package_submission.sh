@@ -60,8 +60,20 @@ try:
     program = source.decode("utf-8")
 except UnicodeDecodeError:
     sys.exit("Error: the program is not valid UTF-8")
-if not re.search(r"\bstep\s*\(", program):
-    sys.exit("Error: the program does not define step()")
+def defines_step(text):
+    return re.search(r"\bstep\s*\(", text) is not None
+
+if not defines_step(program):
+    # The short build may give step() another name with a #define, so look again after preprocessing.
+    import shutil, subprocess
+    cpp = shutil.which("clang") or shutil.which("cc") or shutil.which("cpp")
+    expanded = None
+    if cpp:
+        done = subprocess.run([cpp, "-E", "-P", "-x", "c++", str(folder / "program.cpp")], capture_output=True, text=True)
+        if done.returncode == 0:
+            expanded = done.stdout
+    if expanded is None or not defines_step(expanded):
+        sys.exit("Error: the program does not define step()")
 if len(source) > 100_000:
     sys.exit(f"Error: the program is {len(source)} bytes, over the 100000 limit")
 
