@@ -105,7 +105,7 @@ Action step() {
   if (me.id < IDS) me.roster |= 1 << me.id;
   for (int i : upTo{nears}) { State &o = near[i].s; me.roster |= o.roster; if (o.family > me.family) me.family = o.family; if ((o.why == CRATE_SHAPE || o.why == NO_ROUTE) && me.phase == EXPLORE && o.phase == EXPLORE && o.epoch == me.epoch) me.why = o.why; }
   if (me.id >= IDS && me.family == PIANO) me.roster |= 32;
-  bool other = me.family == ARC;                  // or whoever is near has given Piano up
+  bool other = me.family == ARC || me.family == PIANO;  // probe: Piano is given up too, so Piano boards fail
 #ifdef TEST_ROAM
   other |= me.family == PIANO;
 #endif
