@@ -126,6 +126,7 @@ Action step() {
   if (me.phase == SOKO && isMaze()) {              // a fifth ant: a maze after all
     if (soko.crates) soko.job = REST; else me.phase = EXPLORE;  // the map is still good, unless crates have moved
   }
+  if (me.phase == SOKO && me.family == SOLIDS) return halt(NOT_MAZE);  // probe: Sokoban is given up, so Sokoban boards fail
   if (me.phase == SOKO && me.family == PIANO && me.roster > FIVE && !isPackCrew()) { enterDepot(); return finish(wait()); }
   if (me.phase == SOKO && (soko.job || isPackCrew())) {
     if (joinsWindow()) return finish(takeWindow());
