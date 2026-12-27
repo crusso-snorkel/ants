@@ -31,12 +31,31 @@ inline bool runsOver(int m, bool stay) {
   body = part[hand];
   return good;
 }
+inline bool solo() { return pieces == 1 && frees && !isPackCrew(); }
+// Label the rooms after the move, starting at the edges of the piece. During
+// replay and when setting off, scratch no longer holds the piece diagrams.
+inline Field &rooms() { return *(Field *)&scratch; }
+inline void labelRooms(int p, int m) {
+  const int next = afterMove(p, m);
+  lay(p, false); lay(next, true);
+  wipe(rooms());
+  tilesOf(0, next, [&](int t) {
+    for (int d : upTo{4}) if (int q = t + stepTo(d); !on(solid, q) && !on(rooms(), q))
+      for (int i : upTo{walkFrom(q)}) on(rooms(), order[i]) = q;
+  });
+  lay(next, false); lay(p, true);
+}
+inline bool sameRoom(const int *places, int n, int m) {
+  for (int i : upTo{n}) if (on(rooms(), places[i] + stepTo(m)) != on(rooms(), places[0] + stepTo(m))) return false;
+  return true;
+}
 // The best places for move m, into to[], and in me.fill which way they push. The last search says where the ants can go, and how far that is. Two for a turn, clear of all
 // that it runs over. all: also the places for the other two, or for four that look. along: a slide may take other
 // pieces with it, and none of them may run over an ant either. 2: ran has all that already.
 inline int takePlaces(int pose, int m, bool all, int along) {
   int best = m == LOOK ? 0 : NONE_BEST, n, pick[4], spot[MOST_AREA];
   const bool slides = m < TURN, turns = !slides && m < LOOK;
+  const bool check = all && along && solo() && m != LOOK;
   const int need = slides ? 4 : 2, at = pose / ANGLES;
   Mask &now = maskOf(pose);
   if (now.at[0] == 32767) return NONE_BEST;       // too large, see put()
@@ -63,6 +82,7 @@ inline int takePlaces(int pose, int m, bool all, int along) {
         return;
       }
       if (spinOf(lever, need, hand < frees) != spinFor(m)) return;
+      if (check && !sameRoom(pick, need, m)) return;
       for (int f : upTo{fails}) { int same = 0; for (int i : upTo{need}) same += failed[f][i] == pick[i]; if (same == need) return; }
       // As far from the limit as can be, in case that the pivot is one tile off.
       const int off = lever < 0 ? -lever : lever;
@@ -92,6 +112,7 @@ inline int takePlaces(int pose, int m, bool all, int along) {
     each([&](int x, int y) {
       const int q = y * S + x;
       if (!seen[y][x] || ran[y][x]) return;
+      if (check && rooms()[y][x] != on(rooms(), to[0])) return;
       for (int j : upTo{i}) if (to[j] == q) return;
       for (int f : upTo{turns ? 0 : fails}) if (failed[f][f & 3] == q) return;
       if (const int v = (look ? 32 * sees(q, false) : 0) - dist[y][x]; v > most) { most = v; to[i] = q; }
@@ -110,6 +131,7 @@ inline bool rehearseWalk() {
 }
 inline bool getReady(int pose, int m) {
   bool good = false;
+  if (solo() && m != LOOK) labelRooms(pose, m);
   for (fails = 0; !good && fails < 8; fails++) {  // if they cannot walk to the best places, then to others
     walkFrom(from[0]);
     trapped = false;
@@ -594,15 +616,16 @@ inline bool planHaul() {
     for (int k = 0, last = 0; k < steps; k++) {
       const int m = chain[k] & 7;
       who = chain[k] >> 3;
+      int &p = pose[who];
+      setDown(who);
       bool same = k && chain[k] == chain[k - 1] && m != LOOK && soko.len[me.legs - 1] < 63;
       if (same && m < TURN) { same = runsOver(m); for (int q : from) same = same && !on(ran, q); }  // or they have to stand elsewhere for the rest
+      if (same && m < TURN && solo()) { labelRooms(p, m); same = sameRoom(from, 4, m); }
       if (!same) {
         if (me.legs >= fit || me.legs == MOST_LEGS) break;
         soko.stand[me.legs] = chain[k]; soko.len[me.legs++] = 0;
       }
       unsigned char &n = soko.len[me.legs - 1];
-      int &p = pose[who];
-      setDown(who);
       const int key = edgeOf(who, m, k ? chain[k - 1] : +LOOK);
       const bool ready = (m < TURN && n) || getReady(p, m);  // on a slide they stay as they are
       if (m == LOOK && (ready || k)) {            // a second look is worth a try, but not a must
@@ -612,6 +635,16 @@ inline bool planHaul() {
         if (left || (doubt && me.roster == FIVE)) chain[steps++] = chain[k];
         doubt = left & -left;
         continue;
+      }
+      // Keep the rehearsed prefix and search from here, with the same budget and bans.
+      // The new search starts with LOOK as its predecessor. Only send them down a viable route.
+      if (!ready && solo() && me.legs > !n && bans < 62) {
+        if (k) banned[bans++] = key;
+        banned[bans++] = edgeOf(who, m, LOOK);
+        steps = nextMoves(from[0]);
+        if (steps > 0) { me.legs -= !n; k = -1; continue; }
+        me.legs = 0;
+        break;
       }
       if (!ready && small && pins) {              // all goes well up to here, and that took long to find out. The move before the one that shuts someone in is the last one
         me.legs -= !n;

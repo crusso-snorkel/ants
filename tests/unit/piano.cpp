@@ -1145,6 +1145,45 @@ static void general() {
   }
   CHECK(moveBits(1) == 9 && moveBits(2) == 13);
 
+  // The H fills the doorway. The crew starts on the far side and must take the upper passage.
+  // Halfway through, the lintel and sill seal both recesses of the H for one push.
+  { const std::vector<std::string> rows = {
+      "########################",
+      "#                      #",
+      "#         ###          #",
+      "#         ###          #",
+      "#     A   A    .   .   #",
+      "#     A   A    .   .   #",
+      "#     A   A    .   .   #",
+      "#     AAAAA    .....   #",
+      "#     A   A    .   .   #",
+      "#     A   A    .   .   #",
+      "#     A   A    .   .   #",
+      "#         ###          #",
+      "#         ###          #",
+      "#         ###          #",
+      "########################"};
+    CHECK(fresh(rows) && pieces == 1 && frees == 1);
+    me.phase = SOKO;
+    for (int i : upTo{4}) from[i] = tile(14 + i, 2);
+    CHECK(planHaul());
+    bool around = false;
+    for (me.leg = 0; me.leg < me.legs; me.leg++) {
+      CHECK(setOff(1));
+      for (int i : upTo{4}) for (int t : upTo{dance.length + 1}) around |= dance.at[i][t] == tile(11, 1);
+      const int m = moveOf(me.leg);
+      copy(from, to);
+      for (int j = 0; j < soko.len[me.leg]; j++) {
+        CHECK(m < LOOK && shove(0, m));
+        setDown(0);
+        for (int &q : from) q += stepTo(m);
+        walkFrom(from[0]);
+        for (int q : from) CHECK(!on(solid, q) && on(seen, q));
+      }
+    }
+    CHECK(around && lies(0, pose[0]) == at(rows, '.'));
+  }
+
   // The search for all at once leaves patience for whatever comes next, also if it runs out of memory.
   for (int most : {0, 224}) for (int all : {400, 4000}) {
     fresh(lane); goal[0] = pose[0] + 28 * ANGLES; goal[1] = pose[1] - 26 * ANGLES + 1; grownMost = most; budget = all; int was[MOST_PIECES]; copy(was, pose);
