@@ -147,7 +147,7 @@ template <class W> static std::vector<Pose> contact(const std::vector<std::vecto
   }
   return next;
 }
-static void general(); static void several(); static void reviewed(); static void pinned(); static void locked(); static void pushed();
+static void packingChecks(); static void general(); static void several(); static void reviewed(); static void pinned(); static void locked(); static void pushed();
 static int arrivals = 0;                           // places that are out only because something swings in where the ant would step to
 // One case of tests/piano_reference.mjs: what a piece strikes and sets off. shove() must do as the kit does, and so must contact() below.
 static int touch(int n) {
@@ -212,6 +212,7 @@ static int rules() {
   locked();
   pushed();
   general();
+  packingChecks();
   // The memory: what a mover writes is read back, and never needs more than planned for.
   for (int legs : {0, 1, 60}) for (int wrong : {0, (int)0x9000d00b}) {
     State s{}, r{}; Soko a{}, c{}; s.family = PIANO; s.phase = SOKO; s.act = WALK; s.box = {400, 401, 60, 50}; s.cx = 412; s.cy = 477; const int count = legs ? 5 : 1; s.wrong = wrong; s.roster = 15; s.fill = 3; s.begun = 19999; s.slot = 3; s.leg = legs / 2; s.legs = legs; s.pushed = 30;
@@ -792,6 +793,77 @@ static void pushed() {
   lodge = 0; me = State{}; soko = Soko{}; opened = false;
   printf("piano: pieces that others push, bars askew, and a fifth ant\n");
 }
+static void packingChecks() {
+  // Measure the actual WALK record after a zero mask becomes nonzero.
+  for (int n : {1, 2}) for (int bytes = 1; bytes <= MINI_BITS / 8; bytes++) {
+    me = State{}; me.family = PIANO; me.frame = 64; me.phase = SOKO; me.act = WALK; me.box.w = 1; me.size = bytes;
+    soko = Soko{}; soko.job = PUSHING; soko.crates = pieces = frees = n;
+    int fit = haulRoom();
+    me.wrong = 0xeeeeee;
+    CHECK(haulRoom() == fit && fit > 0);
+    BitCount c; fields(c, me); sokoExtra(c, me, soko);
+    CHECK(c.n + bytes * 8 + moveBits(n) * fit <= CAPACITY);
+    CHECK(c.n + bytes * 8 + moveBits(n) * (fit + 1) > CAPACITY);
+    if (n == 1 && bytes == 158) CHECK(fit == 37);
+  }
+
+  draw({"############", "# AA    .. #", "# AA    .. #", "#          #", "############"});
+  me.phase = SOKO; me.frame = 64; me.x = 46; me.y = 43;
+  baseX = baseY = 0; opened = true; CHECK(keepMap());
+  soko = Soko{}; soko.moved = 0x8080; soko.strikes = FED_UP;
+  for (int mask : {0xfffff0, 0xffffde, 0xeeeeee}) {
+    me.wrong = mask; tell();
+    CHECK((me.wrong >> 25) == (mask == 0xeeeeee));
+  }
+  me.wrong = 0; soko.moved += 1 << 16; tell(); CHECK(me.why == NO_ROUTE);
+  me.why = NONE; soko.moved = 0x8080; CHECK(loadPack(0));
+  wipe(view); wipe(ground); who = 0;
+  for (int x : upTo{5}) view[3][x] = Object::Wall;
+  ground[3][2] = Tile::Target;
+  view[3][2] = Object::BlockA; fits(); CHECK(!me.why);
+  view[3][2] = Object::Empty; fits(); CHECK(me.why == NO_ROUTE);
+  wipe(ground); me.why = NONE; fits(); CHECK(me.why == NO_ROUTE);  // a loose obstacle, off the targets
+  me.sx = me.x; me.sy = me.y; me.why = NONE;
+  fits(); CHECK(!me.why);  // the host also marks its movable keeper seats as walls
+  wipe(view); opened = false;
+
+  // A failed trip has come back at the deadline. The host must leave the crew free to vote.
+  me = State{}; me.family = PIANO; me.phase = DEPOT; me.T = 24 * WINDOW - 1; me.last = me.T - PULSE;
+  ex = Extra{}; ex.role = HOST; ex.ready = 1; ex.step = 2; ex.order = MAIL; ex.gone = 15; nears = 4;
+  for (int i : upTo{4}) {
+    near[i] = Neighbour{}; near[i].s.phase = DEPOT; near[i].s.id = ex.outId[i] = i + 1;
+    nx[i] = Extra{}; nx[i].role = FREE;
+  }
+  all_[0][0] = WALL;  // collect() would clear this to start a new order.
+  CHECK(joinsWindow() && pianoHost() == wait() && ex.order == MAIL && all_[0][0] == WALL);
+  all_[0][0] = 0;
+  me.last++; CHECK(!joinsWindow());
+
+  // Post a two-piece shove with different known pivots. The crew draws the
+  // helper first, so only its pivot and rotation belong on the order.
+  draw({"###############", "# AA BB  .... #", "# AA BB  .... #", "#             #", "###############"});
+  me.x = 47; me.y = 43; me.T = me.last = 100; me.phase = DEPOT;
+  ex.order = NO_ORDER; ex.cell = 1; ex.at = 5; ex.tx = 1; ex.who = 0;
+  setIdea(ex.tx, 5); setIdea(ex.who, 7);
+  CHECK(pianoHost() == wait() && ex.order == POST && ex.crew == SHOVE);
+  CHECK(ex.look == 7 && ex.packs == 1);
+  reserved = 0; opened = false;
+  nears = 0; me = State{}; ex = Extra{}; soko = Soko{};
+  // Only the high four bits are available on the north side. The fourth
+  // iteration of the low-bit loop must be able to subtract one from 0x80000000.
+  PackBoard board{}; atHand = &board;
+  board.u = 4; board.k = board.tw = board.p[0].w = 8;
+  board.np = board.th = board.p[0].h = 1;
+  const int margin = board.k + 1;
+  for (int i : upTo{board.k}) {
+    board.p[0].x[i] = i;
+    if (i + 1 < board.k) board.unit[margin - 2][margin + i] = 255;
+  }
+  CHECK(slideOut(0) == (margin + 1) * PADDED + margin);
+  atHand = nullptr;
+  printf("piano: packing memory, pivot reports, stale goals and host timeout\n");
+}
+
 // What the planner took for granted, one by one.
 static void general() {
   auto fresh = [](const std::vector<std::string> &rows, int idea = 0) {

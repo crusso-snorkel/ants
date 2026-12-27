@@ -41,6 +41,8 @@ constexpr int POSES = S * S * ANGLES, TABLE = 1 << 19;
 struct Step { unsigned long long from : 20, next : 20, pose : 20, crew : 15, state : 10, move : 7, cost : 20; } __attribute__((__packed__));
 static Step *node;                                // from 1 on
 static int nodes, wayCost, wayEnd, wayCrew, wayState;  // of the last way that was found: where it ends, and a tile of the ants' there
+static bool gentle;                               // no turns, and only slides that go well wherever the middle of the piece is
+static bool vague;                               // nobody knows yet where that is, so rather turn it where there is a tile more on all sides
 static int haste = 1;                             // 1: the next search finds the cheapest way, or nearly; more: any way, but sooner
 static bool exhausted;                            // the last search has looked at all that there is
 static int banned[64], bans;                      // moves that they could not get ready for, see edgeOf()
@@ -66,7 +68,7 @@ template <class F> void inList(List &l, F f) { for (int i : upTo{l.n}) f(((int *
 // ants can reach then. The same poses count again if the ants are in another room. The gates are not on the map now, and neither is the piece
 // at hand, unless it stays.
 template <class Done> int seek(int p, int crew, Done done, bool stays = false) {
-  heap = added; heapSize = addedSize; heapUsed = 0;
+  openHeap();
   exhausted = false;
   const bool field = ends && pieces > frees;  // with pinned pieces: how far it is without gates and ants
   if (!need(4 * QUEUES + 4 * TABLE + 2 * POSES * field, true)) return -1;
@@ -181,11 +183,16 @@ template <class Done> int seek(int p, int crew, Done done, bool stays = false) {
         return false;
       };
       for (int m : upTo{stays ? 0 : 6}) {
-        if (forbidden(hand, m) || !canMove(p, m, fixed)) continue;
+        if ((gentle && m >= TURN) || forbidden(hand, m) || !canMove(p, m, fixed)) continue;
         int cost = n.cost + 2, crew = n.crew;
         if (hand * 8 + m != n.move || m >= TURN) {
           const int walk = takePlaces(p, m, false);
           if (walk == NONE_BEST) continue;
+          if (vague && m >= TURN && !canMove(p, m, fixed, 0)) {
+            // The first turn reveals the pivot. Leave space for a different sweep.
+            if (isPackCrew() && p % ANGLES == began[0] % ANGLES && p != began[0]) continue;
+            cost += 20;
+          }
           cost += 3 + walk / 2; crew = to[0];
         }
         later(afterMove(p, m), hand * 8 + m, cost, crew + stepTo(m), n.state);
@@ -221,9 +228,12 @@ template <class Done> int seek(int p, int crew, Done done, bool stays = false) {
   for (int i = found, k = count - 1; k > 0; i = node[i].from) chain[--k] = node[i].move;
   return count - 1;
 }
+static int wayOut;                                // Large packings: a tile that they must be able to get to in the end, or 0
 // To one of the poses in endPose[].
 inline int findWay(int pose, int crew) {
-  return seek(pose, crew, [](const Step &n) { for (int k : upTo{ends}) if (n.pose == endPose[k]) return true; return false; });
+  if (me.phase == SOKO) wayOut = 0;
+  if (isPackCrew()) for (int i : upTo{49}) if (const int x = me.sx - 3 + i % 7, y = me.sy - 3 + i / 7; floorAt(x, y)) wayOut = y * S + x;
+  return seek(pose, crew, [](const Step &n) { for (int k : upTo{ends}) if (n.pose == endPose[k]) return !wayOut || on(seen, wayOut); return false; });
 }
 
 // ---- Pieces that only others can push ----

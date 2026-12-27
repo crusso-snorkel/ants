@@ -61,20 +61,47 @@ inline Action meet() {
   const bool pack = isPackCrew();
   int gx = 0, gy = 0, hx = me.x, hy = me.y, agree = pack || five || me.roster == 15, seenCrew = 1;
   int px = me.sx, py = me.sy, best = 3, bestD = 1 << 30;
-  if (pack) each([&](int x, int y) { if (startCrate(x, y)) { px = x; py = y; } });
+  if (pack) {
+    for (int i : upTo{nears}) if (near[i].s.phase == SOKO && nearSoko[i].job == REST && near[i].s.hash == me.hash) {  // they have given up without me
+      me.wrong = near[i].s.wrong; soko.moved = nearSoko[i].moved; soko.strikes = nearSoko[i].strikes;
+      return leaveIt();
+    }
+    for (int i : upTo{nears}) if (Talk &t = nearSoko[i]; near[i].s.phase == SOKO && !t.job && near[i].s.hash == me.hash) {  // the last one to notice knows most, if it goes with what is in sight; it may count on moves that never were
+      State &o = near[i].s;
+      if (t.moved == soko.moved && steps(o.noticed - me.noticed, 0) < 4) { me.wrong |= o.wrong; if (o.noticed > me.noticed) me.noticed = o.noticed; }
+      else {
+        const int wrong = me.wrong, moved = soko.moved, noticed = me.noticed;
+        const bool mine = sift();
+        me.noticed = o.noticed; me.wrong = o.wrong; soko.moved = t.moved;
+        if (!sift() || (mine && (noticed > o.noticed || (noticed == o.noticed && moved >= t.moved)))) { me.wrong = wrong; soko.moved = moved; me.noticed = noticed; }
+      }
+      if (t.strikes > soko.strikes) soko.strikes = t.strikes;
+    }
+    sift();
+    const int strikes = soko.strikes;
+    soko.strikes |= 1;                            // with all the room that there may be, for some of them may stand there
+    const bool good = loadPack(guess());
+    soko.strikes = strikes;
+    if (!good) return leaveIt();
+    each([](int x, int y) { grid[y][x] &= ~CRATE; });
+    px = pose[0] / ANGLES % S; py = pose[0] / ANGLES / S;
+    for (int i : upTo{pieces}) tilesOf(i, pose[i], [](int t) { on(grid, t) |= CRATE; });
+    reach(me.x, me.y, freeFloor);
+  }
   each([&](int x, int y) {
     int n = 0;
     if ((pack || best < 9) && seen[y][x]) for (int i : upTo{9}) n += seen[y - 1 + i / 3][x - 1 + i % 3];
     if (pack) {
-      int d = steps(x - px, y - py);
+      int d = steps(x - px, y - py) + 6 * (9 - n);   // near, but not in a notch where they do not all fit in
+      if ((me.noticed == 1 || me.T > me.last + (soko.strikes ? 25 : 140)) && d < 14) d += 99;  // some may think that it lies otherwise and wait on another side of it, so then farther off, where that does not matter
       if (n >= 4 && (d < bestD || (d == bestD && n > best))) { best = n; bestD = d; gx = x; gy = y; }
     } else if (n > best) { best = n; gx = x; gy = y; }
   });
   for (int i : upTo{nears}) {
     State &o = near[i].s;
     if (five && (lodger(i) || !on(seen, (me.y + near[i].v) * S + me.x + near[i].u))) continue;
-    if (o.noticed - 1u < me.noticed - 1u) { me.noticed = o.noticed; me.wrong = o.wrong; }  // Piano: the first who did, and 0 is nobody
-    if (o.noticed == me.noticed) me.wrong |= o.wrong;  // in the same turn: what either of them has ruled out
+    if (pack) ; else if (o.noticed - 1u < me.noticed - 1u) { me.noticed = o.noticed; me.wrong = o.wrong; }  // Piano: the first who did, and 0 is nobody
+    if (!pack && o.noticed == me.noticed) me.wrong |= o.wrong;  // in the same turn: what either of them has ruled out
     if (soko.crates && (nearSoko[i].job == REST || o.phase == LOST)) soko.job = REST;  // it knows that this attempt has failed
     if (o.phase != SOKO || nearSoko[i].job || o.frame != me.frame || o.hash != me.hash) continue;
     seenCrew++;
@@ -84,11 +111,17 @@ inline Action meet() {
     if (nearSoko[i].since > soko.since) soko.since = nearSoko[i].since;
     if (nearSoko[i].plans > soko.plans) soko.plans = nearSoko[i].plans;
   }
-  if (pack && me.T - me.last > 350) { soko.job = REST; return wait(); }
+  if (pack && (me.T - me.last > (soko.strikes && seenCrew < 4 && pose[0] % 6 == 0 ? 80 : 240) || (soko.strikes >= FED_UP && pose[0] % 6 == 0 && me.wrong && me.T - me.last > 9) || soko.strikes > 14)) return leaveIt();
   if (agree != 4 || (me.family == PIANO && walked) || (pack && !by(me.x, me.y, gx, gy, 4))) soko.since = me.T;
   if (me.T - soko.since >= (pack ? 6 : me.trail || me.epoch || me.family == PIANO ? 8 : FIFTH)) {  // over for good when a crate has moved, or after a reset: that took all the ants there are
     if (me.family == PIANO) {
+      if (pack) openMap(), readMap();
       if (beginHaul()) return wait();
+      if (pack) {
+        if (!loadPack(guess()) || pose[0] % 6 == 0) return leaveIt();
+        soko.strikes = soko.strikes < FED_UP ? FED_UP : soko.strikes + 1; me.wrong = 0; soko.since = me.T;  // nobody else can deal with it if it lies like that
+        return wait();
+      }
       soko.job = REST; me.last = me.T;            // some gate may hang at its other end, or stand wrong, or another order may do: once more from the start
       return wait();
     }
@@ -114,7 +147,20 @@ inline Action meet() {
 
 // After the first plan: the legs one after the other, exactly as planned.
 inline Action warehouse() {
+  if (isPackCrew() && soko.job == SOLVED && me.T < me.last + 3)
+    for (int i : upTo{nears}) if (near[i].s.phase == SOKO && near[i].s.hash == me.hash && nearSoko[i].job == MEET) {  // someone has seen that it is not
+      soko.job = MEET; soko.crates = soko.plans = 0; soko.since = me.last = me.T; me.noticed = 1;
+      return wait();
+    }
   if (isPackCrew() && (soko.job == SOLVED || soko.job == REST)) {
+    // The way back is on their map, as far as nothing has come to lie on it. After a while they look for another one.
+    if (me.T - me.last < 240 && !by(me.x, me.y, me.sx, me.sy, 3) && openMap()) {
+      const bool laid = loadPack(guess());
+      each([](int x, int y) { grid[y][x] &= ~CRATE; });
+      if (laid) for (int i : upTo{pieces}) tilesOf(i, pose[i], [](int t) { on(grid, t) |= CRATE; });
+      return goTo(me.sx, me.sy, 2);
+    }
+    tell(); unlay();
     me.trail = soko.job == SOLVED; me.noticed = 1; dropMap();
     me.frame &= 63; me.phase = DEPOT; ex = Extra{}; ex.role = HOME; ex.site = 1; ex.px = me.sx; ex.py = me.sy; ex.since = me.T;
     return wait();

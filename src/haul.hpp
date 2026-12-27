@@ -5,7 +5,7 @@
 #include "pins.hpp"
 #include "crew.hpp"
 
-constexpr int SHOWN = 10, IDEAS = 16, HALF = 1 << 15, HAUL_BITS = 441;  // the most that anything but legs, poses and map can need, 31 of it for me.wrong
+constexpr int SHOWN = 10, IDEAS = 16, HALF = 1 << 15, HAUL_BITS = 441;  // the most that anything but legs, poses and map can need, 32 of it for me.wrong
 static int doubt,                                 // the pieces that a look is for. 0: that is for the fifth ant, which has to see one of them
     who,                                          // the piece that moves
     trapped;                                      // someone cannot get to the others any more
@@ -48,6 +48,8 @@ inline int takePlaces(int pose, int m, bool all, int along) {
   for (int d : upTo{4}) {
     if (!turns && d != m) continue;
     n = 0;
+    int low = 0, high_ = 0;                       // where it has its middle, if nobody knows on which of two tiles
+    if (slides && (gentle || isPackCrew())) for (int i : upTo{now.n}) { const int l = leverOf(at, at + now.at[i], d); if (l < low) low = l; if (l > high_) high_ = l; }
     for (int i : upTo{now.n}) {
       const int q = at + now.at[i] - stepTo(d);
       // Not in a gap that the piece would run over.
@@ -64,7 +66,10 @@ inline int takePlaces(int pose, int m, bool all, int along) {
       for (int f : upTo{fails}) { int same = 0; for (int i : upTo{need}) same += failed[f][i] == pick[i]; if (same == need) return; }
       // As far from the limit as can be, in case that the pivot is one tile off.
       const int off = lever < 0 ? -lever : lever;
-      cost += slides ? 2 * off : off < 5 ? 8 : 0;
+      cost += slides ? 2 * off : off < 5 ? isPackCrew() ? 40 : 8 : 0;
+      const bool risky = slides ? (gentle || isPackCrew()) && steps(2 * lever - 4 * (low + high_), 0) > 4 : off < 5;  // it would do something else if the middle is on the other tile
+      if (risky && gentle) return;
+      if (risky && slides) cost += 60;
       if (cost < best) { best = cost; me.fill = d; for (int i : upTo{need}) to[i] = pick[i]; }
     };
     take(take, need, 0, 0, 0);
@@ -216,6 +221,7 @@ inline int bringHome(int crew, bool strict = false) {
 // Ants cannot push piece b out of where it is, or not at all. Another one can: it goes to where it touches b, and then on, as few tiles as
 // it takes to set b free, or to bring it home. From there on the pieces must be able to go home one by one, b too.
 // more: or it may take another push from there, round one corner, to bring it home. 0: there is no need to.
+static int pushes;                                 // so many of its last moves push the other piece
 inline int pushOut(int b, int crew, bool more = false) {
   int start[MOST_PIECES], free[4], blocked = 0;
   gates = 0;
@@ -286,6 +292,7 @@ inline int pushOut(int b, int crew, bool more = false) {
     ends = 1; endPose[0] = last;
     int n = findWay(pose[who], crew);
     if (n < 0 || n + k > MOST_CHAIN) break;
+    pushes = k;
     for (int j = 0; j < k; j++) chain[n++] = who * 8 + d;
     return n;
   }
@@ -395,12 +402,26 @@ inline int openUp(int crew) {
   }
   return first < 0 ? -1 : turnGate(crew, some & 1 << first, [&](const Step &) { return on(seen, crew) && on(seen, past); });
 }
+static bool prelude;                              // first a crew takes the piece away from here, for someone may be shut in by it, and gets out when it has gone
 // What to do next: how many moves in chain[], or -1. First those that could not get home if they were alone.
 inline int nextMoves(int crew) {
   const bool pins = pieces > frees;
   int away = 0, n = -1;
   for (int i : upTo{frees}) away += !covered(i);
   who = 0;
+  if (isPackCrew() && pieces > 1) {               // the first pushes the second
+    int d = 0;
+    const int x = goal[0] / ANGLES % S - pose[0] / ANGLES % S, y = goal[0] / ANGLES / S - pose[0] / ANGLES / S;
+    while (d < 3 && (DX[d] * x > 0 || DY[d] * y > 0) == 0) d++;
+    n = steps(x, y);
+    for (int i : upTo{n}) chain[i] = d;
+    return n;
+  }
+  if (isPackCrew() && prelude) {
+    const int p = pose[0] / ANGLES;
+    setDown(0); lay(pose[0], false); ends = 0;
+    return seek(pose[0], crew, [&](const Step &n) { const int q = n.pose / ANGLES; return steps(q % S - p % S, q / S - p / S) > 7; });
+  }
   if (pieces < 2) return bringHome(crew);
   if (!away) return 0;
   if (pins && small) return pushHome(crew);
@@ -432,6 +453,121 @@ inline int nextMoves(int crew) {
 }
 // Is there anything about piece i that somebody could see, but none of the four at to[] does?
 
+// ---- Large packings: what a crew does with the map for its trip ----
+// The tiles with these marks as piece i, in one of the four ideas of its middle; false: there are none.
+inline bool drawPart(int i, int mask, int want, int idea) {
+  int n = 0;
+  Rect r{};
+  each([&](int x, int y) { if ((grid[y][x] & mask) == want) { r.add(x, y); order[n++] = y * S + x; } });
+  if (!n || r.w > MOST_WIDE || r.h > MOST_WIDE) return false;
+  pose[i] = began[i] = goal[i] = draw(r, n, idea);
+  part[i] = body;
+  return true;
+}
+// All poses in which the piece at hand covers just the tiles with GOAL.
+inline void aim() {
+  int n = 0, first = 0;
+  each([&](int x, int y) { if (grid[y][x] & GOAL && !n++) first = y * S + x; });
+  ends = 0;
+  for (int a : upTo{4}) {
+    Mask &m = maskOf(a * 6);
+    const int at = first - m.at[0];
+    int same = 0;
+    for (int j : upTo{m.n}) same += !!(on(grid, clip(at + m.at[j])) & GOAL);
+    if (n == m.n && same == n) endPose[ends++] = at * ANGLES + a * 6;
+  }
+}
+// What can be true of the piece is a number: its idea + 4 * how many turns it has made more or less than they think. me.wrong has a bit for each that is out.
+constexpr int GUESSES = 24, FED_UP = 9;
+constexpr int ASTRAY[6] = {0, 1, 23, 2, 22, 21};
+inline int movedTo(int from, int moved, int more = 0) { return ((from / ANGLES % S + moved + 128 & 255) + (from / ANGLES / S + (moved >> 8) + 128 & 255) * S) * ANGLES + (from + (moved >> 16) + more) % ANGLES; }
+// With a second piece, in front of the first, both only slide.
+inline bool loadPack(int guess) {
+  pieces = frees = 1; small = 0; kindOf[0] = 0; kindOf[1] = 1; hand = 0;
+  if (!drawPart(0, CRATE | PIN, CRATE, guess + soko.first & 3)) return false;
+  if (drawPart(1, CRATE | PIN, CRATE | PIN, 0)) {
+    int by_ = 0;
+    pieces = frees = 2;
+    for (int i : upTo{S * S}) if (on(grid, i) & GOAL && by_ >= 0) by_ = -i;
+    for (int i = S * S; i--;) if ((on(grid, i) & (CRATE | PIN)) == (CRATE | PIN)) order[0] = i;
+    for (int i : upTo{2}) goal[i] += (-by_ - order[0]) * ANGLES;
+  } else {
+    body = part[0]; clearMasks(); aim();
+    if (!ends) return false;
+    goal[0] = endPose[0];
+  }
+  for (int i : upTo{pieces}) pose[i] = movedTo(began[i], soko.moved, ASTRAY[guess / 4]);
+  if (pieces < 2 && soko.strikes >= FED_UP) {     // it only has to lie straight, for the host cannot tell others of anything else
+    const int p = pose[0], a = p % ANGLES, x0 = p / ANGLES % S, y0 = p / ANGLES / S;
+    if (a % 6 && soko.strikes % 2) for (int y = y0 - 14; y <= y0 + 14; y++) for (int x = x0 - 14; x <= x0 + 14; x++) if (inside(x, y) && !grid[y][x]) {  // and there may be more room than the map shows, so every other time they just try
+      grid[y][x] = FLOOR | HIDDEN;
+    }
+    ends = 2; endPose[0] = goal[0] = p - a + a / 6 * 6; endPose[1] = p - a + (a / 6 + 1) * 6 % ANGLES;
+  }
+  return true;
+}
+inline bool fits();
+inline int guess() { return me.wrong == (1 << GUESSES) - 1 ? 0 : __builtin_ctz(~me.wrong); }
+// A pivot is known only if every remaining angle agrees on it.
+inline int pivots() {
+  int mask = 0;
+  for (int i : upTo{GUESSES}) if (!(me.wrong >> i & 1)) mask |= 1 << (i & 3);
+  return mask;
+}
+// Takes out all guesses that do not go with what is in sight. False: none does.
+inline bool sift() {
+  for (int again = 2; again--; me.wrong = 0) {    // then without what they took to be true before
+    for (int i : upTo{GUESSES}) if (!(me.wrong >> i & 1)) { who = 0; if (!loadPack(i) || !fits()) me.wrong |= 1 << i; }
+    if (me.wrong != (1 << GUESSES) - 1) return true;
+  }
+  me.noticed = 1;                                 // something else is not as it should be, and it may go away. Whoever has another version knows better
+  return false;
+}
+// Not as planned: they meet again where the piece is now, and find out together what is true.
+inline void noteMoved() {
+  const int p = pose[0], b = began[0];
+  soko.moved = (p / ANGLES % S - b / ANGLES % S + 128 & 255) | (p / ANGLES / S - b / ANGLES / S + 128 & 255) << 8 | (p % ANGLES + ANGLES - b % ANGLES) % ANGLES << 16;
+}
+inline Action failPack(bool stalled = false) {
+  noteMoved();
+  int spins = 0, places[4];
+  copy(places, to);
+  if (stalled && pieces < 2) for (int i : upTo{4}) if (!(me.wrong >> i & 1)) {  // in which of the ideas would the piece turn from there, and has no room to?
+    int lever = 0;
+    loadPack(i);
+    for (int q : places) lever += leverOf(pose[0] / ANGLES, q, soko.stand[me.leg] & 3);
+    if (spinOf(lever, 4)) spins |= 1 << i;
+  }
+  // Keep support for every pivot at every angle until the crew has looked again.
+  me.wrong = (15 ^ (spins ?: pivots() ?: 15)) * 0x111111;
+  if (const int m = soko.stand[me.leg] & 7; soko.strikes & 1 && (m == TURN || m == BACK)) me.wrong |= m == TURN ? 0x110100 : 0x1010;  // a second refused turn is evidence against this pivot
+  soko.job = MEET; soko.crates = soko.plans = 0; soko.strikes += soko.strikes < 15;
+  soko.since = me.last = me.noticed = me.T;
+  sift();
+  return wait();
+}
+// Report the corner and quarter turns. Only a unique pivot earns a vote at the depot.
+inline void tell() {
+  openMap(); readMap();
+  if (loadPack(guess())) {
+    Rect r{};
+    const int p = pose[0], a = p % ANGLES;
+    if (a % 6) { me.why = NO_ROUTE; return; }  // the host can only reconstruct quarter turns
+    tilesOf(0, p, [&](int t) { r.add(t % S, t / S); });
+    const int turns = (soko.moved >> 16) + ASTRAY[guess() / 4];
+    me.wrong = (pieces < 2 && (__builtin_popcount(pivots()) == 1)) << 25 | (guess() + soko.first & 3) << 23 | 1 << 22 | (turns / 6 & 3) << 20 | (r.y + baseY) << 10 | r.x + baseX;
+  }
+}
+// They give up.
+inline Action leaveIt() { soko.job = REST; me.last = me.T; return wait(); }
+
+// beginHaul may choose another pivot after planning. Reserve the full wrong mask
+// for every packing plan, plus moved, strikes, first and noticed in sokoExtra.
+constexpr int HAUL_EXTRA = 21 + 4 + 2 + 15;
+inline int haulRoom() {
+  const int pack = isPackCrew();
+  return (CAPACITY - HAUL_BITS - HAUL_EXTRA * pack + 31 * (!pack && !me.wrong) - 20 * frees - 5 * (pieces - frees) - 8 * me.size) / moveBits(pieces);
+}
 // Plans for the pieces as they are now, with the ants at from[], which stays. All four get the same legs. What does not fit is planned later. A leg
 // is a move and how many times. A look: 1 at all pieces, or 2 + the one that the looks before it say too little about.
 inline bool planHaul() {
@@ -439,7 +575,7 @@ inline bool planHaul() {
   const int before = who;
   copy(start, from);
   copy(was, pose);
-  const bool known = findSlots();
+  const bool pack = isPackCrew(), known = pack || findSlots();
   const int pins = pieces - frees;
   if ((!known && !pins) || soko.plans++ > 30) return false;  // or they go round in circles
   dive = 0;
@@ -447,7 +583,7 @@ inline bool planHaul() {
   for (bans = 0; bans < 64;) {
     int steps = known ? nextMoves(from[0]) : -1;
     if (steps < 0 && pins) steps = openUp(from[0]);
-    const int fit = (CAPACITY - HAUL_BITS + 31 * !me.wrong - 20 * frees - 5 * pins - 8 * me.size) / moveBits(pieces);
+    const int fit = haulRoom();
     me.legs = me.leg = me.pushed = 0;
     if (steps < 0) break;
     if (!steps) chain[steps++] = LOOK;            // at piece 0, that is, at all
@@ -539,16 +675,27 @@ inline bool beginHaul() {
     from[slotOf(id)] = (me.y + near[i].v) * S + me.x + near[i].u;
   from[me.slot = slotOf(me.id)] = me.y * S + me.x;
   if (!pack) me.noticed = 0;
-  for (int i : upTo{pack ? 1 : IDEAS}) {
-    const int idea = pack ? 0 : (i + me.epoch) % IDEAS;
-    if (!findPieces(idea)) continue;
+  vague = pack && __builtin_popcount(pivots()) > 1;
+  const int twice = pack && !vague && (soko.strikes & 3) == 2 ? GUESSES : 0;
+  for (int j : upTo{twice + (pack ? GUESSES : IDEAS)}) {
+    const int i = j >= twice ? j - twice : j, idea = pack ? i : (i + me.epoch) % IDEAS;
+    prelude = j < twice;
+    if (pack ? me.wrong >> i & 1 || !loadPack(i) : !findPieces(idea)) continue;
     if (!pack) {
       if (pieces > 1 || !frees) { if (i) break; }
       else if (me.wrong >> idea & 1) continue;
       if (small && me.slot) { soko.crates = 1; return true; }
     }
     if (!planHaul()) continue;
-    me.trail = 1; soko.how = idea; soko.job = PUSHING; noted(wait());
+    if (pack) {                                   // they take it that it has moved like that, and all that is open then is the idea
+      // Rotate the four pivot bits so the planned pivot comes first. A failed
+      // search for a different pivot is no evidence against that pivot.
+      const int possible = pivots() * 17 >> (i & 3) & 15;
+      soko.first = soko.first + i & 3;
+      me.wrong = (15 ^ possible) * 0x111111;
+      if (i > 3) { soko.moved += ASTRAY[i / 4] << 16; if (soko.moved >> 16 >= ANGLES) soko.moved -= ANGLES << 16; }
+    }
+    me.trail = 1; soko.how = pack ? 0 : idea; soko.job = PUSHING; noted(wait());
     return setOff(me.T + 1);
   }
   if (pack || !(me.wrong & ~LEFTIES)) return false;
@@ -563,7 +710,17 @@ inline bool fits() {
   // Behind a gate that opens there may be more pieces, and nobody has them on the map yet.
   for (int i : upTo{pieces > frees || isPackCrew() ? 25 : 0}) if (const int x = me.x - 2 + i % 5, y = me.y - 2 + i / 5; !floorAt(x, y) && (isPackCrew() ? view[i / 5][i % 5] == Object::BlockA : crateAt(x, y))) crateNow[y][x] = true;
   body = part[who];
+  unsigned char was[25];                          // where loadPack() has only guessed that there is floor, there may be anything
+  for (int i : upTo{25}) {
+    auto &t = grid[me.y - 2 + i / 5][me.x - 2 + i % 5];
+    // A missing obstacle invalidates the depot's reconstruction, even off the targets.
+    // The keeper seats around the depot are also marked as walls, but can be empty.
+    if (isPackCrew() && t == WALL && view[i / 5][i % 5] == Object::Empty && !by(me.x - 2 + i % 5, me.y - 2 + i / 5, me.sx, me.sy, 2)) me.why = NO_ROUTE;
+    was[i] = t;
+    if (isPackCrew() && t & HIDDEN && view[i / 5][i % 5] != Object::Empty) { t = WALL; crateNow[me.y - 2 + i / 5][me.x - 2 + i % 5] |= view[i / 5][i % 5] == Object::BlockA; }
+  }
   const bool good = asExpected();
+  for (int i : upTo{25}) grid[me.y - 2 + i / 5][me.x - 2 + i % 5] = was[i];
   wipe(crateNow);
   lay(pose[who], true);
   return good;
@@ -585,6 +742,7 @@ inline bool keepHinge(int i, int end, bool sure) {
 // Which end does piece i turn about?
 inline int endOf(int i) { return pose[i] / ANGLES != endTile(bar[i], 0, 0); }
 inline Action failHaul(bool stalled = false) {
+  if (isPackCrew()) return failPack(stalled && !me.pushed);
   int was[MOST_PIECES], right = 0;
   copy(was, pose);
   if (pieces > frees && !fits()) {                // the bars may be of the other kind, see hinged()
@@ -642,14 +800,15 @@ inline Action failHaul(bool stalled = false) {
 // Is there more to see now that a gate has been turned, and can the map keep how all is?
 
 inline Action haul() {
-  if (soko.job == PUSHING) for (int i : upTo{nears}) if (nearSoko[i].job == REST && !lodger(i)) soko.job = REST;
+  if (soko.job == PUSHING) for (int i : upTo{nears}) if (nearSoko[i].job == REST && !lodger(i) && !isPackCrew()) soko.job = REST;
   if (soko.job != PUSHING) return wait();
-  if (!openMap() || !findPieces(soko.how)) { soko.job = REST; return wait(); }
+  if (!openMap() || !(isPackCrew() ? loadPack(0) : findPieces(soko.how))) { soko.job = REST; return wait(); }
   const int at = me.cy * S + me.cx, here = me.y * S + me.x, m = moveOf(me.leg), len = soko.len[me.leg];
   for (int i : upTo{pieces}) pose[i] = i < frees ? soko.at[i] + (me.box.y * S + me.box.x) * ANGLES : began[i] / ANGLES * ANGLES + soko.at[i];
   who = soko.stand[me.leg] >> 3;
   for (int i : upTo{4}) { from[i] = at + soko.place[i] - HALF; to[i] = at + soko.place[4 + i] - HALF; }
   if (pose[who] / ANGLES != at && !shove(who, m)) return failHaul();  // the last push worked
+  for (int i : upTo{nears}) if (isPackCrew() && near[i].s.phase == SOKO && nearSoko[i].job == MEET) { failPack(); me.noticed = 2; return wait(); }  // and whoever saw it knows better
   setDown(who);
   bool next = !me.begun && me.pushed >= len;
   if (me.begun) {
@@ -664,7 +823,7 @@ inline Action haul() {
     }
   }
   if (!fits()) return failHaul();
-  if (me.T > me.last + STUCK) return failHaul(m < TURN && !me.begun);
+  if (me.T > me.last + (isPackCrew() ? STUCK / 2 : STUCK)) return failHaul(m < TURN && !me.begun);
   if (next) {
     copy(from, to);
     if (me.pushed >= len) { me.pushed = 0; me.leg++; }
@@ -688,11 +847,11 @@ inline Action haul() {
       for (int k : upTo{4}) if (here + stepTo(k) == path[1]) return walk(k);
       return wait();
     }
-    if (now == LOOK) { if (me.leg + 1 == me.legs) soko.job = SOLVED; return wait(); }
+    if (now == LOOK) { if (me.leg + 1 == me.legs) { soko.job = SOLVED; if (isPackCrew()) { noteMoved(); if (soko.moved >> 16) sift(); me.last = me.T; if (soko.strikes >= FED_UP && pieces < 2) return leaveIt(); } } return wait(); }
     const int place = dance.to[me.slot];
     if (now >= TURN) return place < 2 ? move("NESW"[me.fill]) : wait();
     me.slot = place; me.begun = 0;
-    if (here == to[place] && !(me.T & 1)) return wait();  // paint first: if only some of them push, that can turn the piece
+    if (here == to[place] && !(me.T & 1) && !isPackCrew()) return wait();  // paint first: if only some of them push, that can turn the piece
   }
   return here == to[me.slot] ? pushCycle(now + 2 & 3) : failHaul();
 }

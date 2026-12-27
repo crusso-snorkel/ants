@@ -54,7 +54,7 @@ inline bool markWays(int k, Tiles &to) {
     int d = pushDir(route.stand[l] / 4);
     if (l && route.stand[l] != route.stand[l - 1] && rehearse(s, x, y, s.group(route.stand[l - 1]), s.group(route.stand[l])))
       for (int i : upTo{4}) for (int t = 0; t <= dance.length; t++) to[dance.at[i][t] / S][dance.at[i][t] % S] = true;
-    for (int j : upTo{route.len[l]}) { x += DX[d]; y += DY[d]; sweep(s, x, y); }
+    for (int j = route.len[l]; j--;) { x += DX[d]; y += DY[d]; sweep(s, x, y); }
   }
   const int *e = s.group(route.stand[route.legs - 1])[1];
   endX_[k + 1] = x + e[0]; endY_[k + 1] = y + e[1];
@@ -168,7 +168,7 @@ inline int layPacks(int want) {
     to = 0;
     for (int e = from + 1; e <= whole_.crates; e++) {
       packs_[j + 1] = Pack{};
-      if (e < whole_.crates) { if (j == MOST_PACKS) continue; int n = reachFrom(endX_[e], endY_[e], j + 1, e), ok = 0; for (int i = 1; i < n && !ok; i++) if (int x = order[i] % S, y = order[i] / S; standsWell(x, y)) { int d = lastStep(x, y); packs_[j + 1] = {e, x - DX[d], y - DY[d], x, y}; trace(avoid, x - DX[d], y - DY[d]); ok = 1; } if (!ok) { BECAUSE(17); continue; } }
+      if (e < whole_.crates) { if (j == MOST_PACKS) continue; int n = reachFrom(endX_[e], endY_[e], j + 1, e), ok = 0; for (int i = 1; i < n && !ok; i++) if (int x = order[i] % S, y = order[i] / S; standsWell(x, y)) { int d = lastStep(x, y); packs_[j + 1] = {e, x - DX[d], y - DY[d], x, y}; trace(avoid, x - DX[d], y - DY[d]); ok = 1; } if (!ok) { (void)BECAUSE(17); continue; } }
       if (!layPack(j, from, e)) { if (to) break; continue; }
       to = e; best = packs_[j + 1];
     }
@@ -414,12 +414,12 @@ inline Action depot() {
     State &o = near[i].s;
     if (o.epoch != me.epoch || o.phase == HALT || o.phase == LOST) continue;
     if (o.phase == DEPOT && o.why) me.why = NO_ROUTE;
-    if (me.family == PIANO && !me.noticed && !fixed && ex.role != CARRY && o.phase == LATE && o.trail) {
+    if (me.family == PIANO && !me.noticed && !fixed && ex.role != CARRY && ((o.phase == LATE && o.trail) || o.phase == SOKO)) {
       if (o.frame == me.frame) { me.sx = o.sx; me.sy = o.sy; } return goLate(1);
     }  // the host has failed. Everyone passes it on, and asks for a reset
     if (o.frame == me.frame) {
       if (o.act == STAY && (me.x + near[i].u != o.x || me.y + near[i].v != o.y) && !fixed) me.errors = 1;
-      if (o.phase == DEPOT && nx[i].site > ex.site && !me.frame && ex.role != HOST) takeSite(nx[i]);
+      if (o.phase == DEPOT && (nx[i].site > ex.site || (nx[i].role == HOST && me.family == PIANO && nx[i].ready)) && !me.frame && ex.role != HOST) takeSite(nx[i]);
       continue;
     }
     stranger = true;

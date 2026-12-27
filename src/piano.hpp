@@ -170,7 +170,7 @@ inline bool shove(int c, int m, bool mark = false, int with = ~0) {
     }
     for (int o : upTo{pieces}) if (auto &f = force[o]; f[3]) {
       const bool flat = steps(f[0], 0) >= steps(f[1], 0);
-      good &= !(o < frees ? f[!flat] : f[2]) == 0;
+      good &= (o < frees ? f[!flat] : f[2]) != 0;
       how[o] = o >= frees ? f[2] > 0 ? TURN : BACK : flat ? f[0] > 0 ? 1 : 3 : f[1] > 0 ? 2 : 0;
       list[n++] = o;
     }
@@ -182,12 +182,14 @@ inline bool shove(int c, int m, bool mark = false, int with = ~0) {
 // Every tile that it needs on the way, from the pivot at the end.
 inline Mask &pathOf(int pose, int m) { return m < TURN || m == LOOK ? maskOf(pose) : sweepOf((m == TURN ? pose : turned(pose, m)) % ANGLES); }
 // Can the piece that is laid down do m? hit(tile, from the pivot): asked for everything that it strikes. For a turn the force on that is at
-// right angles to the second number.
-template <class Hit> bool canMove(int pose, int m, Hit hit) {
+// right angles to the second number. k = 0: with a tile more on all sides.
+template <class Hit> bool canMove(int pose, int m, Hit hit, int k = 4) {
   Mask &over = pathOf(pose, m);
   for (int i : upTo{over.n}) {
-    const int t = pose / ANGLES + stepTo(m) + over.at[i];
-    if ((unsigned)t >= S * S || (on(solid, t) && !on(crateNow, t) && !hit(t, over.at[i]))) return false;
+    for (int j = k; j < 5; j++) {                 // the last one is the tile itself
+      const int t = pose / ANGLES + stepTo(m) + over.at[i] + stepTo(j);
+      if ((unsigned)t >= S * S || (on(solid, t) && !on(crateNow, t) && !hit(t, over.at[i]))) return false;
+    }
   }
   return true;
 }

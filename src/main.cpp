@@ -37,15 +37,45 @@ Action roam() {
   for (int i = 0; i < 4 && me.act == STAY; i++) walk((dice + i) & 3);
   return finish(acted());
 }
+constexpr int MOST_INSIDE = 16;                   // no wall inside the board is longer, in tiles
 // Without a map or a plan of use: agrees if there is a crew, and stays out of the way of crates.
 Action stand(bool agrees) {
   if (me.family == PIANO && me.phase == LATE && !me.box.w) {
-    int ax = 0, ay = 0, hot = 0, best = -999, bd = -1;
-    for (int i : upTo{nears}) if (near[i].s.phase != LATE) { ax += near[i].u; ay += near[i].v; hot = 1; }
-    if (!hot && by(me.x, me.y, me.sx, me.sy, 6)) { ax = me.sx - me.x; ay = me.sy - me.y; hot = 1; }
-    for (int v : upTo{5}) for (int u : upTo{5}) if (!hot && view[v][u] == Object::BlockA) { ax += u - 2; ay += v - 2; hot = 1; }
-    if (hot) for (int d : upTo{4}) if (view[2 + DY[d]][2 + DX[d]] == Object::Empty)
-      if (int sc = -(DX[d] * ax + DY[d] * ay) * 2 - (d == (me.dir ^ 2)); sc > best) { best = sc; bd = d; }
+    // One that is not needed walks to the wall around the board, for there it is in nobody's way, and stays. Walls inside look just like it, but they end
+    // soon: me.noticed counts the steps straight on along one. It gets out of the way of pieces and of whoever is at work, only
+    // from a piece into a corridor, and all agree every now and then, whatever they do.
+    if (!(me.T & 15) && agrees) return finish(done());
+    int ax = 0, ay = 0, bx = 0, by_ = 0, near_ = 0, best = -9999, bd = -1;
+    auto wall = [](int u, int v) { return u >= 0 && v >= 0 && u < 5 && v < 5 && view[v][u] == Object::Wall; };
+    auto tight = [&](int u, int v) { return ((wall(u - 1, v) || wall(u - 2, v)) && (wall(u + 1, v) || wall(u + 2, v))) || ((wall(u, v - 1) || wall(u, v - 2)) && (wall(u, v + 1) || wall(u, v + 2))); };
+    auto flee = [&](int u, int v, int much) { if (u) ax += u > 0 ? much : -much; if (v) ay += v > 0 ? much : -much; near_ = 1; };
+    for (int i : upTo{nears}) if (near[i].s.phase != LATE) flee(near[i].u, near[i].v, 6);
+    for (int i : upTo{25}) {
+      if (view[i / 5][i % 5] == Object::BlockA) { flee(i % 5 - 2, i / 5 - 2, 1); bx += i % 5 - 2; by_ += i / 5 - 2; }
+      if (ground[i / 5][i % 5] == Tile::Target) flee(i % 5 - 2, i / 5 - 2, 1);
+    }
+    if (near_) for (int i : upTo{25}) if (wall(i % 5, i / 5)) flee(i % 5 - 2, i / 5 - 2, 2);  // not into a dead end
+    const int across = !bx && !by_ ? -1 : steps(bx, 0) > steps(by_, 0);  // the ways past a piece, 0: east and west, for whoever runs ahead of it ends up where it goes
+    const int home_ = roll(me.id) >> 30, in = tight(2, 2);
+    int &along = me.noticed, side = -1;
+    for (int d : upTo{4}) if (wall(2 + DX[d], 2 + DY[d]) && (side < 0 || d == home_)) side = d;
+    if (near_ || side < 0) along = 0;
+    else if (along < MOST_INSIDE) {
+      int d = side + (me.id & 1 ? 1 : 3) & 3;
+      auto shut = [&](int d) { return view[2 + DY[d]][2 + DX[d]] != Object::Empty; };
+      if (wall(2 + DX[d], 2 + DY[d]) || (!in && tight(2 + DX[d], 2 + DY[d]))) { along = 0; if (d = side ^ 2; shut(d)) d = me.dir ^ 2; }  // a corner, or a corridor
+      else if (shut(d)) d ^= 2;
+      along++;
+      return finish(walk(d));
+    }
+    for (int d : upTo{4}) {
+      const int u = 2 + DX[d], v = 2 + DY[d];
+      const bool narrow = !in && tight(u, v);
+      if (view[v][u] != Object::Empty || ground[v][u] > ground[2][2]) continue;  // and never onto the goals
+      const bool past = across >= 0 && d % 2 != across && (me.T / 8 + me.id) % 3;  // one way until that is shut, and then the other, and now and then ahead, for it may stand between its arms
+      const int sc = (past ? 200 + 100 * (d == me.dir) : -4 * (DX[d] * ax + DY[d] * ay) + 6 * (d == home_) - 9 * (d == (me.dir ^ 2))) + (roll(me.id * 17 + me.T / 8 * 5 + d) >> 29) - 500 * narrow;
+      if (sc > best) { best = sc; bd = d; }
+    }
     if (bd >= 0) return finish(walk(bd));
   } else if (openMap()) backOff();
   return finish(agrees && me.act != WALK ? done() : acted());

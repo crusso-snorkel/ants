@@ -140,7 +140,7 @@ inline bool planAll(Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
         int d = pushDir(route.stand[l] / 4);
         if (l && route.stand[l] != route.stand[l - 1] && rehearse(s, x, y, s.group(route.stand[l - 1]), s.group(route.stand[l])))
           for (int i : upTo{4}) for (int t = 0; t <= dance.length; t++) avoidTile(dance.at[i][t] % S, dance.at[i][t] / S, 0);
-        for (int j : upTo{route.len[l]}) { x += DX[d]; y += DY[d]; sweep(); }
+        for (int j = route.len[l]; j--;) { x += DX[d]; y += DY[d]; sweep(); }
       }
       const int *end = s.group(route.stand[route.legs - 1])[1];
       x0 = x + end[0]; y0 = y + end[1];

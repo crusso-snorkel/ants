@@ -208,7 +208,7 @@ inline bool seatAt(int x, int y) {
 inline int freeSeat() {
   int best = -1, most = -1;
   auto used = [&](int a, int b) { return (inView(a, b) && (seenAt(a, b) == Object::Wall || seenAt(a, b) == Object::BlockA)) || seatAt(a, b); };
-  for (int i : upTo{18}) if (int x = me.x + SEATS[i][0], y = me.y + SEATS[i][1]; !used(x, y))
+  for (int k : upTo{18}) if (int i = me.family == PIANO ? (k + 14) % 18 : k, x = me.x + SEATS[i][0], y = me.y + SEATS[i][1]; !used(x, y))
     if (int n = reach(me.x, me.y, [&](int a, int b) { return (all_[b][a] & 7) == FLOOR && by(a, b, me.x, me.y, 9) && (a != x || b != y) && !used(a, b); }); n > most) { most = n; best = i; }
   return best;
 }
@@ -421,8 +421,7 @@ inline Action host() {
     if (piano || (!missing && !ex.outs) || (me.T - me.last > PATIENCE && (!missing || count(me.present) >= 6))) {
       if (ex.cell) { if (piano && idle >= 0 && seat < 0) me.why = NO_ROUTE; return idle >= 0 && seat >= 0 ? give() : wait(); }
       ex.ready = 1; ex.team = piano ? 0 : me.present; ex.step = ex.packs = ex.crew = ex.gone = ex.seat = 0;
-      if (piano) { wipe(ex.outX); wipe(ex.outY); }
-      forget(); me.last = me.T; return wait();
+            forget(); me.last = me.T; return wait();
     }
     if (!missing || idle < 0) return wait();
     collect(); planTrip(true, true);
@@ -449,6 +448,7 @@ inline bool answer();
 inline Action keep() {
   if (answer()) return wait();
   int h = hostInSight();
+  if (h >= 0 && me.family == PIANO && nx[h].ready && nx[h].step == 3) return done();
   if (h >= 0 && nx[h].cell && within(nx[h], ex)) {
     Extra &c = nx[h];
     if (!within(ex, c) && covers(h, c)) {          // it has everything of its part: my cell shrinks
@@ -457,7 +457,7 @@ inline Action keep() {
       ex.full = 0;
       store();                                     // the host has checked that the rest fits
     }
-  } else if (!ex.full && h >= 0 && (!nx[h].ready || (me.family == PIANO && nx[h].order == MAIL))) absorb(KEEPER_BITS);
+  } else if (!ex.full && h >= 0 && !nx[h].ready) absorb(KEEPER_BITS);
   bool in = atSite(2);
   int close = h >= 0 && nx[h].ready && nx[h].order == POST && near[h].s.plan.parks;  // still here: a pusher, whose pack is beside the host
   Action a = close ? toSite(1) : goTo(ex.px + SEATS[ex.seat][0] - baseX, ex.py + SEATS[ex.seat][1] - baseY);
@@ -552,11 +552,11 @@ inline Action idle() {
       if (k >= 0 && o.order == POST && near[h].s.box.w && !(o.gone >> k & 1)) {
         unlay(); readCode(near[h], raw);
         me.box = near[h].s.box; me.size = near[h].s.size; me.hash = near[h].s.hash; me.whole = 1;
-        me.sx = ex.px; me.sy = ex.py; me.frame |= 64; me.phase = SOKO; me.slot = k; me.trail = 0; me.wrong = me.noticed = 0;
-        soko = Soko{}; soko.job = MEET; soko.since = me.last = me.T; ex = Extra{};
+        me.sx = ex.px; me.sy = ex.py; me.frame |= 64; me.phase = SOKO; me.slot = k; me.trail = 0; me.wrong = o.look > 3 ? 0xFFFFFE : 0xFFFFF0; me.noticed = 0;
+        soko = Soko{}; soko.job = MEET; soko.moved = 128 | 128 << 8; soko.first = o.look & 3; soko.since = me.last = me.T; ex = Extra{};
         return wait();
       }
-      if (!o.step || k >= 0) { if (k >= 0) me.noticed = 1; ex.full = 0; return o.step == 2 ? done() : toSite(1); }
+      if (!o.step || k >= 0) { if (k >= 0) me.noticed = 1; ex.full = 0; return o.step == 3 ? done() : atSite(0) ? walk((me.id + me.T) & 3) : toSite(k < 0 || o.step == 4 ? 1 : 2); }
       ex.full = me.present = 1;
     } else {
       if (o.ready) me.present = 1;                 // tells the others that everyone is wanted at the depot
@@ -571,7 +571,11 @@ inline Action idle() {
         }
         return wait();
       }
-      if (!o.complete || o.ready) ex.full = 0; else if (!me.present) ex.full = 1;
+      if (!o.complete || o.ready) {
+        int free = 0, loads = 0;                   // enough others wait for orders, and some cannot get in with what they bring
+        for (int i : upTo{nears}) if (friendly(i)) { free += nx[i].role == FREE && near[i].s.id < me.id; loads += nx[i].role == HOME; }
+        ex.full = piano && !o.ready && !mine && free > 2 && loads > 2;
+      } else if (!me.present) ex.full = 1;
     }
   }
   bool asked = false;                              // someone on the way home may be stuck behind me

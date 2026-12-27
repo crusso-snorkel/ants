@@ -118,7 +118,7 @@ inline int findPlaces(int n) {
   for (int skip = me.epoch % 4; skip >= 0; skip--) for (int margin = 2, left = skip; margin > 0; margin--) {
     avoidNothing();
     for (int c : upTo{crates}) for (int i : upTo{shapes[c].n}) avoidTile(homeX[c] + shapes[c].x[i], homeY[c] + shapes[c].y[i], margin);
-    for (int tries : upTo{12}) {
+    for (int tries = 12; tries--;) {
       found = pick(0, n, true, places);
       if (!found) break;
       if (found == n && left-- <= 0) return n;

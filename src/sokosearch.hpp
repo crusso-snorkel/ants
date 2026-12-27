@@ -8,7 +8,7 @@ static int startX[MAX_CRATES], startY[MAX_CRATES],  // where the crates stand wh
     wanted,                                        // if not 0: one of these at home is enough, and the others only have to have a way there
     lap, stuck[64],                                // the round at hand, see nextStep(); who was left where each of the last rounds first got stuck
     total, tries,                                  // for all searches together: how many more states, and steps
-    budget, heapUsed, heapSize, addedSize;         // how many more states to look at; bytes
+    budget, heapUsed, heapSize, addedSize, reserved;  // reserved: so much at the front stays, see parsePacking(); how many more states to look at; bytes
 
 // ---- What is a crate? ----
 // Crates that touch look like one, and nobody may have seen all of their tiles. Goals show what shapes there are. So all crate tiles
@@ -192,12 +192,14 @@ inline bool need(int bytes, bool grown) {
   heapUsed += bytes;
   while (heapUsed > heapSize) {
     long page;
-    if (!grown || heapSize == HEAP || (page = __builtin_wasm_memory_grow(0, 32)) == -1) return false;
-    if (!addedSize) heap = added = (unsigned char *)(page << 16);
-    heapSize = addedSize += 2 << 20;
+    if (!grown || addedSize == HEAP || (page = __builtin_wasm_memory_grow(0, 32)) == -1) return false;
+    if (!addedSize) added = (unsigned char *)(page << 16);
+    addedSize += 2 << 20;
+    heap = added + reserved; heapSize = addedSize - reserved;
   }
   return true;
 }
+inline void openHeap() { heap = added + reserved; heapSize = addedSize - reserved; heapUsed = 0; }
 // The four places of a leg: makes sure that group() knows them. Returns crate, side and group.
 inline int useLeg(int i) {
   const int stand = soko.stand[i];

@@ -18,7 +18,7 @@ keeps const and does not choose letters again: the compiled program must be the 
 """
 import argparse, collections, functools, heapq, json, pathlib, re, string, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-LIMIT, BUDGET, MOST_PAGES = 100_000, 88_779, 12    # the kit's; ours for mazes, Sokoban and Piano, to be raised for the next family. Beyond 16 pages the kit's engine leaves its fast path
+LIMIT, BUDGET, MOST_PAGES = 100_000, 100_000, 12    # the kit's; ours for mazes, Sokoban and Piano, to be raised for the next family. Beyond 16 pages the kit's engine leaves its fast path
 LONGEST = 48                                       # tokens in one run that gets a name, see squeeze()
 RARE = 40                                          # see counted()
 NAMED, OFTEN = {}, 11                              # see direct()

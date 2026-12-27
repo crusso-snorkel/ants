@@ -13,7 +13,7 @@ struct Extra {
   int tx, ty, wx, wy, legs, at;                    // trip: its centre, next corner, the way there, legs done
   int order, who, outs, complete, ready;
   int step, packs, team, crew, gone;               // hand-out: posters done, number of packs, sets of IDs: all, the pushers, the bearers
-  unsigned char leg[MOST_ROUTE], outId[MOST_OUTS], outX[MOST_OUTS], outY[MOST_OUTS];  // leg: direction + 4 * length
+  unsigned char leg[MOST_ROUTE], outId[MOST_OUTS], outX[MOST_OUTS], outY[2 * MOST_OUTS];  // leg: direction + 4 * length
 };
 template <class IO> constexpr void extra(IO &io, State &s, Extra &x) {
   auto byte = [&](unsigned char &v, int n) { int w = v; io(w, n); v = w; };
@@ -36,7 +36,7 @@ template <class IO> constexpr void extra(IO &io, State &s, Extra &x) {
     io(x.order, 3); io(x.who, idBits); io(x.complete, 1); io(x.ready, 1);
     if (x.ready) {
       io(x.step, 4);
-      if (s.family == PIANO) { for (int i : upTo{4}) byte(x.outId[i], 6); io(x.team, 16); io(x.packs, 6); io(x.crew, 1); io(x.gone, 4); for (int i : upTo{16}) { byte(x.outX[i], 8); if (i < 8) byte(x.outY[i], 8); } }
+      if (s.family == PIANO) { for (int i : upTo{4}) byte(x.outId[i], 6); io(x.team, 16); io(x.packs, 6); io(x.crew, 2); io(x.gone, 4); io(x.tx, 6); io(x.look, 3); io(x.at, 7); io(x.outs, 5); for (int i : upTo{16}) byte(x.outX[i], 8); for (int i : upTo{32}) byte(x.outY[i], 8); for (int i = 0; i < 3 * x.outs && i < MOST_ROUTE; i++) byte(x.leg[i], 8); }
       else { io(x.packs, 4); io(x.team, IDS); io(x.crew, IDS); io(x.gone, IDS); }
     } else {
       io(x.outs, 5);
@@ -44,7 +44,7 @@ template <class IO> constexpr void extra(IO &io, State &s, Extra &x) {
     }
   }
   bool trip = x.role == OUT || x.role == WORK || x.role == CARRY || (x.role == HOME && !x.docked);
-  if (trip || (x.role == HOST && (x.order == GO || x.order == POST))) {
+  if (trip || (x.role == HOST && (x.order == GO || (x.order == POST && s.family != PIANO)))) {
     place(x.tx, x.ty);
     io(x.legs, 6);
     for (int i = 0; i < x.legs && i < MOST_ROUTE; i++) byte(x.leg[i], 7);

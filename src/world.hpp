@@ -30,6 +30,7 @@ constexpr int PATIENCE = 1000;                    // then the host leaves with t
 // Mazes are the only boards with single-crate pushing that have more than four ants.
 inline bool isMaze() { return me.family == SOLIDS && (me.roster >> 4); }
 inline bool isPackCrew() { return me.family == PIANO && (me.frame & 64); }
+inline int behind() { return isPackCrew() ? me.pushed % 3 : 0; }  // how far back a pusher has painted, see pushCycle()
 
 
 inline void look() {
@@ -84,7 +85,7 @@ inline void settle() {
     // Here last means: not stuck. For a host and for whoever holds a pack it is a clock that walking must not turn back.
     if ((me.phase == EXPLORE && !me.plan.pack) || (me.phase == DEPOT && ex.role != HOST)) me.last = me.T;
     if (me.phase == CREW || soko.job == PUSHING) me.sync = 0;
-  } else if (act == PUSH && foot + 1 != me.foot) {
+  } else if (act == PUSH && sense(-behind() * DX[k], -behind() * DY[k]).paint + 1 != me.foot) {
     me.x += DX[k]; me.y += DY[k]; me.cx += DX[k]; me.cy += DY[k];
     me.pushed++; me.last = me.T;
   } else if (act == RESET && foot == VOTE) {

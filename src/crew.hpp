@@ -8,11 +8,13 @@ constexpr int STUCK = 64;  // turns without a successful push before a pusher gi
 // Odd turns: make the paint underfoot differ from the paint under the crate tile ahead.
 // Even turns: push. Then the paint underfoot tells whether the push worked. No other signal is needed:
 // a crate moves only if all four push, so all four count the same pushes.
+// Crews of a large packing: paint, and then three pushes, for the paint is still in sight two tiles behind.
 inline Action pushCycle(int side) {
   int k = pushDir(side), ahead = sense(DX[k], DY[k]).paint;
-  if (me.T & 1) return foot == ahead ? paint(ahead == 1 ? 2 : 1) : wait();
-  if (foot == ahead) return wait();
-  me.act = PUSH; me.dir = k; me.foot = foot + 1;
+  const int p = behind();
+  if (isPackCrew() ? !p && me.T == me.last : me.T & 1) return foot == ahead ? paint(ahead == 1 ? 2 : 1) : wait();
+  if (!p && foot == ahead) return wait();
+  me.act = PUSH; me.dir = k; me.foot = sense(-p * DX[k], -p * DY[k]).paint + 1;
   return move("NESW"[k]);
 }
 

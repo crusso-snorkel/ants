@@ -285,7 +285,7 @@ static void sokoban() {
     s.phase = SOKO; s.family = pick(2); s.T = pick(1 << 15); s.frame = pick(IDS); s.act = pick(4); s.dir = s.act ? pick(4) : 0; s.rivals = s.act == WALK ? pick(1 << 24) : 0;
     s.foot = s.act == PUSH ? pick(16) : 0; s.sync = pick(8); s.epoch = pick(16); s.sx = pick(1024); s.sy = pick(1024); s.errors = pick(4); s.roster = pick(1 << 30); s.last = pick(1 << 15); s.trail = pick(2);
     if (pick(4)) { s.box = {pick(1024), pick(1024), 1 + pick(255), pick(256)}; s.hash = pick(1 << 20); s.whole = pick(2); s.size = pick(3) ? pick(MAP_BYTES + 1) : MAP_BYTES; }
-    Soko k{pick(4)}, l{}; k.plans = n < 26 ? n : pick(32);
+    Soko k{}, l{}; k.job = pick(4); k.plans = n < 26 ? n : pick(32);
     if (k.job == PUSHING && CAPACITY - SOKO_BITS - 8 * s.size < legBits(MAX_CRATES)) k.job = REST;  // planLegs() makes no plan of no legs
     if (k.job != PUSHING) k.crates = pick(MAX_CRATES + 1);
     else k.how = pick(256);

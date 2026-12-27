@@ -49,7 +49,7 @@ struct Coder {
   unsigned low = 0, range = ~0, value = 0;
   int at = 0;
   bool encoding, full = false;
-  explicit Coder(bool e) : encoding(e) { if (!e) for (int i : upTo{4}) value = value << 8 | next(); }
+  explicit Coder(bool e) : encoding(e) { if (!e) for (int i = 4; i--;) value = value << 8 | next(); }
   unsigned next() { return at < codeSize ? code[at++] : 0; }
   void put(unsigned b) { if (at < MAP_BYTES) code[at++] = b; else full = true; }
   int bit(int b, unsigned one) {                  // one: the chance of a 1, out of 65536
