@@ -553,10 +553,12 @@ inline Action idle() {
         unlay(); readCode(near[h], raw);
         me.box = near[h].s.box; me.size = near[h].s.size; me.hash = near[h].s.hash; me.whole = 1;
         me.sx = ex.px; me.sy = ex.py; me.frame |= 64; me.phase = SOKO; me.slot = k; me.trail = 0; me.wrong = o.look > 3 ? 0xFFFFFE : 0xFFFFF0; me.noticed = 0;
-        soko = Soko{}; soko.job = MEET; soko.moved = 128 | 128 << 8; soko.first = o.look & 3; soko.since = me.last = me.T; ex = Extra{};
+        soko = Soko{}; soko.job = MEET; soko.moved = 128 | 128 << 8; soko.first = o.look & 3;
+        if (o.crew == INSPECT) { soko.first = k; me.wrong = INSPECTION; }
+        soko.since = me.last = me.T; ex = Extra{};
         return wait();
       }
-      if (!o.step || k >= 0) { if (k >= 0) me.noticed = 1; ex.full = 0; return o.step == 3 ? done() : atSite(0) ? walk((me.id + me.T) & 3) : toSite(k < 0 || o.step == 4 ? 1 : 2); }
+      if (!o.step || k >= 0) { if (k >= 0) me.noticed |= 1; ex.full = 0; return o.step == 3 ? done() : atSite(0) ? walk((me.id + me.T) & 3) : toSite(k < 0 || o.step == 4 ? 1 : 2); }
       ex.full = me.present = 1;
     } else {
       if (o.ready) me.present = 1;                 // tells the others that everyone is wanted at the depot
@@ -582,7 +584,7 @@ inline Action idle() {
   for (int i : upTo{nears}) { asked |= nx[i].role == HOME; if (!piano && nx[i].role == FREE && friendly(i) && near[i].s.present) { me.present = 1; ex.full = 0; } }
   // Nothing to explore: out of the way of those who come home, but back every now and then for news.
   if (ex.full && !mine && ((piano && me.present) || ((me.T >> 5) + me.id) % 4)) {
-    if (piano && me.present && (!atSite(4) || waited() > 80)) { me.sx = ex.px; me.sy = ex.py; return goLate(1); }
+    if (piano && me.present && (!atSite(4) || waited() > 80)) return goLate(1);
     if (asked) return walk((me.id + me.T / 5 * 3) & 3);
     return towards(search(me.x, me.y, [](int x, int y) { return (grid[y][x] & 3) != WALL && !antAt(x, y) && !(inView(x, y) && (seenAt(x, y) == Object::Wall || crateAt(x, y))); }, [](int x, int y) { return !by(x + baseX, y + baseY, ex.px, ex.py, 4); }));
   }

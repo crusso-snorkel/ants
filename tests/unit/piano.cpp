@@ -793,7 +793,154 @@ static void pushed() {
   lodge = 0; me = State{}; soko = Soko{}; opened = false;
   printf("piano: pieces that others push, bars askew, and a fifth ant\n");
 }
+// A fresh call to step(), with the same memory boundary as games().
+static void freshTurn(int id) {
+  current = id; grownPages = addedSize = forms = lodge = 0; added = nullptr;
+  me = State{}; soko = Soko{}; ex = Extra{}; opened = changed = moved = false;
+  baseX = baseY = nears = 0; wipe(grid);
+  for (auto &t : tiles) t = FakeTile{};
+  tiles[12].object = 4; tiles[12].ant = id;
+}
+static void packingReset() {
+  // The depot is away from everyone's start. Post a short inspection trip,
+  // let all four finish it, then expire the host at the next vote.
+  constexpr int depotAt = MID + 12, vote = 24 * WINDOW - 1;
+  freshTurn(0);
+  draw({"   ", "   ", "   "});
+  me.x = me.y = 41; baseX = baseY = depotAt - 41;
+  me.sx = me.sy = MID - baseX; me.phase = DEPOT; me.T = vote - 4;
+  ex.role = HOST; ex.ready = ex.site = 1; ex.px = ex.py = depotAt;
+  ex.step = 2; ex.order = POST; ex.crew = INSPECT;
+  for (int k : upTo{4}) ex.outId[k] = k + 1;
+  CHECK(keepMap()); finish(wait());
+  auto seeHost = [](int dx, int dy) {
+    FakeTile &t = tiles[12 - dx - 5 * dy]; t.object = 4; t.ant = 0;
+  };
+  for (int k : upTo{4}) {
+    const int id = k + 1;
+    freshTurn(id);
+    me.id = id; me.phase = DEPOT; me.family = PIANO; me.T = vote - 4; me.roster = 63;
+    me.x = depotAt + DX[k]; me.y = depotAt + DY[k];
+    me.sx = MID + 2 * DX[k]; me.sy = MID + 2 * DY[k];
+    ex.role = FREE; ex.site = 1; ex.px = ex.py = depotAt;
+    finish(wait());
+    freshTurn(id); seeHost(DX[k], DY[k]); step();
+    CHECK(isPackCrew() && me.sx == depotAt && me.sy == depotAt && me.wrong == INSPECTION);
+    freshTurn(id); step(); CHECK(soko.job == SOLVED);
+    freshTurn(id); step(); CHECK(me.phase == DEPOT && me.trail && !me.why && ex.px == depotAt);
+  }
+  // Bring the host clock up to the return. All five must actually request
+  // reset before the engine moves them to their unpainted starting squares.
+  freshTurn(0);
+  me.T = vote - 1; me.family = PIANO; me.phase = DEPOT; me.roster = 63;
+  me.x = me.y = depotAt; me.sx = me.sy = MID; ex.role = HOST;
+  finish(wait());
+  for (int i : upTo{5}) { freshTurn(i); CHECK(step() == paint(VOTE)); }
+  for (int i : upTo{5}) { freshTurn(i); tiles[12].paint = VOTE; CHECK(step() == reset()); }
+  for (int i : upTo{5}) {
+    freshTurn(i); CHECK(step() == reset());
+    CHECK(me.epoch == 1 && me.frame == i && me.x == MID && me.y == MID);
+  }
+  // Seen from the host's frame, the four starts must be distinct again.
+  for (int k : upTo{4}) {
+    freshTurn(k + 1); seeHost(2 * DX[k], 2 * DY[k]); step();
+    CHECK(!me.frame && me.x == MID + 2 * DX[k] && me.y == MID + 2 * DY[k]);
+    CHECK(me.sx == me.x && me.sy == me.y);
+  }
+}
+static void packingMeet() {
+  // Same physical possibilities, expressed with two different first pivots.
+  for (int mine : {0, 1}) for (int job : {MEET, REST}) {
+    for (int i : {1 - mine, mine}) {
+      freshTurn(i);
+      draw({"              ", "  AA      ..  ", "  AA      ..  ", "              ", "              "});
+      me.id = i; me.x = 48 + i; me.y = 43; me.T = me.last = 500;
+      me.roster = 63; me.phase = SOKO; me.frame = 64; me.wrong = i ? 0x666666 : 0xcccccc;
+      soko.first = i; soko.moved = 0x8080; soko.job = i == mine ? MEET : job;
+      CHECK(keepMap()); finish(wait());
+    }
+    freshTurn(mine);
+    auto &other = tiles[mine ? 11 : 13]; other.ant = 1 - mine; other.object = 4;
+    step();
+    CHECK(nears == 1 && soko.first == 0 && soko.job == job);
+    CHECK(me.wrong == 0xcccccc && pivots() == 3);
+  }
+  // The saved rectangle fits exactly. Its union with the 5x5 view is one tile too wide.
+  freshTurn(1);
+  me.id = 1; me.phase = SOKO; me.family = PIANO; me.frame = 64; me.T = 24 * WINDOW - 4;
+  me.x = EDGE + 1; me.y = S / 2; me.sx = S / 2; me.sy = me.y;
+  baseX = baseY = 400;
+  for (int x = EDGE; x < S - EDGE; x++) grid[me.y][x] = FLOOR;
+  CHECK(keepMap() && me.box.w == SPAN && surroundings().w == SPAN + 1);
+  finish(wait());
+  freshTurn(1); step(); CHECK(soko.job == REST && me.why == NO_ROUTE);
+  freshTurn(1); step(); CHECK(me.phase == DEPOT && !me.trail && !isPackCrew());
+  freshTurn(1); CHECK(step() == paint(VOTE));
+  freshTurn(1); tiles[12].paint = VOTE; CHECK(step() == reset());
+}
+static void collateral() {
+  // An eastward push slides the delivered square too. The moving piece
+  // immediately covers every tile vacated by its neighbour, out of view.
+  const std::vector<std::vector<std::string>> shapes_(2, std::vector<std::string>(4, "####"));
+  const std::vector<Pose> start{{46, 45, 0}, {50, 45, 0}};
+  Patch swept;
+  auto end = contact(shapes_, {false, false}, start, 0, {1, 0, 0}, [](int, int) { return false; }, swept);
+  CHECK(end.size() == 2 && end[0].x == 47 && end[1].x == 51);
+  freshTurn(1);
+  draw(std::vector<std::string>(10, std::string(21, ' ')));
+  me.x = 43; me.y = 44; me.sx = 42; me.sy = 44;
+  me.id = 1; me.T = 100; me.phase = SOKO; me.frame = 64; me.wrong = 0xfffffe;
+  soko.moved = 0x8080;
+  const Patch mover = covered(shapes_[0], start[0]), home = covered(shapes_[1], start[1]);
+  const Patch after = covered(shapes_[0], end[0]), displaced = covered(shapes_[1], end[1]);
+  for (auto [x,y] : mover) {
+    grid[y][x] |= CRATE; grid[y][x+11] |= GOAL;
+    if (inView(x,y)) tiles[12 + (y-me.y)*5 + x-me.x].object = 6;
+  }
+  for (auto [x,y] : home) {
+    CHECK(!inView(x,y) && (after.count({x,y}) || displaced.count({x,y})));
+    grid[y][x] = WALL;
+  }
+  tiles[12].paint = 1;
+  look(); opened = true;
+  CHECK(keepMap() && loadPack(0));
+  me.slot = 1; me.cx = start[0].x; me.cy = start[0].y; me.legs = 1; me.last = me.T - 1;
+  soko.job = PUSHING; soko.stand[0] = 1; soko.len[0] = 1;
+  for (int j : upTo{4}) soko.place[4+j] = HALF + (43+j-me.cy)*S + me.x-me.cx;
+  noted(wait());
+  CHECK(haul() == move('E') && me.act == PUSH && (soko.contact & 1));
+  // Finish the push and carry its evidence back through memory. No missing wall is visible.
+  soko.moved++; soko.job = SOLVED;
+  finish(wait()); freshTurn(1); step();
+  CHECK(me.x == 44 && me.phase == DEPOT && me.trail && (me.noticed & 2) && !me.why);
+  State delivery = me;
+  freshTurn(0);
+  me.family = PIANO; me.phase = DEPOT; me.T = me.last = 24 * WINDOW - 1;
+  ex.role = HOST; ex.ready = 1; ex.step = 2; ex.order = MAIL; ex.crew = DELIVER; ex.gone = 15;
+  setBit64(ex.outX, 1); nears = 4;
+  for (int k : upTo{4}) {
+    near[k] = Neighbour{}; near[k].s = delivery; near[k].s.id = ex.outId[k] = k + 1;
+    if (k) near[k].s.noticed = 1;  // only the first ant witnessed contact
+    nx[k] = Extra{}; nx[k].role = FREE;
+  }
+  CHECK(healthy() && pianoHost() == wait() && me.why == NO_ROUTE && joinsWindow());
+  CHECK(!atHome(0) && ex.step != 3 && pianoHost() == wait());
+
+  // Even without the push report, inspection sees the protruding edge.
+  freshTurn(1); draw(std::vector<std::string>(10, std::string(21, ' ')));
+  me.phase = SOKO; me.frame = 64; me.wrong = INSPECTION;
+  me.x = 53; me.y = 45; me.T = 101; me.last = 100;
+  for (auto [x,y] : home) grid[y][x] = 0;
+  for (auto [x,y] : displaced) if (inView(x,y)) tiles[12 + (y-me.y)*5 + x-me.x].object = 6;
+  look(); me.box = knownBox();
+  CHECK(inspect() == wait() && soko.job == REST && me.why == NO_ROUTE);
+  freshTurn(0); wipe(view);
+}
 static void packingChecks() {
+  packingReset();
+  packingMeet();
+  collateral();
+
   // Measure the actual WALK record after a zero mask becomes nonzero.
   for (int n : {1, 2}) for (int bytes = 1; bytes <= MINI_BITS / 8; bytes++) {
     me = State{}; me.family = PIANO; me.frame = 64; me.phase = SOKO; me.act = WALK; me.box.w = 1; me.size = bytes;
@@ -820,11 +967,14 @@ static void packingChecks() {
   wipe(view); wipe(ground); who = 0;
   for (int x : upTo{5}) view[3][x] = Object::Wall;
   ground[3][2] = Tile::Target;
-  view[3][2] = Object::BlockA; fits(); CHECK(!me.why);
-  view[3][2] = Object::Empty; fits(); CHECK(me.why == NO_ROUTE);
-  wipe(ground); me.why = NONE; fits(); CHECK(me.why == NO_ROUTE);  // a loose obstacle, off the targets
+  view[3][2] = Object::BlockA; checkObstacles(); CHECK(!me.why);
+  view[3][2] = Object::Empty; checkObstacles(); CHECK(me.why == NO_ROUTE);
+  wipe(ground); me.why = NONE; me.wrong = 0xfffffe;
+  soko.job = SOLVED; me.T = 10; me.sx = 41; me.sy = 43; opened = false;
+  warehouse(); CHECK(me.why == NO_ROUTE && me.phase == SOKO);  // walking back past a missing obstacle
   me.sx = me.x; me.sy = me.y; me.why = NONE;
-  fits(); CHECK(!me.why);  // the host also marks its movable keeper seats as walls
+  checkObstacles(); CHECK(!me.why);  // the host also marks its movable keeper seats as walls
+  unlay();
   wipe(view); opened = false;
 
   // A failed trip has come back at the deadline. The host must leave the crew free to vote.
@@ -847,6 +997,20 @@ static void packingChecks() {
   setIdea(ex.tx, 5); setIdea(ex.who, 7);
   CHECK(pianoHost() == wait() && ex.order == POST && ex.crew == SHOVE);
   CHECK(ex.look == 7 && ex.packs == 1);
+  // Even a full set of home bits only authorizes an inspection. A missing
+  // return or a stale delivery report must not turn it into completion.
+  draw({"###############", "# AA BB  .... #", "# AA BB  .... #", "#             #", "###############"});
+  me.x = 47; me.y = 43; me.T = me.last = 200; me.phase = DEPOT;
+  ex.at = 0; ex.order = NO_ORDER; ex.since = 100;
+  setBit64(ex.outX, 0); setBit64(ex.outX, 1);
+  CHECK(pianoHost() == wait() && ex.step == 2 && ex.order == POST && ex.crew == INSPECT);
+  ex.order = MAIL; ex.gone = 15; me.T += 10;
+  for (int k : upTo{4}) { near[k].s.trail = 1; near[k].s.wrong = INSPECTION; }
+  nears = 3; CHECK(pianoHost() == wait() && ex.step == 2 && !me.why);
+  nears = 4; near[1].s.wrong = 1 << 22;
+  CHECK(pianoHost() == wait() && ex.step == 2 && me.why == NO_ROUTE);
+  me.why = NONE; near[1].s.wrong = INSPECTION;
+  CHECK(pianoHost() == wait() && ex.step == 3 && pianoHost() == done());
   reserved = 0; opened = false;
   nears = 0; me = State{}; ex = Extra{}; soko = Soko{};
   // Only the high four bits are available on the north side. The fourth
@@ -861,7 +1025,7 @@ static void packingChecks() {
   }
   CHECK(slideOut(0) == (margin + 1) * PADDED + margin);
   atHand = nullptr;
-  printf("piano: packing memory, pivot reports, stale goals and host timeout\n");
+  printf("piano: packing memory, reset, pivot frames, map boundary, collateral contact and inspection\n");
 }
 
 // What the planner took for granted, one by one.

@@ -134,8 +134,7 @@ inline Action crew() {
     if (++me.turn < p.crates && !beginCrate()) return giveUp();
     if (me.turn == p.crates) me.last = me.T;
   }
-  for (int c : upTo{crates}) { nowX[c] = homeX[c]; nowY[c] = homeY[c]; }
-  for (int i : upTo{me.turn}) { nowX[p.crate[i]] = me.box.atX(p.goal[i]); nowY[p.crate[i]] = me.box.atY(p.goal[i]); }
+  afterCrates(me.box, p, me.turn);
   { int c = me.turn < p.crates ? p.crate[me.turn] : -1; if (c >= 0 && me.legs) { nowX[c] = me.cx; nowY[c] = me.cy; } layCrateNow(); layObstacles(c); layParked(me.box, p); }
   if (p.pack && !floorAt(me.x, me.y)) return me.T > me.last + 500 ? giveUp() : toPack(0);
   if (!asExpected()) return giveUp();

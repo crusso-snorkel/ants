@@ -62,6 +62,17 @@ inline Action meet() {
   int gx = 0, gy = 0, hx = me.x, hy = me.y, agree = pack || five || me.roster == 15, seenCrew = 1;
   int px = me.sx, py = me.sy, best = 3, bestD = 1 << 30;
   if (pack) {
+    // Use the same pivot first when planning. Rotate each angle's four
+    // bits separately, including reports that replace our entire estimate.
+    int first = soko.first;
+    for (int i : upTo{nears}) if (near[i].s.phase == SOKO && near[i].s.hash == me.hash && nearSoko[i].first < first) first = nearSoko[i].first;
+    auto align = [&](State &s, Talk &t) {
+      int d = t.first - first & 3, mask = (15 >> d) * 0x111111;
+      s.wrong = (s.wrong & mask) << d | (s.wrong & ~mask) >> (4 - d);
+      t.first = first;
+    };
+    align(me, soko);
+    for (int i : upTo{nears}) if (near[i].s.phase == SOKO && near[i].s.hash == me.hash) align(near[i].s, nearSoko[i]);
     for (int i : upTo{nears}) if (near[i].s.phase == SOKO && nearSoko[i].job == REST && near[i].s.hash == me.hash) {  // they have given up without me
       me.wrong = near[i].s.wrong; soko.moved = nearSoko[i].moved; soko.strikes = nearSoko[i].strikes;
       return leaveIt();
@@ -145,6 +156,27 @@ inline Action meet() {
   return towards(at);
 }
 
+// Split the final walk into quadrants. GOAL now marks non-target floor
+// still to inspect. Only actual observations remove marks.
+inline Action inspect() {
+  int left = 0;
+  each([&](int x, int y) {
+    auto &t = grid[y][x];
+    if (!t) return;
+    if (me.T == me.last + 1 && soko.first == (x >= me.box.x + me.box.w / 2) + 2 * (y >= me.box.y + me.box.h / 2)) t |= GOAL;
+    if (inView(x, y)) {
+      if (crateAt(x, y)) me.why = NO_ROUTE;
+      t = FLOOR;
+    }
+    left |= t & GOAL;
+  });
+  if (!left && !me.why) { soko.job = SOLVED; me.last = me.T; return wait(); }
+  const int at = search(me.x, me.y, floorAt, [](int x, int y) { return grid[y][x] & GOAL; });
+  if (!me.why && at >= 0 && me.T - me.last < PULSE && keepMap(MINI_BITS)) return goTo(at % S, at / S, 2);
+  me.why = NO_ROUTE;
+  return leaveIt();
+}
+
 // After the first plan: the legs one after the other, exactly as planned.
 inline Action warehouse() {
   if (isPackCrew() && soko.job == SOLVED && me.T < me.last + 3)
@@ -155,14 +187,18 @@ inline Action warehouse() {
   if (isPackCrew() && (soko.job == SOLVED || soko.job == REST)) {
     // The way back is on their map, as far as nothing has come to lie on it. After a while they look for another one.
     if (me.T - me.last < 240 && !by(me.x, me.y, me.sx, me.sy, 3) && openMap()) {
+      if (me.wrong == INSPECTION) return goTo(me.sx, me.sy, 2);
       const bool laid = loadPack(guess());
       each([](int x, int y) { grid[y][x] &= ~CRATE; });
       if (laid) for (int i : upTo{pieces}) tilesOf(i, pose[i], [](int t) { on(grid, t) |= CRATE; });
       return goTo(me.sx, me.sy, 2);
     }
-    tell(); unlay();
-    me.trail = soko.job == SOLVED; me.noticed = 1; dropMap();
-    me.frame &= 63; me.phase = DEPOT; ex = Extra{}; ex.role = HOME; ex.site = 1; ex.px = me.sx; ex.py = me.sy; ex.since = me.T;
+    if (me.wrong != INSPECTION) tell();
+    unlay();
+    me.trail = soko.job == SOLVED; me.noticed = 1 | soko.contact << 1; dropMap();
+    me.frame &= 63; me.phase = DEPOT; ex = Extra{}; ex.role = HOME; ex.site = 1; ex.px = me.sx; ex.py = me.sy;
+    me.sx = 0;                                    // the trip used sx for the depot; reset in our own frame
+    ex.since = me.T;
     return wait();
   }
   // All four come to think so in the same turn. If one of them has seen something else, it is not true, and nobody waits any longer.

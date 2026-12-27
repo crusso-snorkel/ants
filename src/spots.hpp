@@ -4,27 +4,17 @@
 
 static int across;                                // so near to where it begins, pick() may cross what is to be avoided
 
-// Would taking this tile keep its free neighbours joined within the 3x3 around it?
-
-// A place to wait: free, off the ways, and cutting nothing off.
-inline bool standsWell(int x, int y) { if (avoid[y][x] || !open_[y][x]) return false;
-  static int RX[8] = {-1, 0, 1, 1, 1, 0, -1, -1}, RY[8] = {-1, -1, -1, 0, 1, 1, 1, 0};
-  bool on[8];
-  int sides = 0, runs = 0;
-  for (int i : upTo{8}) on[i] = open_[y + RY[i]][x + RX[i]];
-  // Count the runs of free tiles around the ring that contain a side neighbour (odd index).
-  for (int i : upTo{8}) sides += (i & 1) && on[i];
-  if (!sides) return false;
-  int start = 0;
-  while (start < 8 && on[start]) start++;
-  if (start == 8) return true;
-  bool run = false, side = false;
-  for (int j = 1; j <= 8; j++) {
-    int i = (start + j) & 7;
-    if (on[i]) { run = true; side |= i & 1; }
-    else { runs += run && side; run = side = false; }
+// A side neighbour joins the next side through the corner between
+// them. Count starts of connected runs, allowing a completely open ring.
+inline bool standsWell(int x, int y) {
+  if (avoid[y][x] || !open_[y][x]) return false;
+  int runs = 0, sides = 0;
+  for (int d : upTo{4}) if (open_[y + DY[d]][x + DX[d]]) {
+    int u = x + DX[d + 1 & 3], v = y + DY[d + 1 & 3];
+    sides++;
+    runs += !open_[v][u] || !open_[v + DY[d]][u + DX[d]];
   }
-  return runs == 1;
+  return sides && runs < 2;
 }
 
 // Fills out[] with up to n places near crate c, outside avoid[][]. chain: each in sight of another.
@@ -35,12 +25,11 @@ inline int pick(int c, int n, bool chain, int (*out)[2], const int *from = 0) {
   for (int i = 0; i < shapes[c].n && start < 0; i++)
     for (int k = 0; k < 4 && start < 0; k++) {
       int x = homeX[c] + shapes[c].x[i] + DX[k], y = homeY[c] + shapes[c].y[i] + DY[k];
-      if (floorAt(x, y) && !(grid[y][x] & CRATE)) start = y * S + x;
+      if (freeFloor(x, y)) start = y * S + x;
     }
   if (start < 0) return 0;
   int reached = reach(start % S, start / S, freeFloor);
-  wipe(open_);
-  for (int i : upTo{reached}) open_[order[i] / S][order[i] % S] = true;
+  copy(open_, seen);
   if (from) reached = reach(from[0], from[1], [&](int x, int y) { return open_[y][x] && (!avoid[y][x] || (across && by(x, y, from[0], from[1], across))); });
   auto free = [&](int x, int y) {
     for (int k : upTo{4}) if (open_[y + DY[k]][x + DX[k]]) return true;
@@ -53,11 +42,11 @@ inline int pick(int c, int n, bool chain, int (*out)[2], const int *from = 0) {
       if (!standsWell(x, y)) continue;
       if (chain && found) {
         bool near = false;
-        for (int j : upTo{found}) near |= x - out[j][0] < 3 && out[j][0] - x < 3 && y - out[j][1] < 3 && out[j][1] - y < 3;
+        for (int j : upTo{found}) near |= by(x, y, out[j][0], out[j][1], 2);
         if (!near) continue;
       }
       open_[y][x] = false;
-      bool good = free(x, y);
+      bool good = true;
       for (int j : upTo{found}) good = good && free(out[j][0], out[j][1]);
       if (good) { out[found][0] = x; out[found++][1] = y; break; }
       open_[y][x] = true;  // it would wall in an earlier place
@@ -66,8 +55,10 @@ inline int pick(int c, int n, bool chain, int (*out)[2], const int *from = 0) {
   }
   return found;
 }
-inline void avoidTile(int x, int y, int margin) {
+using Tiles = bool[S][S];
+inline void room(Tiles &to, int x, int y, int margin) {
   for (int v = y - margin; v <= y + margin; v++) for (int u = x - margin; u <= x + margin; u++)
-    if (v >= 0 && u >= 0 && v < S && u < S) avoid[v][u] = true;
+    if ((unsigned)v < S && (unsigned)u < S) to[v][u] = true;
 }
+inline void avoidTile(int x, int y, int r) { room(avoid, x, y, r); }
 inline void avoidNothing() { wipe(avoid); }

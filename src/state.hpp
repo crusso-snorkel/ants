@@ -80,12 +80,12 @@ template <class IO> constexpr void fields(IO &io, State &s) {
     io(s.act, 2); if (s.act) io(s.dir, 2); if (s.act == WALK) io(s.rivals, 24); io(s.roster, 30);
     return;
   }
+  io(s.frame, 6 + (s.family == PIANO));
   if (s.family == PIANO) {
     int some = s.wrong != 0; io(some, 1);
-    if (some) io(s.wrong, 32);
+    if (some) io(s.wrong, s.phase == SOKO && s.frame & 64 ? 28 : 32);
     if (s.phase != SOKO) io(s.noticed, 15);
   }
-  io(s.frame, 6 + (s.family == PIANO));
   io(s.act, 2); if (s.act) io(s.dir, 2); if (s.act == WALK) io(s.rivals, 24); if (s.act == PUSH) io(s.foot, 4);
   io(s.sync, 3); io(s.epoch, 4); io(s.sx, 10); io(s.sy, 10); io(s.errors, 2);
   if (s.family == PIANO && s.phase == SOKO) { int team = (s.roster & 15) | (s.roster > 15) << 4; io(team, 5); s.roster = team; }

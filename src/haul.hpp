@@ -548,21 +548,23 @@ inline Action failPack(bool stalled = false) {
 }
 // Report the corner and quarter turns. Only a unique pivot earns a vote at the depot.
 inline void tell() {
-  openMap(); readMap();
-  if (loadPack(guess())) {
-    Rect r{};
-    const int p = pose[0], a = p % ANGLES;
-    if (a % 6) { me.why = NO_ROUTE; return; }  // the host can only reconstruct quarter turns
-    tilesOf(0, p, [&](int t) { r.add(t % S, t / S); });
-    const int turns = (soko.moved >> 16) + ASTRAY[guess() / 4];
-    me.wrong = (pieces < 2 && (__builtin_popcount(pivots()) == 1)) << 25 | (guess() + soko.first & 3) << 23 | 1 << 22 | (turns / 6 & 3) << 20 | (r.y + baseY) << 10 | r.x + baseX;
-  }
+  if (!openMap()) { me.why = NO_ROUTE; return; }
+  readMap();
+  if (!loadPack(guess())) { me.why = NO_ROUTE; return; }
+  Rect r{};
+  const int p = pose[0], a = p % ANGLES;
+  if (a % 6) { me.why = NO_ROUTE; return; }  // the host can only reconstruct quarter turns
+  tilesOf(0, p, [&](int t) { r.add(t % S, t / S); });
+  const int turns = (soko.moved >> 16) + ASTRAY[guess() / 4];
+  soko.contact |= (15 ^ (pivots() * 17 >> (4 - soko.first) & 15)) << 4;
+  me.wrong = (pieces < 2 && (__builtin_popcount(pivots()) == 1)) << 25 | (guess() + soko.first & 3) << 23 | 1 << 22 | (turns / 6 & 3) << 20 | (r.y + baseY) << 10 | r.x + baseX;
 }
 // They give up.
 inline Action leaveIt() { soko.job = REST; me.last = me.T; return wait(); }
 
 // beginHaul may choose another pivot after planning. Reserve the full wrong mask
-// for every packing plan, plus moved, strikes, first and noticed in sokoExtra.
+// for every packing plan. In the packing format the eight contact bits
+// use four spare bits from wrong and the four bits otherwise used by how.
 constexpr int HAUL_EXTRA = 21 + 4 + 2 + 15;
 inline int haulRoom() {
   const int pack = isPackCrew();
@@ -713,9 +715,6 @@ inline bool fits() {
   unsigned char was[25];                          // where loadPack() has only guessed that there is floor, there may be anything
   for (int i : upTo{25}) {
     auto &t = grid[me.y - 2 + i / 5][me.x - 2 + i % 5];
-    // A missing obstacle invalidates the depot's reconstruction, even off the targets.
-    // The keeper seats around the depot are also marked as walls, but can be empty.
-    if (isPackCrew() && t == WALL && view[i / 5][i % 5] == Object::Empty && !by(me.x - 2 + i % 5, me.y - 2 + i / 5, me.sx, me.sy, 2)) me.why = NO_ROUTE;
     was[i] = t;
     if (isPackCrew() && t & HIDDEN && view[i / 5][i % 5] != Object::Empty) { t = WALL; crateNow[me.y - 2 + i / 5][me.x - 2 + i % 5] |= view[i / 5][i % 5] == Object::BlockA; }
   }
@@ -797,8 +796,30 @@ inline Action failHaul(bool stalled = false) {
   soko.job = REST; me.last = me.T;
   return wait();
 }
-// Is there more to see now that a gate has been turned, and can the map keep how all is?
-
+// A turn may sweep a second piece along even if the tile it vacates
+// is never visible. For each possible pivot replay the push against the
+// stationary obstacles, including the swept intermediate angles. Low
+// bits record possible contact, high bits contrary observations. Both
+// sets use the original piece frame throughout the trip.
+inline void contacts(int m) {
+  if (!isPackCrew()) return;
+  const int saved = soko.moved;
+  noteMoved();
+  for (int i : upTo{4}) if (!(me.wrong >> i & 1)) {
+    const int bit = 1 << (soko.first + i & 3);
+    if (!loadPack(i)) { me.why = NO_ROUTE; break; }
+    // Only a missing tile of the mover rules a pivot out. Extra occupied
+    // tiles could themselves be the result of an earlier contact.
+    tilesOf(0, pose[0], [&](int t) {
+      if (inView(t % S, t / S) && !crateAt(t % S, t / S)) soko.contact |= bit << 4;
+    });
+    int lever = 0, n = m < TURN ? 4 : 2;
+    for (int j : upTo{n}) lever += leverOf(pose[0] / ANGLES, to[j], m < TURN ? m : me.fill);
+    const int spin = spinOf(lever, n);
+    if ((spin || n == 4) && !shove(0, spin ? spin > 0 ? TURN : BACK : m)) soko.contact |= bit;
+  }
+  soko.moved = saved;
+}
 inline Action haul() {
   if (soko.job == PUSHING) for (int i : upTo{nears}) if (nearSoko[i].job == REST && !lodger(i) && !isPackCrew()) soko.job = REST;
   if (soko.job != PUSHING) return wait();
@@ -849,9 +870,12 @@ inline Action haul() {
     }
     if (now == LOOK) { if (me.leg + 1 == me.legs) { soko.job = SOLVED; if (isPackCrew()) { noteMoved(); if (soko.moved >> 16) sift(); me.last = me.T; if (soko.strikes >= FED_UP && pieces < 2) return leaveIt(); } } return wait(); }
     const int place = dance.to[me.slot];
-    if (now >= TURN) return place < 2 ? move("NESW"[me.fill]) : wait();
+    if (now >= TURN) { contacts(now); return place < 2 ? move("NESW"[me.fill]) : wait(); }
     me.slot = place; me.begun = 0;
     if (here == to[place] && !(me.T & 1) && !isPackCrew()) return wait();  // paint first: if only some of them push, that can turn the piece
   }
-  return here == to[me.slot] ? pushCycle(now + 2 & 3) : failHaul();
+  if (here != to[me.slot]) return failHaul();
+  Action out = pushCycle(now + 2 & 3);
+  if (me.act == PUSH) contacts(now);
+  return out;
 }

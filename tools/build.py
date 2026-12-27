@@ -22,7 +22,7 @@ LIMIT, BUDGET, MOST_PAGES = 100_000, 100_000, 12    # the kit's; ours for mazes,
 LONGEST = 48                                       # tokens in one run that gets a name, see squeeze()
 RARE = 40                                          # see counted()
 NAMED, OFTEN = {}, 11                              # see direct()
-LETTERS = 6                                        # of the names with one letter: for runs
+LETTERS = 2                                        # of the names with one letter: for runs
 CPP, IMAGE = ROOT / "kit_ants_v0.15.0/services/engine/engine/cpp", "kit_ants_v0150-engine"
 TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_]\w*|\.?\d(?:[\w.\']|(?<=[eEpP])[+-])*|\s+|<<=|>>=|\+\+|--|&&|\|\||->|::|[-+*/%&|^<>=!]=|<<|>>|.', re.S)
 FIXED = set("""alignas alignof auto bool break case char class const constexpr continue default delete do double else enum explicit extern false float for friend goto if inline int long mutable namespace new nullptr
@@ -304,11 +304,16 @@ def fit(parts, rows, fixed, letters):
     for i, (_, c) in enumerate(parts):
         if c[-1] != "}" or {"struct", "union", "enum"} & set(c): continue
         found, inner, where = scopes(c, types); names = collections.defaultdict(list); parent = lambda k: inner[found[k][0] - 1] if k else -1
+        # A parameter or local can share its original spelling with a global.
+        # Reassign only uses bound to a declaration here. Scope zero also
+        # contains the function name, which must keep its global spelling.
+        params = c.index("(")
         for j, t in enumerate(c):
             if not WORD.match(t): continue
             if t in fixed or t.startswith("__") or c[j - 1] in (".", "->", "::"): names[t, -1].append(j); continue
             k = inner[j]
             while k and where.get((k, t), len(c)) > j: k = parent(k)
+            if not k and where.get((0, t), -1) <= params: k = -1
             names[t, k].append(j)
         jobs.append((i, [(at, k >= 0, *found[found[k][2] if k >= 0 else 0][:2]) for (_, k), at in names.items()]))
     for i, own in sorted(jobs * 3, key=lambda j: len(rows[j[0]])):
@@ -398,7 +403,7 @@ def shorten(source=ROOT / "src", defines=(), macros=True, readable=False):      
     sizes, out = collections.OrderedDict(), []
     s = "#include <initializer_list>\n"; sizes["include"] = len(s)
     short = [[new.get(t, t) for t in c] for _, c in parts]
-    if macros: fit(parts, short, world | kept, [f for f in fresh if len(f) == 1 and f not in {new[t] for t in aliases}])
+    if macros: fit(parts, short, kept | aliases, [f for f in fresh if len(f) == 1 and f not in {new[t] for t in aliases}])
     if readable: short = [[t for t in c] for _, c in parts]
     last = next(i for i, (_, c) in enumerate(parts) if c[-1] == "}" and "step" in c[:c.index("{")]); short[last].insert(0, "}"); short[0][:0] = ["namespace", "{"]
     if readable: return s + re.sub(r"(?<=[;{}]) ", "\n", " ".join(t for c in short for t in c).replace(". *", ".*")) + "\n", {}

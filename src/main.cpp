@@ -127,7 +127,12 @@ Action step() {
     if (soko.crates) soko.job = REST; else me.phase = EXPLORE;  // the map is still good, unless crates have moved
   }
   if (me.phase == SOKO && me.family == PIANO && me.roster > FIVE && !isPackCrew()) { enterDepot(); return finish(wait()); }
-  if (me.phase == SOKO && (soko.job || isPackCrew())) return finish(joinsWindow() ? takeWindow() : (soko.job ? warehouse() : (openMap() ? (reach(me.x, me.y, freeFloor), meet()) : wait())));
+  if (me.phase == SOKO && (soko.job || isPackCrew())) {
+    if (joinsWindow()) return finish(takeWindow());
+    if (soko.job) return finish(warehouse());
+    if (!openMap()) { me.why = NO_ROUTE; return finish(leaveIt()); }
+    return finish(me.wrong == INSPECTION ? inspect() : meet());
+  }
 #ifdef TEST_CONFLICT
   if (me.T == TEST_CONFLICT && me.id == 2) me.errors = 1;
 #endif

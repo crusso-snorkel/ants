@@ -1,6 +1,7 @@
 // Stage B: what an ant remembers besides the state in state.hpp. Read and written only in phase DEPOT.
 #pragma once
 
+enum Trip { STAGE, DELIVER, SHOVE, INSPECT };  // out of the way, home, out of a pocket, final check
 enum Role { CARRY, WANDER, HOME, FREE, OUT, WORK, KEEP, HOST };
 // The host's word to one ant: take my cell; go on a trip; forget your load; (your load is on show); it is kept; copy what I show.
 enum Ask { NO_ORDER, TAKE, GO, DROP, MAIL, STORED, POST };

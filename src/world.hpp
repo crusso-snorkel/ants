@@ -56,6 +56,7 @@ inline void look() {
         if (n.s.phase == SOKO) sokoExtra(r, n.s, other);
         nearSoko[nears - 1] = other;
         if (other.job == PUSHING && me.family == PIANO && me.phase == SOKO && soko.job == MEET && soko.crates && n.s.hash == me.hash) {  // it has planned for me, see beginHaul()
+          other.contact |= soko.contact;          // observations survive a teammate's new plan
           soko = other;
           for (auto p : {&State::cx, &State::cy, &State::begun, &State::fill, &State::leg, &State::legs, &State::pushed, &State::last, &State::trail, &State::wrong}) me.*p = n.s.*p;
         }
@@ -163,12 +164,21 @@ inline Rect surroundings() {
 }
 void turnPins(bool now);
 void doubtPins(int tile);
+// Check the unmodified trip map on every leg, including the walk back.
+// Keeper seats at the depot are artificial walls.
+inline void checkObstacles() {
+  for (int i : upTo{25}) {
+    int x = me.x - 2 + i % 5, y = me.y - 2 + i / 5;
+    if (grid[y][x] == WALL && (seenAt(x, y) == Object::Empty || antAt(x, y)) && !by(x, y, me.sx, me.sy, 2)) me.why = NO_ROUTE;
+  }
+}
 inline bool openMap() {
   if (opened) return true;
   Rect r = surroundings();
   if (wide(r)) return false;
   layGrid(r);
   readMap();
+  if (me.phase == SOKO && isPackCrew()) checkObstacles();
   turnPins(true);
   return opened = true;
 }

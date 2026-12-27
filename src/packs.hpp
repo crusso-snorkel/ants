@@ -24,9 +24,6 @@ static Rect box_;                                  // and the box that its place
 static int endX_[MAX_CRATES + 1], endY_[MAX_CRATES + 1], packCount, packLegs;
 static bool (&ways_)[S][S] = crateNow;             // idle until the crew pushes
 static unsigned char (&full_)[S][S] = spare_;      // the whole map, while grid holds a pack
-using Tiles = bool[S][S];
-
-inline void room(Tiles &to, int x, int y, int r) { for (int v = -r; v <= r; v++) for (int u = -r; u <= r; u++) to[y + v][x + u] = true; }
 inline void trace(Tiles &to, int x, int y) {       // the way the last search found to (x, y), three wide
   room(to, x, y, 1);
   for (int k; (k = lastStep(x, y)) < 4;) { x -= DX[k]; y -= DY[k]; room(to, x, y, 1); }
@@ -38,8 +35,11 @@ inline bool markWays(int k, Tiles &to) {
   if (!planStep(box_, p, k, endX_[k], endY_[k])) return false;
   Shape &s = shapes[c];
   int x = nowX[c], y = nowY[c];
-  auto sweep = [&](Shape &q, int a, int b) { for (int i : upTo{q.n}) room(to, a + q.x[i], b + q.y[i], 1); };
-  if (k) sweep(shapes[p.crate[k - 1]], nowX[p.crate[k - 1]], nowY[p.crate[k - 1]]);
+  if (k) {
+    int last = p.crate[k - 1];
+    Shape &q = shapes[last];
+    for (int i : upTo{q.n}) room(to, nowX[last] + q.x[i], nowY[last] + q.y[i], 1);
+  }
   const int(*z)[2] = s.group(route.stand[0]);
   for (int i : upTo{8}) {                    // to each of the four places, also around the other three
     int gx = x + z[i & 3][0], gy = y + z[i & 3][1];
@@ -49,22 +49,12 @@ inline bool markWays(int k, Tiles &to) {
     });
     if (seen[gy][gx]) trace(to, gx, gy);
   }
-  sweep(s, x, y);
-  for (int l : upTo{route.legs}) {
-    int d = pushDir(route.stand[l] / 4);
-    if (l && route.stand[l] != route.stand[l - 1] && rehearse(s, x, y, s.group(route.stand[l - 1]), s.group(route.stand[l])))
-      for (int i : upTo{4}) for (int t = 0; t <= dance.length; t++) to[dance.at[i][t] / S][dance.at[i][t] % S] = true;
-    for (int j = route.len[l]; j--;) { x += DX[d]; y += DY[d]; sweep(s, x, y); }
-  }
-  const int *e = s.group(route.stand[route.legs - 1])[1];
-  endX_[k + 1] = x + e[0]; endY_[k + 1] = y + e[1];
+  markRoute(to, c, 1, endX_[k + 1], endY_[k + 1]);
   return true;
 }
 // What can be walked to from (x, y) when the first k crates are home, around the bearers of packs 2 .. j-1.
 inline int reachFrom(int x, int y, int j, int k) {
-  Plan &p = whole_;
-  for (int c : upTo{crates}) { nowX[c] = homeX[c]; nowY[c] = homeY[c]; }
-  for (int i : upTo{k}) { nowX[p.crate[i]] = box_.atX(p.goal[i]); nowY[p.crate[i]] = box_.atY(p.goal[i]); }
+  afterCrates(box_, whole_, k);
   layObstacles(-1);
   for (int i = 2; i < j; i++) solid[packs_[i].y][packs_[i].x] = true;
   return reach(x, y, [](int a, int b) { return !solid[b][a]; });
@@ -415,7 +405,7 @@ inline Action depot() {
     if (o.epoch != me.epoch || o.phase == HALT || o.phase == LOST) continue;
     if (o.phase == DEPOT && o.why) me.why = NO_ROUTE;
     if (me.family == PIANO && !me.noticed && !fixed && ex.role != CARRY && ((o.phase == LATE && o.trail) || o.phase == SOKO)) {
-      if (o.frame == me.frame) { me.sx = o.sx; me.sy = o.sy; } return goLate(1);
+      return goLate(1);
     }  // the host has failed. Everyone passes it on, and asks for a reset
     if (o.frame == me.frame) {
       if (o.act == STAY && (me.x + near[i].u != o.x || me.y + near[i].v != o.y) && !fixed) me.errors = 1;

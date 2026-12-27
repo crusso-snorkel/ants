@@ -227,7 +227,6 @@ inline int solveCover(int wantIter, int skip = 0) {  // that one, or without a w
 // The host works the whole plan out again for every trip, from the map as it was at the start: the keepers never change that. What has happened since is in three small
 // lists: outX has a bit for each piece that is home and, from byte 8 on, for each that has to wait until something else has moved; leg has the pieces that lie
 // somewhere else now: number + quarter turns * 64, and the corner, counted from that of the goals.
-enum { STAGE, DELIVER, SHOVE };                   // what a trip is for: out of the way; home; pushed out of a pocket by another piece
 constexpr int COVERS = 8;                         // so many ways to cover the goals to choose from
 constexpr int DOOR = 9;                           // instead of a haste
 constexpr int MOST_MOVED = MOST_ROUTE / 3, MINI_BITS = 188 * 8;
@@ -454,6 +453,7 @@ inline bool cutMap(int n) {
 
 // ---- The host: one trip after the other ----
 inline Action pianoHost() {
+  if (me.why) return wait();
   if (ex.step == 3) { me.last = me.T; return done(); }
   auto setOrd = [&](int o) { ex.order = o; ex.gone = 0; ex.since = me.T; };
   if (ex.order == POST) {
@@ -473,14 +473,25 @@ inline Action pianoHost() {
     ex.since = me.last = me.T;
     return toSite();
   }
-  int back = 0, report = 0;
+  int back = 0, report = 0, contacts = 0;
   bool good = ex.gone == 15;
   for (int k : upTo{4}) if (int i = find(ex.outId[k]); ex.step && i >= 0 && nx[i].role == FREE && near[i].s.act == STAY) {
     back++; good &= near[i].s.trail != 0;
-    if (ex.gone >> k & 1) report = near[i].s.wrong;
+    if (ex.gone >> k & 1) {
+      const int next = near[i].s.wrong;
+      if (ex.crew == INSPECT) good &= next == INSPECTION;
+      else if (report && ((report ^ next) & 0xFFFFF)) me.why = NO_ROUTE;
+      report = next;
+      contacts |= near[i].s.noticed >> 1;
+    }
   }
   // Keep the crew at the depot once progress expires. A crew on a trip vetoes the joint reset.
   if (ex.step && (back < 4 || waited() < 5 || !healthy())) return wait();
+  if ((contacts & ~(contacts >> 4) & 15) || contacts >> 4 == 15) { me.why = NO_ROUTE; return wait(); }
+  if (ex.crew == INSPECT) {
+    if (good) ex.step = 3; else me.why = NO_ROUTE;
+    return wait();
+  }
   collect();
   if (!parsePacking()) return wait();
   if (!ex.step) {
@@ -506,6 +517,7 @@ inline Action pianoHost() {
       if (ex.step == 1 || !(me.T & 12)) for (int i : upTo{8}) ex.outX[8 + i] = 0;  // what had to wait may go now, but not each time: many a trip would be in vain
     } else setBit64(ex.outX + 8, p);
     if (good && ex.crew == DELIVER) {
+      if (x != pb.tx0 + pb.p[p].gx * pb.u || y != pb.ty0 + pb.p[p].gy * pb.u) { me.why = NO_ROUTE; return wait(); }
       setBit64(ex.outX, p);
       if (int m = movedAt(p); m >= 0) { ex.outs--; for (int k : upTo{3}) ex.leg[3 * m + k] = ex.leg[3 * ex.outs + k]; }
     } else if (report) {                           // where it is now, and what it has pushed has come as far
@@ -700,7 +712,16 @@ inline Action pianoHost() {
     copy(chain, kept_);
     if ((n >= 0 && post(best, DELIVER, n)) || !waits(best)) { if (ex.order != POST) setBit64(ex.outX + 8, best); return wait(); }
   }
-  if (!left) { ex.step = 3; return wait(); }
+  if (!left) {
+    // Inspect all non-target floor still reachable from the depot. Enclosed
+    // holes can no longer be seen, so the checks during the pushes matter.
+    reach(me.x, me.y, [](int x, int y) { return pb.land[y][x] == FLOOR && !(all_[y][x] & GOAL); });
+    each([](int x, int y) { grid[y][x] = seen[y][x]; });
+    ex.outs = 0;
+    if (store(MINI_BITS)) { ex.crew = INSPECT; setOrd(POST); }
+    else me.why = NO_ROUTE;
+    return wait();
+  }
   // Nothing can: the loose pieces on the way of the one that needs the fewest of them moved go aside. The way is as if they were not there.
   unsigned long long who[64] = {};
   showLying();
