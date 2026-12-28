@@ -2,7 +2,7 @@
 #pragma once
 
 enum SokoJob { MEET, PUSHING, REST, SOLVED };       // together and waiting; a plan at work; no plan: asks for a reset; solved
-constexpr int MOST_LEGS = 170, SOKO_BITS = 299;   // More legs than there is room for.
+constexpr int MOST_LEGS = 170, SOKO_BITS = 302;   // More legs than there is room for.
 constexpr int MOST_PIECES = 15, MOST_FREE = 8;    // Piano: free ones have four bits each in me.wrong
 // SOKO_BITS: the most that anything but legs and map can need
 constexpr int FIFTH = 1000;                       // turns together without a sign of a fifth ant. Longest error on a maze: 698
@@ -16,9 +16,10 @@ static struct Talk { int job, since, plans, moved, strikes, first; } nearSoko[24
 // together without a plan, the angles are those of the gates with a known hinge, in reading order of the hinges; place: where the ants come from, and the places to push from, as tiles from the pivot.
 // contact: suspected collisions and excluded pivots, see contacts().
 constexpr int INSPECTION = 1 << 24;              // beyond the 24 packing hypotheses
+// turn: how the board lies on my map since the last plan, see spin().
 // own: if the group is OWN, four numbers of places beside the crate, see beside().
 constexpr int OWN = 3;
-static struct Soko : Talk { int crates, pins, how, contact, at[MOST_PIECES], place[8], own[MOST_LEGS + 1]; unsigned short stand[MOST_LEGS + 1]; unsigned char len[MOST_LEGS + 1]; } soko;
+static struct Soko : Talk { int crates, turn, pins, how, contact, at[MOST_PIECES], place[8], own[MOST_LEGS + 1]; unsigned short stand[MOST_LEGS + 1]; unsigned char len[MOST_LEGS + 1]; } soko;
 // 6 for the pushes, 4 for the places, and enough for the number of the crate.
 inline constexpr int legBits(int crates) { return 42 - __builtin_clz(((crates - 1) & 15) | 1); }
 inline constexpr int moveBits(int pieces) { return pieces > 1 ? 13 : 9; }
@@ -29,6 +30,7 @@ template <class IO> constexpr void sokoExtra(IO &io, State &s, Soko &x) {
   if (s.family == PIANO && s.frame & 64) { io(x.moved, 21); io(x.strikes, 4); io(x.first, 2); io(x.contact, 8); if (x.job == PUSHING) io(s.noticed, 15); }
   if (s.family == PIANO && x.job != PUSHING) io(s.noticed, 15);
   else io(x.plans, 5);                            // made since the last reset
+  if (s.family != PIANO) io(x.turn, 3);
   if (x.job == MEET) {
     io(x.since, 15);
     if (s.family == PIANO) { io(x.pins, 4); for (int i = 0; i < x.pins && i < MOST_PIECES; i++) io(x.at[i], 5); }

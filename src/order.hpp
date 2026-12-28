@@ -21,7 +21,7 @@ inline void layParked(Rect &b, Plan &p) {
 // allow more places than are right; the order search only accepts places that do not overlap.
 inline bool findGoals(Rect &b) {
   int tiles = 0, needed = 0;
-  for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) tiles += (grid[y][x] & GOAL) != 0;
+  each([&](int x, int y) { tiles += grid[y][x] >> 3 & 1; });
   for (int c : upTo{crates}) {
     Shape &s = shapes[c];
     needed += s.n; goalCount[c] = 0;
@@ -55,7 +55,7 @@ struct Order {
     for (int c : upTo{crates}) {
       int kind = 0;
       while (!sameShape(shapes[kind], shapes[c])) kind++;
-      unsigned one = 2166136261;
+      unsigned one = 1;
       for (int v : {nowX[c], nowY[c], left >> c & 1, kind}) one = mix(one, v);
       h += one ^ one >> 15;
     }
@@ -142,7 +142,7 @@ inline bool planAll(Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
   if (!Order{b, p}.go(hx, hy, left)) return false;
   static int place[IDS][2];
   for (int margin = 1; margin <= 3; margin++) {
-    avoidNothing();
+    wipe(avoid);
     p.parks = 0; *legs = 0;
     int x0 = hx, y0 = hy;
     for (int k : upTo{p.crates}) {

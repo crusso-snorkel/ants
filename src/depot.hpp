@@ -28,7 +28,7 @@ inline void skin(bool sides = false) {
     if (!grid[b][a] || seen[b][a] || (grid[b][a] & (CRATE | (me.family == PIANO ? GOAL : 0)))) continue;
     bool touched = false;
     for (int i : upTo{9}) if (!sides || i & 1) { int u = a + i % 3 - 1, v = b + i / 3 - 1; touched |= seen[v][u] || (grid[v][u] & CRATE); }
-    if (!touched || (grid[b][a] & 3) == FLOOR) grid[b][a] = 0;
+    if (!touched || grid[b][a] & FLOOR) grid[b][a] = 0;
   }
 }
 // Lays the grid so that my map and the frame place (fx, fy) are on it.
@@ -159,7 +159,7 @@ inline void absorb(int limit) {
 
 // ---- The host ----
 // Seats: two sides first, then the corners of the other two, whose middle stays open as a way in. The inner ring only if walls take the rest.
-static signed char SEATS[18][2] = {{-2,-2},{2,2},{-2,2},{2,-2},{-2,-1},{2,1},{-2,1},{2,-1},{-2,0},{2,0},{-1,-2},{1,2},{-1,2},{1,-2},{-1,-1},{1,1},{-1,1},{1,-1}};
+static signed char SEATS[18][2] = {-2, -2, 2,2, -2,2, 2, -2, -2, -1, 2,1, -2,1, 2, -1, -2,0, 2,0, -1, -2, 1,2, -1,2, 1, -2, -1, -1, 1,1, -1,1, 1, -1};
 #ifndef LOOK_TURNS
 #define LOOK_TURNS 120
 #endif
@@ -178,7 +178,7 @@ static signed char SEATS[18][2] = {{-2,-2},{2,2},{-2,2},{2,-2},{-2,-1},{2,1},{-2
 constexpr int SITE_FAR = 22, SITE_VIEW = 6;  // the depot may lie this far from ant 0's start; how wide it should be open
 inline int chooseSite() {
   int bx = me.x, by_ = me.y, best = 0, top = 0, n = reach(me.x, me.y, freeFloor);
-  avoidNothing();
+  wipe(avoid);
   for (int turn = me.moves / 2; turn >= 0; turn--) {
     int sx = bx, sy = by_; best = -1000;
     for (int i : upTo{n}) {
@@ -191,7 +191,7 @@ inline int chooseSite() {
     }
     if (top < best) top = best;
     if (best * 4 < top * 3) { bx = sx; by_ = sy; best = top; break; }
-    if (turn) avoidTile(bx, by_, 5);
+    if (turn) room(avoid, bx, by_, 5);
   }
   ex.px = bx + baseX; ex.py = by_ + baseY;
   return best;
@@ -586,7 +586,7 @@ inline Action idle() {
   if (ex.full && !mine && ((piano && me.present) || ((me.T >> 5) + me.id) % 4)) {
     if (piano && me.present && (!atSite(4) || waited() > 80)) return goLate(1);
     if (asked) return walk((me.id + me.T / 5 * 3) & 3);
-    return towards(search(me.x, me.y, [](int x, int y) { return (grid[y][x] & 3) != WALL && !antAt(x, y) && !(inView(x, y) && (seenAt(x, y) == Object::Wall || crateAt(x, y))); }, [](int x, int y) { return !by(x + baseX, y + baseY, ex.px, ex.py, 4); }));
+    return towards(search(me.x, me.y, [](int x, int y) { return !(grid[y][x] & WALL) && !antAt(x, y) && !(inView(x, y) && (seenAt(x, y) == Object::Wall || crateAt(x, y))); }, [](int x, int y) { return !by(x + baseX, y + baseY, ex.px, ex.py, 4); }));
   }
   return toSite(h < 0 ? 1 : 2);
 }

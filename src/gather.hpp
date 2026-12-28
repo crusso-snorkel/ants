@@ -95,7 +95,7 @@ inline bool finishMap() {
 }
 // Hash of everything the team must agree on.
 inline int planHash() {
-  unsigned h = 2166136261;
+  unsigned h = 1;
   auto add = [&](int v) { h = mix(h, v); };
   Plan &p = me.plan;
   add(me.hash); add(me.frame); add(me.epoch); add(me.present); add(p.home); add(p.crates); add(p.parks);
@@ -116,14 +116,14 @@ inline int teamSize() {
 inline int findPlaces(int n) {
   int found = 0, most = 0, best[IDS][2];
   for (int skip = me.epoch % 4; skip >= 0; skip--) for (int margin = 2, left = skip; margin > 0; margin--) {
-    avoidNothing();
-    for (int c : upTo{crates}) for (int i : upTo{shapes[c].n}) avoidTile(homeX[c] + shapes[c].x[i], homeY[c] + shapes[c].y[i], margin);
+    wipe(avoid);
+    for (int c : upTo{crates}) for (int i : upTo{shapes[c].n}) room(avoid, homeX[c] + shapes[c].x[i], homeY[c] + shapes[c].y[i], margin);
     for (int tries = 12; tries--;) {
       found = pick(0, n, true, places);
       if (!found) break;
       if (found == n && left-- <= 0) return n;
       if (found > most) { most = found; copy(best, places); }
-      for (int i : upTo{found}) avoidTile(places[i][0], places[i][1], found == n ? 2 : 0);
+      for (int i : upTo{found}) room(avoid, places[i][0], places[i][1], found == n ? 2 : 0);
     }
   }
   if (most) copy(places, best);  // too cramped for all: a part of the team can still do it

@@ -12,7 +12,7 @@ size = lambda memory: len(json.dumps(memory, separators=(",", ":"), ensure_ascii
 _tool = None
 
 def compile_unit(name, out, *flags):
-    subprocess.run(["clang++", "-std=c++17", "-Wall", "-Wno-unknown-attributes", "-Wno-ignored-attributes", *flags, "-I", KIT / "services/engine/engine/cpp",
+    subprocess.run(["clang++", "-std=c++17", "-Wall", "-Wno-unknown-attributes", "-Wno-ignored-attributes", "-Wno-missing-braces", *flags, "-I", KIT / "services/engine/engine/cpp",
                     ROOT / f"tests/unit/{name}.cpp", "-o", out], check=True)
 
 def tool():

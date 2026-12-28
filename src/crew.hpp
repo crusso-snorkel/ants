@@ -10,12 +10,12 @@ constexpr int STUCK = 64;  // turns without a successful push before a pusher gi
 // a crate moves only if all four push, so all four count the same pushes.
 // Crews of a large packing: paint, and then three pushes, for the paint is still in sight two tiles behind.
 inline Action pushCycle(int side) {
-  int k = pushDir(side), ahead = sense(DX[k], DY[k]).paint;
+  int k = pushDir(side), ahead = peek(DX[k], DY[k]).paint;
   const int p = behind();
   if (isPackCrew() ? !p && me.T == me.last : me.T & 1) return foot == ahead ? paint(ahead == 1 ? 2 : 1) : wait();
   if (!p && foot == ahead) return wait();
-  me.act = PUSH; me.dir = k; me.foot = sense(-p * DX[k], -p * DY[k]).paint + 1;
-  return move("NESW"[k]);
+  me.act = PUSH; me.dir = k; me.foot = peek(-p * DX[k], -p * DY[k]).paint + 1;
+  return go(k);
 }
 
 inline void layCrateNow() {
@@ -94,8 +94,8 @@ inline Action carry(Shape &s, int stand, const int (*from)[2], bool first) {
   // on to the deepest free place, and the last ant makes for the place that is easiest to reach.
   bool slow = me.T > me.last;
   if (slow && here < 0 && me.T == me.last + 1) me.slot = me.fill >> 6 & 3;
-  // Sokoban, much later, if any order would have done: the other way, for the last one may be at the other end.
-  const bool other = me.phase == SOKO && me.T > me.last + 128 && me.fill >> 8;
+  // Sokoban, much later: the other way, for the last one may be at the other end, and those who are seated may shut it in there.
+  const bool other = me.phase == SOKO && me.T > me.last + 128;
   for (int r = 0; r < 4 && (slow || !(me.fill >> 8)); r++) {
     int i = me.fill >> 2 * (other ? 3 - r : r) & 3, x = me.cx + slot[i][0], y = me.cy + slot[i][1];
     if (i == here) break;
@@ -108,7 +108,7 @@ inline Action carry(Shape &s, int stand, const int (*from)[2], bool first) {
   if (here >= 0) return pushCycle(stand / 4);
   // If my place is taken, the last one to be filled is still free, or will be once its ant moves in.
   // Remember which places are taken, also when they are out of sight, and count one that I cannot get nearer to as taken.
-  for (int i : upTo{4}) if (inView(me.cx + slot[i][0], me.cy + slot[i][1])) me.acks = takenBy(i) ? me.acks | 1 << i : me.acks & ~(1 << i);
+  for (int i : upTo{4}) if (inView(me.cx + slot[i][0], me.cy + slot[i][1])) me.acks = (me.acks & ~(1 << i)) | takenBy(i) << i;
   // The clock is for one that walks in circles around the others.
   if (slow && (++me.sync == 7 || (me.T - me.last) % (me.phase == SOKO ? 128 : 32) == 0)) { me.acks |= 1 << me.slot; me.sync = 0; }
   if ((me.acks & 15) == 15) me.acks = 0;

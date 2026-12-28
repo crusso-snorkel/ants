@@ -183,6 +183,7 @@ inline bool tellApart() {
 }
 
 // ---- The search ----
+inline int trial() { return me.epoch + soko.plans / 8; }  // a search that fails counts as eight plans, see meet()
 // One state is where the crates that may move stand, crates of one shape in reading order, and the first tile of the area that the crew can walk in.
 struct Node { unsigned from, next, twin; unsigned short cost, at[]; } __attribute__((__packed__));  // from: 64 * parent + 4 * place in at + direction
 constexpr int QUEUES = 4096, MOST_OPENED = 400000, HEAP = 14 << 20, DEAD = 65535;
@@ -258,7 +259,7 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
   // How many pushes a crate needs from everywhere to goal c, past those that stay: pulls it away from there.
   // In every other attempt, where some only step aside for those that are wanted, the rest does not count: it will move later. Or no crate
   // could wait where one that is not home yet still shuts its way.
-  for (int c : upTo{crates}) if (!(mine >> c & 1) && !(me.epoch & 1 && wanted && mine & ~wanted)) put(c, true);
+  for (int c : upTo{crates}) if (!(mine >> c & 1) && !(trial() & 1 && wanted && mine & ~wanted)) put(c, true);
   int kinds = 0;                                   // only these need a way home
   for (int i : upTo{moving}) kinds |= 1 << kind[who[i]];
   if (!more) for (int c : upTo{crates}) if (kinds >> kind[c] & 1) {
@@ -336,7 +337,7 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
     for (int i = row[h]; i; i = node(i).twin) if (!__builtin_memcmp(node(i).at, at, key)) return true;
     if (!need(length, grown)) return false;
     for (int i : upTo{moving}) if (at[i] == to && kind[who[i]] == kind[who[moved]]) from += i << 2;  // two shapes can have the same corner
-    int q = (cost + "\10\24\3"[me.epoch % 3] * worth) / 4;  // near enough to the shortest, and much faster. After a reset: another way
+    int q = (cost + "\10\24\3"[trial() % 3] * worth) / 4;  // near enough to the shortest, and much faster. In the next trial: another way
     if (q >= QUEUES) q = QUEUES - 1;
     if (q < low) low = q;
     Node &n = node(++states);
@@ -370,8 +371,8 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
     load(true);
     area(n.at[moving]);
     copy(open_, seen);
-    for (int j = 0; j < 4 * moving && !found; j++) {  // after a reset in another order, for a look that did no good last time
-      const int i = (j + 5 * (me.epoch + (lap & 63))) % (4 * moving), c = who[i / 4], d = i % 4, x = nowX[c], y = nowY[c];
+    for (int j = 0; j < 4 * moving && !found; j++) {  // in another order each trial, for a look that did no good last time
+      const int i = (j + 5 * (lap & 63)) % (4 * moving), c = who[i / 4], d = i % 4, x = nowX[c], y = nowY[c];
       int left = places(c, x, y, d);
       const int step = DY[d] * S + DX[d];
       if (left < 4) continue;
@@ -455,8 +456,8 @@ inline bool nextStep(int crew) {
   int aim = left;                                  // the next step is for one of these
   for (int s : stuck) if (left & s) aim = left & s;
   for (int k = 0; k < (way < 0 ? 1 : 4) * (all + 1) && total > 0 && tries > 0; k++) {
-    const int some = (k ^ (lap + 7 * me.epoch) * 37) & all, n = count(some);
-    const bool free = way == 1 && (me.epoch & 1 || !(some & ~left));  // none of them is at home, or it may leave again
+    const int some = (k ^ lap * 37) & all, n = count(some);
+    const bool free = way == 1 && (trial() & 1 || !(some & ~left));  // none of them is at home, or it may leave again
     bool fits = way >= 0 && n == (k >> crates) + 1 && n < (free ? 5 : way > 1 ? 4 : 3);
     for (int c : upTo{crates}) fits |= way < 0 && group[c] == some && n < 6 && some != all;  // all together come later
     if (!fits || !(some & aim)) continue;
@@ -478,7 +479,7 @@ inline bool nextStep(int crew) {
     me.legs = legs; copy(startX, oldX); copy(startY, oldY);
   }
   // In every other attempt a round that brought nobody home leaves no mark: it would hide what earlier ones found out.
-  if (int &s = stuck[lap + 1 & 63]; !s && (left != all || !(me.epoch & 1))) s = left;
+  if (int &s = stuck[lap + 1 & 63]; !s && (left != all || !(trial() & 1))) s = left;
   return false;
 }
 // In round after round, with more patience each time.

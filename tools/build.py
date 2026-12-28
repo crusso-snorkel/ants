@@ -21,8 +21,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIMIT, BUDGET, MOST_PAGES = 100_000, 100_000, 12    # the kit's; ours for mazes, Sokoban and Piano, to be raised for the next family. Beyond 16 pages the kit's engine leaves its fast path
 LONGEST = 48                                       # tokens in one run that gets a name, see squeeze()
 RARE = 40                                          # see counted()
-NAMED, OFTEN = {}, 11                              # see direct()
-LETTERS = 2                                        # of the names with one letter: for runs
+NAMED, OFTEN = {}, 6                               # see direct()
+LETTERS = 3                                        # of the names with one letter: for runs
 CPP, IMAGE = ROOT / "kit_ants_v0.15.0/services/engine/engine/cpp", "kit_ants_v0150-engine"
 TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_]\w*|\.?\d(?:[\w.\']|(?<=[eEpP])[+-])*|\s+|<<=|>>=|\+\+|--|&&|\|\||->|::|[-+*/%&|^<>=!]=|<<|>>|.', re.S)
 FIXED = set("""alignas alignof auto bool break case char class const constexpr continue default delete do double else enum explicit extern false float for friend goto if inline int long mutable namespace new nullptr
@@ -295,11 +295,11 @@ def scopes(c, types):
 def fit(parts, rows, fixed, letters):
     """Chooses the single letters of local names again, scope by scope, so that more runs of tokens are the same as in other functions. rows: the short names so far, and then the new ones."""
     types = BASIC | {c[i + 1] for _, c in parts for i, t in enumerate(c[:-1]) if t in ("struct", "enum") and WORD.match(c[i + 1])}
-    ids, sizes = {}, (2, 3, 4, 5, 7)
+    ids, sizes = {}, (3, 4, 5, 7, 9)
     code = lambda t: ids.setdefault(t, chr(0x4E00 + len(ids)))
     text = ["".join(map(code, r)) for r in rows]; letters = [code(f) for f in letters]; long_ = {c for t, c in ids.items() if len(t) > 1}
     grams = lambda r: [r[i:i + n] for n in sizes for i in range(len(r) - n + 1)]
-    seen = collections.Counter(g for r in text for g in grams(r)); worth = (0, .2, 1, 2, 3, 4, 5)
+    seen = collections.Counter(g for r in text for g in grams(r)); worth = (0, .1, 1, 2, 3, 4, 5, 6, 7)
     jobs = []
     for i, (_, c) in enumerate(parts):
         if c[-1] != "}" or {"struct", "union", "enum"} & set(c): continue

@@ -12,7 +12,7 @@ static unsigned char grid[S][S];
 template <class T> T &on(T (&map)[S][S], int spot) { return map[spot / S][spot % S]; }
 
 inline bool inside(int x, int y) { return x >= EDGE && y >= EDGE && x < S - EDGE && y < S - EDGE; }
-inline bool floorAt(int x, int y) { return x >= 0 && y >= 0 && x < S && y < S && (grid[y][x] & 3) == FLOOR; }
+inline bool floorAt(int x, int y) { return (unsigned)x < S && (unsigned)y < S && grid[y][x] & FLOOR; }
 inline bool by(int x, int y, int gx, int gy, int r) { return x - gx <= r && gx - x <= r && y - gy <= r && gy - y <= r; }
 inline bool startCrate(int x, int y) { return grid[y][x] & CRATE; }
 inline bool freeFloor(int x, int y) { return floorAt(x, y) && !startCrate(x, y); }
@@ -36,7 +36,7 @@ inline void encodeGrid(Rect &b) {
 }
 // Hash of the tiles themselves and where they lie in the frame, never of the coded bits.
 inline int hashGrid(Rect &b, int baseX, int baseY) {
-  unsigned h = 2166136261;
+  unsigned h = 1;
   for (int v : {b.x + baseX, b.y + baseY, b.w, b.h}) h = mix(h, v);
   for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) h = mix(h, grid[y][x]);
   h ^= h >> 15;

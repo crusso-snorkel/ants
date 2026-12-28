@@ -60,5 +60,3 @@ inline void room(Tiles &to, int x, int y, int margin) {
   for (int v = y - margin; v <= y + margin; v++) for (int u = x - margin; u <= x + margin; u++)
     if ((unsigned)v < S && (unsigned)u < S) to[v][u] = true;
 }
-inline void avoidTile(int x, int y, int r) { room(avoid, x, y, r); }
-inline void avoidNothing() { wipe(avoid); }

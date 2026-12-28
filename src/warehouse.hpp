@@ -17,8 +17,9 @@ inline bool planLegs(int hx, int hy) {
   copy(startX, homeX); copy(startY, homeY);
   me.legs = lap = 0;
   int at = hy * S + hx;
-  // How patient? Half as much after every second reset: a board that cannot be solved must not use up the time of all the others.
-  auto with = [&](int share) { budget = MOST_OPENED / share >> me.epoch / 2; return true; };
+  // How patient? Half as much after every fourth reset, for a board that cannot be solved must not take forever. Not sooner: with less
+  // than a hard board needs, no later attempt could do what the first ones have not done.
+  auto with = [&](int share) { budget = MOST_OPENED / share >> me.epoch / 4; return true; };
   if (bits + legBits(crates) > CAPACITY || ++soko.plans > MOST_PLANS) return false;
   // First a few crates at a time, for a while; then those together that are in each other's way; then all at once, if
   // they are not many; then a few again, for longer; and then a look for more.
@@ -50,7 +51,7 @@ inline bool allHome() {
 }
 
 // Nothing is left to explore; seen[][] holds what I can walk to. It is the same for all who have finished, so the first open
-// place of 3 x 3 in reading order is, too, whatever frame they use. Around its middle all four see each other. If there is none, the
+// place of 3 x 3 is, too, whatever frame they use. Sokoban: in the order of facing(), or it would depend on how the board is shown. Around its middle all four see each other. If there is none, the
 // one with the most tiles, at least four; there nobody stays in the middle, which can be the only way through.
 inline Action meet() {
   const bool five = me.family == PIANO && me.roster == FIVE && bridge();
@@ -99,8 +100,10 @@ inline Action meet() {
     for (int i : upTo{pieces}) tilesOf(i, pose[i], [](int t) { on(grid, t) |= CRATE; });
     reach(me.x, me.y, freeFloor);
   }
+  const int side = me.family == PIANO ? 0 : facing(0);
   each([&](int x, int y) {
     int n = 0;
+    flip(x, y, side, S - 1);
     if ((pack || best < 9) && seen[y][x]) for (int i : upTo{9}) n += seen[y - 1 + i / 3][x - 1 + i % 3];
     if (pack) {
       int d = steps(x - px, y - py) + 6 * (9 - n);   // near, but not in a notch where they do not all fit in
@@ -138,7 +141,18 @@ inline Action meet() {
     }
     if (allHome() && (soko.crates || !fog(hx, hy))) { soko.job = SOLVED; me.last = me.T; }
     // No board is solved at the start: then there is more behind a crate.
-    else if (!tellApart() || !planLegs(hx, hy)) soko.job = REST;
+    else {
+      // Every attempt looks at the board from another side, chosen by its shape: all searches go in reading order. So does another
+      // plan in the same attempt, or it would be the same one again when they could not even get to their places.
+      me.cx = hx; me.cy = hy;
+      spin(soko.turn);
+      reach(me.cx, me.cy, freeFloor);
+      const int to = soko.turn = facing(me.epoch + 16 * soko.plans);
+      spin(to % 7 > 4 ? 11 - to : to);            // the way back from it: only 5 and 6 are not their own
+      me.errors = !keepMap();                     // then the next attempt begins with nothing
+      // Nothing has moved, so when a search fails they can try again at once. Only after the third time do they ask for a reset.
+      if (me.errors || ((!tellApart() || !planLegs(me.cx, me.cy)) && (soko.plans += 7) >= MOST_PLANS)) soko.job = REST;
+    }
     return wait();
   }
   if (pack && seenCrew == 4 && by(me.x, me.y, gx, gy, 4)) return wait();

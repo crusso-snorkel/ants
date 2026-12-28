@@ -7,6 +7,7 @@
 // 0 unknown, 1 floor, 2 wall; floor may also have CRATE (a crate stood there at the start) and GOAL.
 // Piano: PIN is where a pinned piece was at the start, and with NOW it is the hinge for sure. That is all that the map keeps. While the ants look
 // at it, CRATE is where the pieces are now, and NOW is where a gate has been turned to; see turnPins().
+// No tile is both FLOOR and WALL.
 enum Mark { FLOOR = 1, WALL = 2, CRATE = 4, GOAL = 8, PIN = 64, NOW = 128 };
 constexpr int S = 160;
 static unsigned char cells[S][S];                 // the map being coded, from its box corner
@@ -28,7 +29,7 @@ struct Shape {
   bool on[REACH][REACH];
   int stands[4], slot[4][STANDS][4][2];           // side, group, place: from the corner
   auto &group(int stand) const { return slot[stand / 4][stand % 4]; }  // stand = 4 * side + group
-  bool has(int u, int v) const { return u >= 0 && v >= 0 && u < w && v < h && on[v][u]; }
+  bool has(int u, int v) const { return (unsigned)u < w && (unsigned)v < h && on[v][u]; }
 };
 // Sokoban: what a crate can look like; tiles of the patch of crate at this place. See sokosearch.hpp.
 constexpr int MOST_FORMS = 60;
@@ -49,7 +50,7 @@ struct Coder {
   unsigned low = 0, range = ~0, value = 0;
   int at = 0;
   bool encoding, full = false;
-  explicit Coder(bool e) : encoding(e) { if (!e) for (int i = 4; i--;) value = value << 8 | next(); }
+  Coder(bool e) : encoding(e) { if (!e) for (int i = 4; i--;) value = value << 8 | next(); }
   unsigned next() { return at < codeSize ? code[at++] : 0; }
   void put(unsigned b) { if (at < MAP_BYTES) code[at++] = b; else full = true; }
   int bit(int b, unsigned one) {                  // one: the chance of a 1, out of 65536
@@ -69,7 +70,7 @@ struct Coder {
 inline void runCoder(Coder &c, int w, int h) {
   Counts &n = scratch.counts;
   wipe(n);
-  unsigned weight[2][3] = {{1000, 1000, 1000}, {1000, 1000, 1000}};
+  unsigned weight[2][3] = {1000, 1000, 1000, 1000, 1000, 1000};
   unsigned char down[S] = {};
   auto get = [&](int x, int y) { return x < 0 || y < 0 || x >= w ? 3 : cells[y][x] & 3; };
   auto thing = [&](int x, int y) { return x < 0 || y < 0 || x >= w ? 0 : cells[y][x] >> 2 & 3; };
@@ -94,7 +95,7 @@ inline void runCoder(Coder &c, int w, int h) {
         }
         unsigned one = (unsigned)mix / sum;       // three weights of at most 21,000: no overflow
         one = one < 40 ? 40 : one > 65496 ? 65496 : one;
-        int b = c.bit(q ? (v & 3) == WALL : v > 0, one);
+        int b = c.bit(q ? v >> 1 & 1 : v > 0, one);
         unsigned scale = (1 << 24) / (b ? one : 65536 - one);
         for (int i : upTo{3}) {
           unsigned char *k = use[i][q];
@@ -105,7 +106,7 @@ inline void runCoder(Coder &c, int w, int h) {
         if (!q && !b) { v = 0; break; }
         if (!c.encoding) v = q && b ? WALL : FLOOR;
       }
-      if ((v & 3) == FLOOR) {
+      if (v & FLOOR) {
         int around = thing(x - 1, y) | thing(x, y - 1) << 2 | thing(x - 1, y - 1) << 4 | thing(x + 1, y - 1) << 6;
         for (int q = 0; q < (me.family == PIANO && v & CRATE ? 4 : 2); q++) {
           const int bit = q < 2 ? 2 + q : 4 + q;

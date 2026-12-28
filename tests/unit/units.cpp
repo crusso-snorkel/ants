@@ -5,6 +5,7 @@
 #include "../../src/main.cpp"
 #include <map>
 #include <random>
+#include <set>
 #include <vector>
 #if __has_feature(address_sanitizer)
 #include <sanitizer/asan_interface.h>
@@ -1165,7 +1166,7 @@ static int gathered(const std::vector<std::string> &rows, std::vector<std::pair<
     copy(old, since); next = at; int over = 0;
     for (int i = 0; i < 4; i++) {
       room(40, 40, rows); clearView(); __builtin_memset(view, 0, sizeof view);
-      me.T = T; me.id = i; me.x = at[i].first; me.y = at[i].second; me.phase = SOKO; me.family = SOLIDS; me.roster = 15; me.trail = 1; soko.since = old[i];
+      me.T = T; me.id = i; me.x = at[i].first; me.y = at[i].second; me.phase = SOKO; me.family = SOLIDS; me.roster = 15; me.trail = 1; soko.since = old[i]; soko.plans = MOST_PLANS;  // no room for a second try
       for (int v = 0; v < 5; v++) for (int u = 0; u < 5; u++) if (!floorAt(me.x + u - 2, me.y + v - 2)) view[v][u] = Object::Wall;
       view[2][2] = Object::Player;
       for (int j = 0; j < 4; j++) if (int u = at[j].first - me.x, v = at[j].second - me.y; j != i && u * u < 5 && v * v < 5) {
@@ -1179,6 +1180,48 @@ static int gathered(const std::vector<std::string> &rows, std::vector<std::pair<
     at = next;
   }
   return -1;
+}
+// A board looks the same to all planning, however it is shown; and what an ant sees and does fits the turned map.
+static void eightWays() {
+  const std::vector<std::string> rows = {"###########", "#   ## .  #", "#      #  #", "##    ##  #", "#  $$     #", "#  $$  # ##", "###########"};
+  const int w = 11, h = 7;
+  std::vector<std::vector<int>> first(8); std::set<int> chosen;
+  for (int t = 0; t < 8; t++) {
+    std::vector<std::string> shown(t & 4 ? w : h, std::string(t & 4 ? h : w, ' '));
+    int px = 1, py = 1;                           // where the ant is
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int a = x, b = y; flip(a, b, t & 3, 0); if (t & 1) a += w - 1; if (t & 2) b += h - 1; if (t & 4) std::swap(a, b); shown[b][a] = rows[y][x]; if (x == 1 && y == 1) { px = a; py = b; } }
+    for (int seed = 0; seed < 8; seed++) {
+      room(41, 43, shown); soko = Soko{}; me.x = me.sx = me.cx = 41 + px; me.y = me.sy = me.cy = 43 + py; baseX = 7; baseY = 9;
+      reach(me.x, me.y, freeFloor); soko.turn = facing(seed); if (!t) chosen.insert(soko.turn);
+      unsigned char was[S][S]; copy(was, grid);
+      const int q = soko.turn, x0 = me.x, y0 = me.y;
+      spin(q % 7 > 4 ? 11 - q : q);
+      std::vector<int> now{me.x - knownBox().x, me.y - knownBox().y, knownBox().w};
+      each([&](int x, int y) { if (knownBox().has(x, y)) now.push_back(grid[y][x]); });
+      if (!t) first[seed] = now;
+      CHECK(now == first[seed]);                  // the same map from all eight sides
+      CHECK((grid[me.y][me.x] & 3) == FLOOR && me.sx == me.x && me.cy == me.y);
+      for (int k : upTo{4}) {                     // a step on the map is the same step on the board
+        int x = me.x + DX[k], y = me.y + DY[k]; flip(x, y, q, S - 1);
+        int d = 0; while (go(k) != move("NESW"[d])) d++;
+        CHECK(x == x0 + DX[d] && y == y0 + DY[d]);
+        clearView(); tiles[12 + 5 * DY[d] + DX[d]].object = 1; CHECK(peek(DX[k], DY[k]).object == Object::Wall);
+      }
+      spin(q); CHECK(!__builtin_memcmp(was, grid, sizeof was) && me.x == x0 && me.y == y0 && me.sx == x0 && baseX == 7 && baseY == 9);
+    }
+  }
+  CHECK(chosen.size() > 2);                       // another seed, another side
+  soko = Soko{}; baseX = baseY = 0;
+}
+// The last one stands behind those who are seated, and the free place is before them: one of them moves on. Then it can take that one's place.
+static void shutIn() {
+  room(40, 40, {"########", "#      #", "# $$ # #", "# $$   #", "# $$$$##", "# $$$$ #", "#      #", "#      #", "#      #", "#      #", "########"});
+  CHECK(findCrates(me.box) && crates == 1); copy(nowX, homeX); copy(nowY, homeY);
+  int stand = 0; Shape &s = shapes[0]; const int want[4][2] = {{0, -1}, {1, -1}, {2, 1}, {3, 1}};
+  s.stands[0] = 1; copy(s.slot[0][0], want);
+  me.phase = SOKO; me.family = SOLIDS; me.roster = 15; me.cx = homeX[0]; me.cy = homeY[0]; me.x = 43; me.y = 41; me.fill = 0x1b; me.last = 1000; layCrateNow();
+  auto turn = [&](int T) { clearView(); put(1, 1, 0); tiles[12 - 1 - 5].object = tiles[12 - 5].object = tiles[12 + 1 - 5].object = 1; look(); me.T = T; me.act = STAY; me.abort = 0; carry(s, stand, s.group(stand), true); return me.act == WALK ? me.dir : -1; };
+  CHECK(turn(1100) == -1 && turn(1130) == 3);
 }
 static void smallRooms() {
   CHECK(gathered({"##########", "#        #", "######  ##", "######  ##", "##########"}, {{41, 41}, {42, 41}, {43, 41}, {48, 41}}) > 0);      // a room of 2 x 2 off a lane, and more
@@ -1297,5 +1340,5 @@ static void findingOut() {
   printf("finding out: what is new on the map sets the clock back, and nothing else\n");
 }
 
-int main() { codec(); storage(); neighbours(); headers(); resets(); late();
+int main() { eightWays(); shutIn(); codec(); storage(); neighbours(); headers(); resets(); late();
   stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); edgesOfTheMap(); stopping(); solvedBoards(); sokobanResets(); manyShapes(); standingStill(); goalsRemembered(); pushPlaces(); anyFour(); inEachOthersWay(); stepByStep(); deadEnds(); smallRooms(); detours(); findingOut(); puts("ok"); }

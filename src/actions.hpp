@@ -13,7 +13,7 @@ inline Action toPack(int close = 1);
 inline void enterDepot();
 
 // One step in direction k, if the tile is free. Records rivals so that settle() can tell who got it.
-inline Action acted() { return me.act == WALK ? move("NESW"[me.dir]) : wait(); }  // after walk() or backOff()
+inline Action acted() { return me.act == WALK ? go(me.dir) : wait(); }  // after walk() or backOff()
 inline Action walk(int k) {
   int x = me.x + DX[k], y = me.y + DY[k];
   if (seenAt(x, y) != Object::Empty) return wait();
@@ -27,7 +27,7 @@ inline Action walk(int k) {
       if (near[i].s.phase != HALT && me.x + near[i].u == a && me.y + near[i].v == b) me.rivals |= (near[i].s.id + 1) << (6 * j);
   }
   me.act = WALK; me.dir = k;
-  return move("NESW"[k]);
+  return go(k);
 }
 
 // The first step towards a tile that the last search reached; at < 0: it found none.

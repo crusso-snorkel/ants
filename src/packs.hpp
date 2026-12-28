@@ -75,7 +75,7 @@ inline bool layPack(int j, int from, int to) {
   int hx[MAX_CRATES], hy[MAX_CRATES];
   for (int k : upTo{p.crates}) { hx[k] = homeX[p.crate[k]]; hy[k] = homeY[p.crate[k]]; }
   each([&](int x, int y) {
-    bool floor = ways_[y][x] && (full_[y][x] & 3) == FLOOR;
+    bool floor = ways_[y][x] && full_[y][x] & FLOOR;
     int own = 0;
     for (int k : upTo{p.crates}) {
       Shape &s = shapes[p.crate[k]];
@@ -109,8 +109,15 @@ inline bool layPack(int j, int from, int to) {
     const int *e = shapes[c].group(route.stand[route.legs - 1])[1];
     x = route.endX + e[0]; y = route.endY + e[1];
   }
-  good = good || BECAUSE(18);
-  if (good) { encodeGrid(r); good = codeSize >= 0 || BECAUSE(15); }
+#ifdef TEST_REPORT
+  if (!good) BECAUSE(18);
+#endif
+  if (good) {
+    encodeGrid(r); good = codeSize >= 0;
+#ifdef TEST_REPORT
+    if (!good) BECAUSE(15);
+#endif
+  }
   if (good) {
     State s = me; s.phase = CREW; s.act = WALK; s.box = r; s.present = 1; s.legs = legs; s.why = NONE;
     int most = stateBits(s);
@@ -120,7 +127,10 @@ inline bool layPack(int j, int from, int to) {
       BitCount c; fields(c, s); extra(c, s, x);
       if (c.n > most) most = c.n;
     }
-    good = most + codeSize * 8 <= PACK_BITS || BECAUSE(16);
+    good = most + codeSize * 8 <= PACK_BITS;
+#ifdef TEST_REPORT
+    if (!good) BECAUSE(16);
+#endif
   }
   if (good) { adoptCode(r); me.whole = 1; }
   copy(grid, full_);
@@ -146,7 +156,7 @@ inline int layPacks(int want) {
   if (!findCrates(box_) || !findGoals(box_)) return BECAUSE(11);
   if (!planAll(box_, whole_, me.x, me.y, 0, &legs)) return BECAUSE(12);
   copy(full_, grid);
-  avoidNothing();
+  wipe(avoid);
   endX_[0] = me.x; endY_[0] = me.y; room(avoid, me.x, me.y, 3);
   for (int k : upTo{whole_.crates}) if (!markWays(k, avoid)) return BECAUSE(13);
   reachFrom(me.x, me.y, 0, 0);
@@ -291,7 +301,7 @@ inline Action handOut() {
     good = layPacks(0) && [&](int n){
   static int place[IDS][2];
   const int from[2] = {me.x, me.y};
-  for (int i = 2; i <= packCount; i++) { grid[packs_[i].y][packs_[i].x] = WALL; avoidTile(packs_[i].x, packs_[i].y, 0); }
+  for (int i = 2; i <= packCount; i++) { grid[packs_[i].y][packs_[i].x] = WALL; room(avoid, packs_[i].x, packs_[i].y, 0); }
   // The depot lies on the crew's way. Beyond it nobody shall cross that way: a crate would come to stand before a parked ant's nose.
   bool found = false;
   for (across = 7; across < 2 * S && !found; across += found ? 0 : S) found = pick(whole_.crate[0], n, false, place, from) == n;
@@ -352,7 +362,7 @@ inline Action muster() {
 // To where this pack begins. On the floor of a pack's map all is as in stage A, but beside it an ant takes everything else for
 // unknown, not for walls.
 inline Action offMap(int x, int y, int close) {
-  each([](int a, int b) { if ((grid[b][a] & 3) == WALL) grid[b][a] = 0; });
+  each([](int a, int b) { if (grid[b][a] & WALL) grid[b][a] = 0; });
   return goTo(x, y, close);
 }
 inline Action toPack(int close) {                 // or to where the next one is, when this one is done
