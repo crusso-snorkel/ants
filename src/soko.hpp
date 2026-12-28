@@ -43,7 +43,7 @@ template <class IO> constexpr void sokoExtra(IO &io, State &s, Soko &x) {
     for (int &p : x.place) io(p, 16);
   }
   const bool piano = s.family == PIANO;
-  if (!piano || !(s.frame & 64)) io(x.how, piano ? 4 : 8);
+  if (!piano || !(s.frame & 64)) io(x.how, piano ? 4 : 9);
   io(s.slot, 2);
   io(s.begun, 15);
   io(s.fill, piano ? 2 : 9);

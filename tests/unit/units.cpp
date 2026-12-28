@@ -279,7 +279,7 @@ static void crampedAndWalls() {
 
 // ---- Sokoban ----
 static void sokoban() {
-  CHECK(MAP_BYTES == 227 && SOKO == 7 && sizeof(State) == 676);   // near[24] holds 24 of them
+  CHECK(MAP_BYTES == 227 && SOKO == 7 && sizeof(State) == 708);   // near[24] holds 24 of them
   // Phase 7 comes back whole, with the largest map behind it, and never needs more room than an explorer.
   for (int n = 0; n < 2000; n++) {
     State s = fresh(pick(IDS), pick(1024), pick(1024));
@@ -289,7 +289,7 @@ static void sokoban() {
     Soko k{}, l{}; k.job = pick(4); k.plans = n < 26 ? n : pick(32);
     if (k.job == PUSHING && CAPACITY - SOKO_BITS - 8 * s.size < legBits(MAX_CRATES)) k.job = REST;  // planLegs() makes no plan of no legs
     if (k.job != PUSHING) k.crates = pick(MAX_CRATES + 1);
-    else k.how = pick(256);
+    else k.how = pick(512);
     if (k.job == MEET) k.since = pick(1 << 15);
     if (k.job == PUSHING) {
       k.crates = 1 + pick(MAX_CRATES);
@@ -1340,5 +1340,75 @@ static void findingOut() {
   printf("finding out: what is new on the map sets the clock back, and nothing else\n");
 }
 
+// 12 to 15 crates: tellApart(), grouping, planning, and 9-bit soko.how round-trip.
+static void manyCrates() {
+  // 15 crates (two touching) in a hall, each pushed 4 tiles south onto its goal.
+  std::vector<std::string> rows(48, "#" + std::string(48, ' ') + "#");
+  rows.front() = rows.back() = std::string(50, '#');
+  for (int c = 0; c < 15; c++) {
+    int col = c % 5, row = c / 5;
+    int x = c == 1 ? 6 : 2 + 9 * col, y = 2 + 14 * row;
+    for (int i = 0; i < 16; i++) rows[y + i / 4][x + i % 4] = '$';
+  }
+  room(20, 20, rows);
+  for (int c = 0; c < 15; c++) {
+    int col = c % 5, row = c / 5;
+    int x = c == 1 ? 6 : 2 + 9 * col, y = 6 + 14 * row;
+    for (int i = 0; i < 16; i++) grid[20 + y + i / 4][20 + x + i % 4] |= GOAL;
+  }
+  CHECK(tellApart() && crates == 15 && findHomes());
+  copy(startX, homeX); copy(startY, homeY); wipe(group); me.legs = 0; soko = Soko{};
+  { int hx = 21, hy = 21; CHECK(solve(hx, hy, (1 << crates) - 1, false)); }
+  // The two touching crates (c==0 and c==1) share a group of size 2; the others are singletons.
+  int pairs = 0, singles = 0;
+  for (int c = 0; c < 15; c++) { pairs += count(group[c]) == 2; singles += count(group[c]) == 1; }
+  CHECK(pairs == 2 && singles == 13);
+  budget = MOST_OPENED;
+  CHECK(deliver(21, 21, 0) && follow(21, 21));
+  // 15 separated 2x4 crates with no goals: reaches stage 18 (soko.how == 303), exercises bit 8, and round-trips through sokoExtra.
+  std::vector<std::string> noGoals(34, "#" + std::string(48, ' ') + "#");
+  noGoals.front() = noGoals.back() = std::string(50, '#');
+  for (int c = 0; c < 15; c++) {
+    int x = 2 + 9 * (c % 5), y = 2 + 10 * (c / 5);
+    for (int i = 0; i < 8; i++) noGoals[y + i / 2][x + i % 2] = '$';
+  }
+  room(20, 20, noGoals); soko = Soko{};
+  CHECK(tellApart() && crates == 15 && soko.how == 303);
+  {
+    State s = fresh(0, 21, 21), t{}; s.phase = SOKO; s.family = SOLIDS;
+    Soko k = soko, l{}; k.job = PUSHING; k.crates = crates;
+    memories[1].clear(); Writer w; fields(w, s); sokoExtra(w, s, k);
+    CHECK(w.at <= CAPACITY);
+    for (int i = 0; i * 31 < w.at; i++) memories[1][std::string(1, KEYS[i])] = (int)outgoing[i];
+    current = 1; Reader<ants::Memory> r{memory}; fields(r, t); sokoExtra(r, t, l);
+    CHECK(l.how == 303);
+    soko = l;
+  }
+  CHECK(tellApart() && crates == 15 && soko.how == 303);
+  // Regression for split() looks budget when own == 0: 11 small 4x1 goals + 4 distinct 9-tile goals (5 known forms
+  // including 4x4 square) + 14 visible 4x2 crates above unknown rows + 1 2x4 crate surrounded by floor.
+  std::vector<std::string> budgetMap(44, "#" + std::string(54, ' ') + "#");
+  budgetMap.front() = budgetMap.back() = std::string(56, '#');
+  for (int c = 0; c < 14; c++) {
+    int x = 2 + 7 * (c % 7), y = 2 + 8 * (c / 7);
+    for (int dy = 0; dy < 2; dy++) for (int dx = 0; dx < 4; dx++) budgetMap[y + dy][x + dx] = '$';
+    for (int dy = 2; dy < 4; dy++) for (int dx = 0; dx < 4; dx++) budgetMap[y + dy][x + dx] = '?';
+  }
+  for (int dy = 0; dy < 4; dy++) for (int dx = 0; dx < 2; dx++) budgetMap[20 + dy][2 + dx] = '$';
+  for (int g = 0; g < 4; g++) {
+    int x = 2 + 7 * g, y = 28;
+    for (int dy = 0; dy < 2; dy++) for (int dx = 0; dx < 4; dx++) budgetMap[y + dy][x + dx] = '.';
+    budgetMap[y + 2][x + g] = '.';
+  }
+  for (int g = 0; g < 11; g++) {
+    int x = 2 + 7 * (g % 7), y = 34 + 3 * (g / 7);
+    for (int dx = 0; dx < 4; dx++) budgetMap[y][x + dx] = '.';
+  }
+  room(20, 20, budgetMap); soko = Soko{};
+  CHECK(tellApart() && crates == 15);
+  forget();
+  printf("many crates: 15 crates told apart, grouped, delivered, 9-bit soko.how round-tripped, and split() budget held\n");
+}
+
 int main() { eightWays(); shutIn(); codec(); storage(); neighbours(); headers(); resets(); late();
-  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); edgesOfTheMap(); stopping(); solvedBoards(); sokobanResets(); manyShapes(); standingStill(); goalsRemembered(); pushPlaces(); anyFour(); inEachOthersWay(); stepByStep(); deadEnds(); smallRooms(); detours(); findingOut(); puts("ok"); }
+  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); edgesOfTheMap(); stopping(); solvedBoards(); sokobanResets(); manyShapes(); standingStill(); goalsRemembered(); pushPlaces(); anyFour(); inEachOthersWay(); stepByStep(); deadEnds(); smallRooms(); detours(); findingOut(); manyCrates(); puts("ok"); }

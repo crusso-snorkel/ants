@@ -28,7 +28,7 @@ static union {
     Shape shapes[MAX_CRATES];
     unsigned char spare_[S][S];
     unsigned char tileCrate[S][S];                // 1 + crate at the start, 0: none
-    bool avoid[S][S], open_[S][S], goalTaken[S][S];
+    bool avoid[S][S], goalTaken[S][S], open_[S][S];
     int goals[MAX_CRATES][MOST_GOALS][2];
   };
   struct {                                        // Piano, behind the first two; see piano.hpp

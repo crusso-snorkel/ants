@@ -87,7 +87,7 @@ inline bool split(int at, int most, int own, bool match) {
         if (looks < 0) return false;
       }
     }
-    if (!own) return false;
+    if (!own) { looks--; return false; }
   }
   if (looks-- < 0) return false;
   const int had = crates;
@@ -179,7 +179,7 @@ inline bool tellApart() {
     if (forms > all && find(2, forms, MAX_CRATES, true)) return true;
   }
   for (int own : upTo{patches + 1}) if (find(3 + own, known, own, false)) return true;
-  return find(15, 0, MAX_CRATES, false);
+  return find(19, 0, MAX_CRATES, false);
 }
 
 // ---- The search ----
@@ -272,38 +272,47 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
   }
   wipe(crateNow);
   // The cheapest way to share out the goals. DEAD or more: some crate cannot get home.
-  static int best[1 << MAX_CRATES];
-  const int all = (1 << crates) - 1;
-  auto price = [&](int c, int g) -> int { return kind[c] != kind[g] ? DEAD : far[g * cells + b.number(nowX[c], nowY[c])]; };
-  auto guess = [&]() -> int {
+  int match[CRATE_SLOTS];
+  auto price = [&](int c, int g) { return kind[c] != kind[g] ? DEAD : far[g * cells + b.number(nowX[c], nowY[c])]; };
+  auto guess = [&] {
     if (more) return 1;
-    for (int z : upTo{all}) best[z + 1] = DEAD;
-    int least = DEAD;
     if (wanted) {
+      int least = DEAD;
       for (int i : upTo{moving}) {
         int v = DEAD;
-        for (int g : upTo{crates}) if (price(who[i], g) < v) v = price(who[i], g);
+        for (int g : upTo{crates}) if (int x = price(who[i], g); x < v) v = x;
         if (v == DEAD) return v;
         if (wanted >> who[i] & 1 && v < least) least = v;
       }
       return least;
     }
-    for (int z : upTo{all + 1}) if (const int i = count(z); best[z] < least) {
-      if (i == moving) least = best[z];
-      else for (int g : upTo{crates}) if (!(z >> g & 1)) {
-        const int v = best[z] + price(who[i], g);
-        if (v < best[z | 1 << g]) best[z | 1 << g] = v;
+    int u[CRATE_SLOTS] = {}, v[CRATE_SLOTS] = {}, back[CRATE_SLOTS], low[CRATE_SLOTS];
+    wipe(match);
+    for (int i = 0; i < moving;) {
+      match[0] = ++i;
+      int j0 = 0, used = 0;
+      for (int &x : low) x = 1 << 30;
+      while (match[j0]) {
+        used |= 1 << j0;
+        int i0 = match[j0], d = 1 << 30, j1 = 0;
+        for (int j = 1; j <= crates; j++) if (!(used >> j & 1)) {
+          int cur = price(who[i0 - 1], j - 1) - u[i0] - v[j];
+          if (cur < low[j]) { low[j] = cur; back[j] = j0; }
+          if (low[j] < d) { d = low[j]; j1 = j; }
+        }
+        for (int j : upTo{crates + 1}) if (used >> j & 1) { u[match[j]] += d; v[j] -= d; } else low[j] -= d;
+        j0 = j1;
       }
+      for (; j0; j0 = back[j0]) match[j0] = match[back[j0]];
     }
-    return least;
+    return -v[0];
   };
   if (!more && !group[0] && moving == crates) {
     // Every crate gets its goal in the cheapest sharing. Two belong together if they touch, or if the shortest way of one, alone on
     // the board, leads over the start or the goal of the other; and so do all who belong to them.
     if (guess() >= DEAD) return false;
     int goal[MAX_CRATES];
-    for (int c = crates, z = all; c--; z ^= 1 << goal[c]) for (int g : upTo{crates}) if (z >> g & 1 && best[z ^ 1 << g] + price(c, g) == best[z]) goal[c] = g;
-    for (int c : upTo{crates}) group[c] = 1 << c;
+    for (int c : upTo{crates}) { goal[match[c + 1] - 1] = c; group[c] = 1 << c; }
     for (int c : upTo{crates}) for (int o : upTo{crates}) if (o != c) {
       const unsigned short *left = far + goal[c] * cells;
       int x = startX[c], y = startY[c];
@@ -322,7 +331,7 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
   }
   // Adds the state at hand if it is new. The crew walks in the area searched last, of so many tiles. Returns false if there is no room.
   auto add = [&](int tiles, unsigned from, int moved, int cost, int worth) {
-    unsigned short at[MAX_CRATES + 1];
+    unsigned short at[CRATE_SLOTS];
     for (int i : upTo{moving}) at[i] = nowY[who[i]] * S + nowX[who[i]];
     const int to = at[moved];
     for (int i : upTo{moving}) for (int j : upTo{i}) if (kind[who[i]] == kind[who[j]] && at[i] < at[j]) { auto t = at[i]; at[i] = at[j]; at[j] = t; }

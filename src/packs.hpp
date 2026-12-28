@@ -21,7 +21,7 @@ struct Pack { int from, meetX, meetY, x, y; };     // first crate; where the cre
 static Pack packs_[MOST_PACKS + 2];
 static Plan whole_;                                // all crates
 static Rect box_;                                  // and the box that its places count in
-static int endX_[MAX_CRATES + 1], endY_[MAX_CRATES + 1], packCount, packLegs;
+static int endX_[CRATE_SLOTS], endY_[CRATE_SLOTS], packCount, packLegs;
 static bool (&ways_)[S][S] = crateNow;             // idle until the crew pushes
 static unsigned char (&full_)[S][S] = spare_;      // the whole map, while grid holds a pack
 inline void trace(Tiles &to, int x, int y) {       // the way the last search found to (x, y), three wide
