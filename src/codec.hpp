@@ -11,6 +11,7 @@
 enum Mark { FLOOR = 1, WALL = 2, CRATE = 4, GOAL = 8, PIN = 64, NOW = 128 };
 constexpr int S = 160;
 static unsigned char cells[S][S];                 // the map being coded, from its box corner
+template <class T> T &on(T (&map)[S][S], int spot) { return map[spot / S][spot % S]; }
 static unsigned char code[MAP_BYTES + 16];
 static int codeSize;                              // bytes, or -1: too big
 
@@ -126,11 +127,10 @@ inline void runCoder(Coder &c, int w, int h) {
 }
 // A rough map: what touches no floor is all the same, seen or not. For the coder it is wall, for everybody else it is unknown.
 inline void plain(int to) {
-  unsigned char *c = *cells;
-  if (me.rough) for (int i : upTo{S * S}) {
-    int any = c[i];
-    for (int d : {1, -1, S, -S}) if ((unsigned)(i + d) < S * S) any |= c[i + d];
-    if (!(any & FLOOR)) c[i] = to;
+  if (me.rough && !isMaze()) for (int i : upTo{S * S}) {
+    int any = on(cells, i);
+    for (int d : {1, -1, S, -S}) if ((unsigned)(i + d) < S * S) any |= on(cells, i + d);
+    if (!(any & FLOOR)) on(cells, i) = to;
   }
 }
 inline void encode(int w, int h) { plain(WALL); Coder c(true); runCoder(c, w, h); c.finish(); codeSize = c.full ? -1 : c.at; }

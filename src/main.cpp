@@ -126,6 +126,7 @@ Action step() {
   if (me.phase == SOKO && isMaze()) {              // a fifth ant: a maze after all
     if (soko.crates || soko.turn) soko.job = REST; else me.phase = EXPLORE;  // the map is still good, unless crates have moved
   }
+  if (me.rough && (isMaze() || me.family != SOLIDS)) dropMap();
   if (me.phase == SOKO && me.family == PIANO && me.roster > FIVE && !isPackCrew()) { enterDepot(); return finish(wait()); }
   if (me.phase == SOKO && (soko.job || isPackCrew())) {
     if (joinsWindow()) return finish(takeWindow());
@@ -189,11 +190,11 @@ Action step() {
     if (opened) turnPins(true);
     if (me.errors) return lost();
     // Back onto the rough map, as if there were floor wherever I see no wall. If that takes long, it begins a new one.
-    if (astray) { soko.since = me.T; if (!(me.T & 63)) { me.box = Rect{}; me.rough = me.size = me.hash = 0; } return finish(towards(search(me.x, me.y, [](int x, int y) { return !inView(x, y) || seenAt(x, y) == Object::Empty; }, floorAt))); }
+    if (astray) { soko.since = me.T; if (!(me.T & 63)) dropMap(); return finish(towards(search(me.x, me.y, [](int x, int y) { return !inView(x, y) || seenAt(x, y) == Object::Empty; }, floorAt))); }
     if (me.phase == SOKO && changed && (!me.rough || me.hash != old)) me.last = me.T;  // still finding out. What a rough map leaves out is seen again each time
     if (!fits && (!me.why || me.why == MAP_FULL)) {
       if (isMaze()) { enterDepot(); return finish(wait()); }
-      if (me.family <= SOLIDS && me.phase != SOKO && opened && !me.why && (me.id || me.rough)) { readMap(); observe(); storeNear(WANDER_BITS); fits = true; }
+      if (me.family <= SOLIDS && me.phase != SOKO && opened && !me.why && (me.id || me.rough)) { readMap(); observe(); storeNear(me.rough ? ROUGH_BITS : WANDER_BITS); fits = true; }
     }
     if (!fits && me.phase == SOKO) { soko.job = REST; return finish(wait()); }  // and asks for a reset from now on
     if (!fits) me.why = me.why ? me.why : MAP_FULL;

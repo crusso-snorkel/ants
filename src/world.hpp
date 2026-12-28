@@ -29,8 +29,6 @@ inline bool nearby(int x, int y, int r) { return by(me.x, me.y, x, y, r); }
 inline int count(int set) { return __builtin_popcount((unsigned)set); }
 inline int highest(int set) { return 32 - __builtin_clz((unsigned)set | 1); }  // highest ID in the set, + 1
 constexpr int PATIENCE = 1000;                    // then the host leaves with the ants it has
-// Mazes are the only boards with single-crate pushing that have more than four ants.
-inline bool isMaze() { return me.family == SOLIDS && (me.roster >> 4); }
 inline bool isPackCrew() { return me.family == PIANO && (me.frame & 64); }
 inline int behind() { return isPackCrew() ? me.pushed % 3 : 0; }  // how far back a pusher has painted, see pushCycle()
 
@@ -237,47 +235,49 @@ inline void adoptCode(Rect &b) {              // the map coded last is mine from
 constexpr int ROUGH_BITS = 1600;                  // room for the legs of a plan, too
 inline bool mayBeRough() { return me.family == SOLIDS && !isMaze() && me.T > FIFTH; }  // on a maze the depot takes care of it
 inline void smooth() {
-  auto kind = (signed char *)tileCrate;           // -1 covered, 1 may be covered when all has been seen, 2 the rest
+  if (isMaze()) return;
   int at = me.y * S + me.x;                       // in the largest piece
-  for (int k = 2; k < 10 + me.rough; k++) if (k <= me.rough || k > 7) {
-    bool *t = *avoid;
+  for (int k = 2; k < 4 + me.rough; k++) {
     for (int more : {1, 0}) {
-      for (int i : upTo{S * S}) t[i] = on(grid, i) ? on(grid, i) & FLOOR : more;
-      for (int n = k; --n;) for (int i : upTo{S * S - S - 1}) t[i] &= t[i + 1] & t[i + S] & t[i + S + 1];
-      for (int n = k; --n;) for (int i = S * S; --i > S;) t[i] |= t[i - 1] | t[i - S] | t[i - S - 1];
-      each([&](int x, int y) { if (more ? floorAt(x, y) && edge(grid, x, y) : grid[y][x] & (CRATE | GOAL)) room(avoid, x, y, more ? 2 : 4); });
-      for (int i : upTo{S * S}) if (more || t[i]) kind[i] = 2 * more - t[i];
+      for (int i : upTo{S * S}) on(avoid, i) = on(grid, i) ? on(grid, i) & FLOOR : more;
+      for (int n = k; --n;) for (int i : upTo{S * S - S - 1}) on(avoid, i) &= on(avoid, i + 1) & on(avoid, i + S) & on(avoid, i + S + 1);
+      for (int n = k; --n;) for (int i = S * S; --i > S;) on(avoid, i) |= on(avoid, i - 1) | on(avoid, i - S) | on(avoid, i - S - 1);
+      each([&](int x, int y) { if (more ? floorAt(x, y) && edge(grid, x, y) : grid[y][x] & (CRATE | GOAL)) room(avoid, x, y, more || k < 4 ? 1 : 5); });
+      for (int i : upTo{S * S}) if (more || on(avoid, i)) on(tileCrate, i) = 1 + 2 * more - on(avoid, i);  // 0 covered, 2 may be covered, 3 the rest
     }
     int most = 0;
-    auto piece = *dist;
     wipe(dist);
-    for (int what : {-1, 1, 2}) for (int i : upTo{S * S}) if (on(grid, i) & FLOOR && kind[i] == what && !piece[i]) {
-      const int n = reach(i % S, i / S, [&](int x, int y) { return floorAt(x, y) && kind[y * S + x] == what; });
-      if (n > most && what < 0) { most = n; at = i; }
+    for (int what : {0, 2, 3}) for (int i : upTo{S * S}) if (freeFloor(i % S, i / S) && on(tileCrate, i) == what && !on(dist, i)) {
+      const int n = reach(i % S, i / S, [&](int x, int y) { return freeFloor(x, y) && tileCrate[y][x] == what; });
+      if (n > most && !what) { most = n; at = i; }
       int next = 0;                               // the piece it touches
-      bool shut = what > 1 && !seen[me.y][me.x];
+      bool shut = what > 2 && !seen[me.y][me.x];
       for (int j : upTo{n}) {
         const int spot = order[j];
-        piece[spot] = i;
-        for (int d : {1, -1, S, -S}) if (const int o = piece[spot + d]; o && kind[spot + d] != what) { shut &= !next || next == o; next = o; }
+        on(dist, spot) = i;
+        for (int d : {1, -1, S, -S}) if (const int o = on(dist, spot + d); o && on(tileCrate, spot + d) != what) { shut &= !next || next == o; next = o; }
       }
       if (shut && next) for (int j : upTo{n}) on(grid, order[j]) = WALL;
     }
   }
   reach(at % S, at / S, floorAt);                 // what an ant has seen of the other side of a wall goes
   for (int i : upTo{S * S}) on(tileCrate, i) = !on(seen, i);
-  each([](int x, int y) { auto &v = grid[y][x]; if (v == FLOOR ? tileCrate[y][x] : v == WALL && !edge(tileCrate, x, y)) v = 0; });
+  each([](int x, int y) { auto &v = grid[y][x]; if (v & FLOOR ? tileCrate[y][x] : v == WALL && !edge(tileCrate, x, y)) v = 0; });
 }
 // Codes the grid as my map. Returns false, and keeps the old map, if it does not fit.
 inline bool keepMap(int limit) {
+  const int was = me.rough;
+  if (me.rough && isMaze()) return false;
   for (;; me.rough++) {
     if (me.rough) smooth();
     Rect b = knownBox();
-    if (!holds(b)) return false;
+    if (!holds(b)) break;
     encodeGrid(b);
     if (codeSize >= 0 && codeSize * 8 <= limit && !(me.family == PIANO && codeSize > PIANO_BYTES)) { adoptCode(b); return true; }
-    if (!mayBeRough() || me.rough > 6) return false;
+    if (!mayBeRough() || me.rough > 6) break;
   }
+  me.rough = was;
+  return false;
 }
 
 // Adds knowledge about one tile. A crate that comes or goes proves that a crew exists.
@@ -335,7 +335,7 @@ inline void readCode(const Neighbour &n, unsigned char *to) {  // its coded map
 
 inline bool useful(Neighbour &n) {
   State &o = n.s;
-  return (o.phase == EXPLORE || (o.phase == SOKO && nearSoko[&n - near].job != PUSHING)) && !o.plan.pack && o.epoch == me.epoch && o.box.w >= 3 && o.box.h >= 3 && o.box.h < S && o.box.w < S && o.size <= MAP_BYTES && (o.frame != me.frame || o.hash != me.hash);
+  return (o.phase == EXPLORE || (o.phase == SOKO && nearSoko[&n - near].job != PUSHING)) && !o.plan.pack && o.epoch == me.epoch && o.box.w >= 3 && o.box.h >= 3 && o.box.h < S && o.box.w < S && o.size <= MAP_BYTES && (o.frame != me.frame || o.hash != me.hash) && !(isMaze() && o.rough);
 }
 // Updates the map from the view and the neighbours. Returns false if what I see does not fit in memory;
 // then the old map stays. A neighbour's map that does not fit is left out.
@@ -352,7 +352,7 @@ inline bool updateMap() {
     r.x += ax; r.y += ay;                         // the base is still zero: positions in the frame
     both.add(r);
     if (wide(both)) continue;
-    area = both; take[i] = true; if (near[i].s.rough > me.rough) me.rough = near[i].s.rough; offer ^= near[i].s.hash * (2 * i + 1) & 0xFFFFF;
+    area = both; take[i] = true; offer ^= near[i].s.hash * (2 * i + 1) & 0xFFFFF;
   }
   if (wide(area)) return false;
   if (me.why == MAP_FULL) {
@@ -369,12 +369,14 @@ inline bool updateMap() {
   turnPins(false);
   if (me.whole) return true;
   bool mine = changed, any = false;
-  int whole = me.whole, errors = me.errors;
+  int whole = me.whole, errors = me.errors, rough = me.rough;
   bool was = moved;
   for (int i : upTo{nears}) any |= take[i];
   if (any) {
     copy(spare_, grid);
     changed = false;
+    if (!isMaze()) for (int i : upTo{nears}) if (take[i] && near[i].s.rough > me.rough) me.rough = near[i].s.rough;
+    changed |= me.rough != rough;
     do {
       copy(grid, spare_);
       for (int i : upTo{nears}) {
@@ -403,7 +405,7 @@ inline bool updateMap() {
       if (changed) { if (me.why == MAP_FULL) me.why = NONE; return true; }
     } else {
       copy(grid, spare_);
-      me.whole = whole; me.errors = errors; moved = was;
+      me.whole = whole; me.errors = errors; moved = was; me.rough = rough;
     }
   }
   if (!mine) return true;

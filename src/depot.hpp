@@ -12,7 +12,7 @@ inline int roomBits() {                            // for the map, whatever this
   BitCount c; fields(c, s); extra(c, s, ex);
   return CAPACITY - c.n - (ex.site ? 0 : 20);      // it may hear of the depot at any time
 }
-inline void dropMap() { me.box = Rect{}; me.size = me.hash = me.whole = 0; opened = false; }
+inline void dropMap() { me.box = Rect{}; me.size = me.hash = me.whole = me.rough = 0; opened = false; }
 inline bool store(int limit = MAP_BYTES * 8) {     // the grid becomes my map, if it fits
   Rect b = knownBox();
   if (!b.w) { dropMap(); return true; }
@@ -68,7 +68,7 @@ inline void enterDepot() {                         // from stage A: its map or p
   bool whole = me.whole;
   me.phase = DEPOT; me.born = me.T / WINDOW; me.why = NONE; me.plan = Plan{}; me.present = me.whole = me.acks = 0;
   setRole(me.frame ? WANDER : HOME);
-  if (!openMap()) return dropMap();
+  if (me.rough || !openMap()) return dropMap();
   if (int x = MID - baseX, y = MID - baseY; !me.frame && inside(x, y)) {  // the way home, before the map around it is forgotten
     reach(x, y, freeFloor);
     if (seen[me.y][me.x] && writeLegs(me.x, me.y)) { ex.at = ex.legs; ex.wx = me.x + baseX; ex.wy = me.y + baseY; }

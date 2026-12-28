@@ -346,11 +346,12 @@ def unbracketed(c):
                 if not depth: break
                 j += 1
             head = out[i + 2:j]
-            if out[j + 1] == "return" and not {"=", ";", ","} & set(head):
+            if out[j + 1] == "return" and not (set(SETS[:9]) | {";", ","}) & set(head):
                 a = past(out, j + 1); b = past(out, a) if out[a] == "return" else 0
                 one, two = out[j + 2:a - 1], out[a + 1:b - 1]
                 if b and one and two and one[0] != "{" and two[0] != "{" and not {",", "?"} & set(one[:1]) and "[" not in one[:1] + two[:1] and not any(q in (",", "=") and not one[:k].count("(") - one[:k].count(")") for k, q in enumerate(one)) and not any(q == "," and not sum((z in "([{") - (z in ")]}") for z in two[:k]) for k, q in enumerate(two)):
-                    out[i:b] = ["return"] + head + ["?"] + one + [":"] + two + [";"]
+                    cond = ["("] + head + [")"] if any(q == "?" and not sum((z in "([{") - (z in ")]}") for z in head[:k]) for k, q in enumerate(head)) else head
+                    out[i:b] = ["return"] + cond + ["?"] + one + [":"] + two + [";"]
         i += 1
     return out
 
@@ -370,16 +371,25 @@ def unequal(c):
                 if out[a - 1] not in (".", "->"): break
                 a -= 2
             if WORD.match(out[a]) and out[a - 1] in ("(", "&&", "||", ",", "=", "return", ";", "?"): out[a:i + 2] = ["!"] + out[a:i]
+    def subs(s):
+        d, r = 0, set()
+        for t in s:
+            if t == "[": d += 1
+            elif t == "]": d -= 1
+            elif d > 0 and WORD.match(t): r.add(t)
+        return r
     again = True
     while again:
-        again, first, last = False, 1, None        # last: where such a statement ends
+        again, first, last, prev = False, 1, None, None  # last: where such a statement ends
         for i in range(1, len(out)):
             if out[i] in ";{}":
                 own = out[first:i]
-                zero = out[i] == ";" and len(own) > 2 and own[-2] == "=" and own[-1] in ("0", "1", "true", "false") and WORD.match(own[0]) and own[0] not in FIXED and own[1] in (".", "[", "=")
-                if zero and last == first - 1 and out[last - 1] == own[-1] and own.count("=") == 1 and not {",", "(", "++", "--"} & set(own):
-                    del out[last - 1:last + 1]; again = True; break
-                last = i if zero else None; first = i + 1
+                zero = out[i] == ";" and len(own) > 2 and own[-2] == "=" and own[-1] in ("0", "1", "true", "false") and WORD.match(own[0]) and own[0] not in FIXED and own[1] in (".", "[", "=") and not {",", "(", "->", "++", "--"} & set(own)
+                if zero and last == first - 1 and out[last - 1] == own[-1] and own.count("=") == 1:
+                    pw = {prev[0]} | {prev[k + 1] for k, t in enumerate(prev[:-2]) if t == "="}
+                    if not (pw & subs(own) or {own[0]} & subs(prev)):
+                        del out[last - 1:last + 1]; again = True; break
+                last, prev = (i, own) if zero else (None, None); first = i + 1
     ends, weak = {"&&", "||"}, set("=<>&|^?:,!;{}") | {"==", "!=", "<=", ">=", "<<", ">>", "+=", "-=", "|=", "&=", "^=", "return", "true", "false"}
     for i in range(len(out) - 2, 0, -1):
         if out[i] != "!=": continue

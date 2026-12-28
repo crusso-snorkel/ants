@@ -287,14 +287,14 @@ static void sokoban() {
     s.foot = s.act == PUSH ? pick(16) : 0; s.sync = pick(8); s.epoch = pick(16); s.sx = pick(1024); s.sy = pick(1024); s.errors = pick(4); s.roster = pick(1 << 30); s.last = pick(1 << 15); s.trail = pick(2);
     if (pick(4)) { s.box = {pick(1024), pick(1024), 1 + pick(255), pick(256)}; s.hash = pick(1 << 20); s.whole = pick(2); s.size = pick(3) ? pick(MAP_BYTES + 1) : MAP_BYTES; s.rough = s.family == SOLIDS ? pick(8) : 0; }
     Soko k{}, l{}; k.job = pick(4); k.plans = n < 26 ? n : pick(32);
-    if (k.job == PUSHING && CAPACITY - SOKO_BITS - 3 * !!s.rough - 8 * s.size < legBits(MAX_CRATES)) k.job = REST;  // planLegs() makes no plan of no legs
+    if (k.job == PUSHING && CAPACITY - SOKO_BITS - 8 * s.size < legBits(MAX_CRATES)) k.job = REST;  // planLegs() makes no plan of no legs
     if (k.job != PUSHING) k.crates = pick(MAX_CRATES + 1);
     else k.how = pick(256);
     if (k.job == MEET) k.since = pick(1 << 15);
     if (k.job == PUSHING) {
       k.crates = 1 + pick(MAX_CRATES);
       s.slot = pick(4); s.begun = pick(1 << 15); s.fill = pick(512); s.acks = pick(16); s.pushed = pick(64);
-      int bits = SOKO_BITS + 3 * !!s.rough + 8 * s.size, any = pick(2);                    // as planLegs() counts it
+      int bits = SOKO_BITS + 8 * s.size, any = pick(2);                    // as planLegs() counts it
       while (true) {
         const int stand = pick(k.crates) << 4 | (any ? pick(16) : pick(4) << 2 | pick(OWN)), own = (stand & 3) == OWN;
         if ((bits += legBits(k.crates) + 28 * own) > CAPACITY) break;

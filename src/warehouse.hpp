@@ -12,7 +12,7 @@ inline bool fog(int x, int y) { return search(x, y, floorAt, [](int x, int y) { 
 // clear yet what goes where, or there is no way as far as anyone can see, they look for more first.
 inline bool planLegs(int hx, int hy) {
   const int all = (1 << crates) - 1;
-  int fit = 0, bits = SOKO_BITS + 8 * me.size + 3 * !!me.rough;
+  int fit = 0, bits = SOKO_BITS + 8 * me.size;
   fillHoles();
   copy(startX, homeX); copy(startY, homeY);
   me.legs = lap = 0;
