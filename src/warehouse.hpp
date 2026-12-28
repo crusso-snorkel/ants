@@ -12,7 +12,7 @@ inline bool fog(int x, int y) { return search(x, y, floorAt, [](int x, int y) { 
 // clear yet what goes where, or there is no way as far as anyone can see, they look for more first.
 inline bool planLegs(int hx, int hy) {
   const int all = (1 << crates) - 1;
-  int fit = 0, bits = SOKO_BITS + 8 * me.size;
+  int fit = 0, bits = SOKO_BITS + 8 * me.size + 3 * !!me.rough;
   fillHoles();
   copy(startX, homeX); copy(startY, homeY);
   me.legs = lap = 0;
@@ -100,14 +100,17 @@ inline Action meet() {
     for (int i : upTo{pieces}) tilesOf(i, pose[i], [](int t) { on(grid, t) |= CRATE; });
     reach(me.x, me.y, freeFloor);
   }
+  // Two rough maps can differ a little until their ants meet, so there it is a place near the first crate, too.
+  const bool byCrate = pack || me.rough;
+  if (me.rough) each([&](int x, int y) { if (!gy && startCrate(x, y)) { px = x; py = gy = y; } });
   const int side = me.family == PIANO ? 0 : facing(0);
   each([&](int x, int y) {
     int n = 0;
     flip(x, y, side, S - 1);
-    if ((pack || best < 9) && seen[y][x]) for (int i : upTo{9}) n += seen[y - 1 + i / 3][x - 1 + i % 3];
-    if (pack) {
+    if ((byCrate || best < 9) && seen[y][x]) for (int i : upTo{9}) n += seen[y - 1 + i / 3][x - 1 + i % 3];
+    if (byCrate) {
       int d = steps(x - px, y - py) + 6 * (9 - n);   // near, but not in a notch where they do not all fit in
-      if ((me.noticed == 1 || me.T > me.last + (soko.strikes ? 25 : 140)) && d < 14) d += 99;  // some may think that it lies otherwise and wait on another side of it, so then farther off, where that does not matter
+      if (pack && (me.noticed == 1 || me.T > me.last + (soko.strikes ? 25 : 140)) && d < 14) d += 99;  // some may think that it lies otherwise and wait on another side of it, so then farther off, where that does not matter
       if (n >= 4 && (d < bestD || (d == bestD && n > best))) { best = n; bestD = d; gx = x; gy = y; }
     } else if (n > best) { best = n; gx = x; gy = y; }
   });
@@ -156,6 +159,8 @@ inline Action meet() {
     return wait();
   }
   if (pack && seenCrew == 4 && by(me.x, me.y, gx, gy, 4)) return wait();
+  // One of us may have a rough map and wait elsewhere, if there is that much to it. And the legs need room, too.
+  if (mayBeRough() && (me.rough ? 8 * me.size > ROUGH_BITS && me.rough < 7 : me.size > 99 && seenCrew < 4 && me.T - me.last > 500)) { me.rough++; keepMap(); return wait(); }
   int seated = 0;                                 // the middle first, or three could shut the fourth out of it
   for (int i : upTo{nears}) if (!pack || near[i].s.phase == SOKO) seated += by(me.x + near[i].u, me.y + near[i].v, gx, gy, 1);
   const int r = seated == 3 ? 2 : pack ? 1 : antAt(gx, gy);  // and if they do, from here it sees them all

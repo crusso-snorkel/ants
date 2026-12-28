@@ -184,13 +184,16 @@ Action step() {
   // A seated ant has a finished map, so it only has to watch the others. The same for an ant that waits.
   bool calm = adopt == me.frame && me.whole && (me.present || me.why);
   if (!calm) {
+    const int old = me.hash;
     bool fits = updateMap();
     if (opened) turnPins(true);
     if (me.errors) return lost();
-    if (me.phase == SOKO && changed) me.last = me.T;  // still finding out
+    // Back onto the rough map, as if there were floor wherever I see no wall. If that takes long, it begins a new one.
+    if (astray) { soko.since = me.T; if (!(me.T & 63)) { me.box = Rect{}; me.rough = me.size = me.hash = 0; } return finish(towards(search(me.x, me.y, [](int x, int y) { return !inView(x, y) || seenAt(x, y) == Object::Empty; }, floorAt))); }
+    if (me.phase == SOKO && changed && (!me.rough || me.hash != old)) me.last = me.T;  // still finding out. What a rough map leaves out is seen again each time
     if (!fits && (!me.why || me.why == MAP_FULL)) {
       if (isMaze()) { enterDepot(); return finish(wait()); }
-      if (me.family <= SOLIDS && me.phase != SOKO && opened && !me.why && me.id) { readMap(); observe(); storeNear(WANDER_BITS); fits = true; }
+      if (me.family <= SOLIDS && me.phase != SOKO && opened && !me.why && (me.id || me.rough)) { readMap(); observe(); storeNear(WANDER_BITS); fits = true; }
     }
     if (!fits && me.phase == SOKO) { soko.job = REST; return finish(wait()); }  // and asks for a reset from now on
     if (!fits) me.why = me.why ? me.why : MAP_FULL;

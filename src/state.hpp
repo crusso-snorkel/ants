@@ -61,6 +61,7 @@ struct State {
   int sx, sy, foot, errors;        // start position, paint + 1 underfoot before the last push
   Rect box;                        // map box
   int hash, whole, size;           // map hash, map finished, coded map in bytes
+  int rough;                       // how much the map leaves out, see smooth()
   int tried;                       // hashes of maps that did not fit
   int roster, present, acks;       // ID sets: heard of, at their spots, holding the same plan
   int wrong, noticed;              // Piano: ideas of the piece that did not come true, see piano.hpp; the turn in which I saw that, or 0
@@ -93,7 +94,8 @@ template <class IO> constexpr void fields(IO &io, State &s) {
   io(s.last, 15); io(s.trail, 1);
   if (s.phase != SOKO) { io(s.moves, 3); io(s.born, 7); io(s.abort, 1); }
   io(s.box.w, 8);
-  if (s.box.w) { io(s.box.x, 10); io(s.box.y, 10); io(s.box.h, 8); io(s.hash, 20); io(s.whole, 1); io(s.size, 9); }
+  int rough = s.rough > 0;                        // only a rough map has to pay for it
+  if (s.box.w) { io(s.box.x, 10); io(s.box.y, 10); io(s.box.h, 8); io(s.hash, 20); io(s.whole, 1); io(s.size, 8); io(rough, 1); if (rough) io(s.rough, 3); }
   if (s.phase == SOKO) return;                     // no crew of a maze and no plan for one; see soko.hpp
   if (s.why == MAP_FULL) io(s.tried, 20);
   int some = s.present != 0;

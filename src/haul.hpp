@@ -37,13 +37,13 @@ inline bool solo() { return pieces == 1 && frees && !isPackCrew(); }
 inline Field &rooms() { return *(Field *)&scratch; }
 inline void labelRooms(int p, int m) {
   const int next = afterMove(p, m);
-  lay(p, false); lay(next, true);
+  layPiece(p, false); layPiece(next, true);
   wipe(rooms());
   tilesOf(0, next, [&](int t) {
     for (int d : upTo{4}) if (int q = t + stepTo(d); !on(solid, q) && !on(rooms(), q))
       for (int i : upTo{walkFrom(q)}) on(rooms(), order[i]) = q;
   });
-  lay(next, false); lay(p, true);
+  layPiece(next, false); layPiece(p, true);
 }
 inline bool sameRoom(const int *places, int n, int m) {
   for (int i : upTo{n}) if (on(rooms(), places[i] + stepTo(m)) != on(rooms(), places[0] + stepTo(m))) return false;
@@ -149,7 +149,7 @@ inline bool getReady(int pose, int m) {
 // Sets piece c down with its gates, those of the set with and all pinned ones for the next search; see seek(). Three gates or more are too many to turn at once.
 inline void setLoose(int c, int with = ~0, int turning = 0) {
   setDown(c, (with | ~0u << frees) & ~turning);
-  lay(pose[c], false);
+  layPiece(pose[c], false);
 }
 // Goes on through chain[] from here, for n moves. ran gets all tiles that they run over; or, only: of the turns of gates just where those are when a free
 // piece moves. False: some move does not work.
@@ -276,12 +276,12 @@ inline int pushOut(int b, int crew, bool more = false) {
         for (int j : upTo{pieces}) good &= (j == a || pose[j] == (j == b ? there : start[j]));
         body = part[a];
         if (!good) continue;
-        lay(p, true);
+        layPiece(p, true);
         walkFrom(crew);
         copy(pose, start);
         pose[a] = p;
         if (takePlaces(p, d, false, true) < NONE_BEST) list[n++] = p;
-        lay(p, false);
+        layPiece(p, false);
       }
       while (n) {
         copy(pose, start);
@@ -392,7 +392,7 @@ template <class Done> int turnGate(int crew, int some, Done done) {
     gates = crowd = ends = 0;
     if (!(some >> i & 1) || !addGate(i)) continue;
     setDown(0, ~crowd);
-    if (crowd & 1) lay(pose[0], false);
+    if (crowd & 1) layPiece(pose[0], false);
     if (const int n = seek(pose[0], crew, done, true); n > 0 && wayCost < best) { best = wayCost; moves = n; copy(kept, chain); }
   }
   if (moves > 0) copy(chain, kept);
@@ -412,7 +412,7 @@ inline int openUp(int crew) {
   walkFrom(crew);
   copy(keepOff(), seen);
   setDown(0, (1 << frees) - 1);
-  if (!frees) lay(pose[0], false);
+  if (!frees) layPiece(pose[0], false);
   solidHinges();
   walkFrom(crew);
   int at = 0, first = -1, past = 0;
@@ -441,7 +441,7 @@ inline int nextMoves(int crew) {
   }
   if (isPackCrew() && prelude) {
     const int p = pose[0] / ANGLES;
-    setDown(0); lay(pose[0], false); ends = 0;
+    setDown(0); layPiece(pose[0], false); ends = 0;
     return seek(pose[0], crew, [&](const Step &n) { const int q = n.pose / ANGLES; return steps(q % S - p % S, q / S - p / S) > 7; });
   }
   if (pieces < 2) return bringHome(crew);
@@ -754,7 +754,7 @@ inline bool fits() {
   const bool good = asExpected();
   for (int i : upTo{25}) grid[me.y - 2 + i / 5][me.x - 2 + i % 5] = was[i];
   wipe(crateNow);
-  lay(pose[who], true);
+  layPiece(pose[who], true);
   return good;
 }
 // Something is not as planned: a reset, and then another idea. Those that do not go with what is in sight are out, too, if there is one

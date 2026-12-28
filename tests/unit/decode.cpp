@@ -48,9 +48,9 @@ int main() {
       for (int i = 0; i < s.size; i++) { int b; r(b, 8); code[i] = b; }
       codeSize = s.size;
       me.family = s.family;
-      if (s.box.w) decode(s.box.w, s.box.h);
+      me.rough = s.rough; if (s.box.w) decode(s.box.w, s.box.h);
       // A map that the depot hands out is cut to what its readers may use: everything else in it is wall. Its floor must be real.
-      const bool cut = s.plan.hash && (s.plan.pack || (s.plan.parks && !s.plan.crates));
+      const bool cut = s.rough || s.plan.hash && (s.plan.pack || (s.plan.parks && !s.plan.crates));
       for (int y = 0; y < s.box.h; y++) for (int x = 0; x < s.box.w; x++) {
         int c = cells[y][x], bx = s.box.x + x, by = s.box.y + y;
         flip(bx, by, k.turn, 1023); bx += ox; by += oy;

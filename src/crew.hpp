@@ -118,8 +118,9 @@ inline Action carry(Shape &s, int stand, const int (*from)[2], bool first) {
   }
   int gx = me.cx + slot[me.slot][0], gy = me.cy + slot[me.slot][1];
   return walkTo(gx, gy, [](int x, int y) { return crateNow[y][x]; }, [&](int x, int y) {
-    for (int i : upTo{4}) if (x == me.cx + slot[i][0] && y == me.cy + slot[i][1]) return true;
-    return parkedAt(x, y);
+    bool taken = parkedAt(x, y);
+    for (int i : upTo{4}) taken |= x == me.cx + slot[i][0] && y == me.cy + slot[i][1];
+    return taken;
   }, true);
 }
 inline Action crew() {

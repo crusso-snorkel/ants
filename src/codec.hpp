@@ -124,5 +124,14 @@ inline void runCoder(Coder &c, int w, int h) {
     }
   }
 }
-inline void encode(int w, int h) { Coder c(true); runCoder(c, w, h); c.finish(); codeSize = c.full ? -1 : c.at; }
-inline void decode(int w, int h) { Coder c(false); runCoder(c, w, h); }
+// A rough map: what touches no floor is all the same, seen or not. For the coder it is wall, for everybody else it is unknown.
+inline void plain(int to) {
+  unsigned char *c = *cells;
+  if (me.rough) for (int i : upTo{S * S}) {
+    int any = c[i];
+    for (int d : {1, -1, S, -S}) if ((unsigned)(i + d) < S * S) any |= c[i + d];
+    if (!(any & FLOOR)) c[i] = to;
+  }
+}
+inline void encode(int w, int h) { plain(WALL); Coder c(true); runCoder(c, w, h); c.finish(); codeSize = c.full ? -1 : c.at; }
+inline void decode(int w, int h) { wipe(cells); Coder c(false); runCoder(c, w, h); plain(0); }

@@ -546,7 +546,7 @@ inline Action pianoHost() {
   };
   auto waits = [&](int p) { return bit64(ex.outX + 8, p); };
   auto held = [&](int p) {                         // can piece p not get away on this map?
-    patience(); takeUp(p); setDown(0); lay(pose[0], false); ends = 0;
+    patience(); takeUp(p); setDown(0); layPiece(pose[0], false); ends = 0;
     const int home_ = pose[0] / ANGLES;
     return seek(pose[0], crew, [&](const Step &s) { return !by(s.pose / ANGLES % S, s.pose / ANGLES / S, home_ % S, home_ / S, 7); }) < 0 && exhausted;
   };
@@ -623,10 +623,10 @@ inline Action pianoHost() {
       for (int i : upTo{m}) pb.first[n + i] = chain[i];
       if (m) at = wayCrew;
       n += m; cost += wayCost; pose[0] = wayEnd; budget = MOST_OPENED;
-      setDown(0); lay(pose[0], false);
+      setDown(0); layPiece(pose[0], false);
       return true;
     };
-    setDown(0); lay(pose[0], false);
+    setDown(0); layPiece(pose[0], false);
     vague = !pieceIdea(p);
     haste = hasty == DOOR ? 2 : hasty;
     paintP(grid, pb.p[p], pb.tx0 + pb.p[p].gx * pb.u, pb.ty0 + pb.p[p].gy * pb.u, pb.p[p].rot, GOAL, true);
@@ -641,7 +641,7 @@ inline Action pianoHost() {
       if (!more(findWay(pose[0], at))) return -1;
       each([&](int x, int y) { if (x < pb.gbox.x - 12 || y < pb.gbox.y - 12 || x >= pb.gbox.x + pb.gbox.w + 12 || y >= pb.gbox.y + pb.gbox.h + 12) grid[y][x] = WALL; });
       for (int i : upTo{ends}) endPose[i] -= by_;
-      setDown(0); lay(pose[0], false);
+      setDown(0); layPiece(pose[0], false);
     } else wayOut = crew;
     const bool good = more(findWay(pose[0], at));
     wayOut = 0;
@@ -659,7 +659,7 @@ inline Action pianoHost() {
     patience();
     layBoard(p); takeUp(p);
     stageFor(0, crew);                           // for the tiles to keep off
-    setDown(0); lay(pose[0], false); ends = 0; haste = 1;
+    setDown(0); layPiece(pose[0], false); ends = 0; haste = 1;
     gentle = k; vague = !pieceIdea(p);
     const int from_ = pose[0] / ANGLES, n = seek(pose[0], crew, [&](const Step &s) {
       const int at = s.pose / ANGLES;

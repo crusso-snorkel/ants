@@ -8,6 +8,8 @@ static bool walked,                               // I took a step last turn
     opened,                               // the grid holds my map
     wasReset, unsure,                             // a joint reset happened last turn; perhaps
     changed, moved, tooLong,                      // map changed; a crate is not where it was; it should have moved long ago
+    reopen,                                       // see updateMap()
+    astray,                                       // I stand where the rough map has no floor
     stranger;                                     // an ant from another frame is in sight
 struct Neighbour { State s; int u, v, key, left; unsigned value; };
 static Neighbour near[24];
@@ -153,7 +155,7 @@ inline void settle() {
     drop |= shared;
     if (shared && !me.id) me.moves = (me.moves + (me.phase == DEPOT ? 2 : 1)) & 7;  // elsewhere next time, at once if the depot failed
     if (me.errors || me.frame >= rel || me.sx < 8) { me.sx = me.sy = MID; me.frame = me.id; me.errors = 0; }
-    if (drop) { me.box = Rect{}; me.hash = me.whole = me.size = 0; }
+    if (drop || me.rough) { me.box = Rect{}; me.hash = me.whole = me.size = me.rough = 0; }
     me.x = me.sx; me.y = me.sy; me.epoch = me.epoch == 15 && (me.roster == 15 || me.family == PIANO) ? 4 : (me.epoch + 1) & 15;  // Sokoban: four of them later patient again, but never as at first
     me.phase = EXPLORE; me.why = NONE; me.last = me.T; me.born = me.T / WINDOW;
     me.trail = me.present = me.acks = me.abort = 0;
@@ -227,24 +229,66 @@ inline void adoptCode(Rect &b) {              // the map coded last is mine from
   __builtin_memcpy(raw, code, codeSize);
   me.size = codeSize; me.box = b; me.hash = hashGrid(b, baseX, baseY);
 }
+// ---- Rough maps ----
+// A Sokoban map that does not fit is made simpler, more and more until it does. Take all squares of k x k tiles of floor. A piece of floor that none of them covers
+// becomes wall if it leads nowhere, for it touches one piece of what is covered and no more. So no way is ever cut off, and ragged walls cost less. All stays
+// as it is near crates and goals, and near what nobody has seen, for that can change it all: two ants must never close two ways that each took the other for open.
+// What one ant has made a wall stays one for all, so all come to the same map; but see updateMap(). me.rough never falls before the next reset.
+constexpr int ROUGH_BITS = 1600;                  // room for the legs of a plan, too
+inline bool mayBeRough() { return me.family == SOLIDS && !isMaze() && me.T > FIFTH; }  // on a maze the depot takes care of it
+inline void smooth() {
+  auto kind = (signed char *)tileCrate;           // -1 covered, 1 may be covered when all has been seen, 2 the rest
+  int at = me.y * S + me.x;                       // in the largest piece
+  for (int k = 2; k < 10 + me.rough; k++) if (k <= me.rough || k > 7) {
+    bool *t = *avoid;
+    for (int more : {1, 0}) {
+      for (int i : upTo{S * S}) t[i] = on(grid, i) ? on(grid, i) & FLOOR : more;
+      for (int n = k; --n;) for (int i : upTo{S * S - S - 1}) t[i] &= t[i + 1] & t[i + S] & t[i + S + 1];
+      for (int n = k; --n;) for (int i = S * S; --i > S;) t[i] |= t[i - 1] | t[i - S] | t[i - S - 1];
+      each([&](int x, int y) { if (more ? floorAt(x, y) && edge(grid, x, y) : grid[y][x] & (CRATE | GOAL)) room(avoid, x, y, more ? 2 : 4); });
+      for (int i : upTo{S * S}) if (more || t[i]) kind[i] = 2 * more - t[i];
+    }
+    int most = 0;
+    auto piece = *dist;
+    wipe(dist);
+    for (int what : {-1, 1, 2}) for (int i : upTo{S * S}) if (on(grid, i) & FLOOR && kind[i] == what && !piece[i]) {
+      const int n = reach(i % S, i / S, [&](int x, int y) { return floorAt(x, y) && kind[y * S + x] == what; });
+      if (n > most && what < 0) { most = n; at = i; }
+      int next = 0;                               // the piece it touches
+      bool shut = what > 1 && !seen[me.y][me.x];
+      for (int j : upTo{n}) {
+        const int spot = order[j];
+        piece[spot] = i;
+        for (int d : {1, -1, S, -S}) if (const int o = piece[spot + d]; o && kind[spot + d] != what) { shut &= !next || next == o; next = o; }
+      }
+      if (shut && next) for (int j : upTo{n}) on(grid, order[j]) = WALL;
+    }
+  }
+  reach(at % S, at / S, floorAt);                 // what an ant has seen of the other side of a wall goes
+  for (int i : upTo{S * S}) on(tileCrate, i) = !on(seen, i);
+  each([](int x, int y) { auto &v = grid[y][x]; if (v == FLOOR ? tileCrate[y][x] : v == WALL && !edge(tileCrate, x, y)) v = 0; });
+}
 // Codes the grid as my map. Returns false, and keeps the old map, if it does not fit.
 inline bool keepMap(int limit) {
-  Rect b = knownBox();
-  if (!holds(b)) return false;
-  encodeGrid(b);
-  if (codeSize < 0 || codeSize * 8 > limit || (me.family == PIANO && codeSize > PIANO_BYTES)) return false;
-  adoptCode(b);
-  return true;
+  for (;; me.rough++) {
+    if (me.rough) smooth();
+    Rect b = knownBox();
+    if (!holds(b)) return false;
+    encodeGrid(b);
+    if (codeSize >= 0 && codeSize * 8 <= limit && !(me.family == PIANO && codeSize > PIANO_BYTES)) { adoptCode(b); return true; }
+    if (!mayBeRough() || me.rough > 6) return false;
+  }
 }
 
 // Adds knowledge about one tile. A crate that comes or goes proves that a crew exists.
 inline void mark(int x, int y, int v) {
   unsigned char &g = grid[y][x];
   if (!v || g == v) return;
-  if (!g) { g = v; changed = true; return; }
+  if (me.rough && !reopen) v = (v | g) & WALL ? WALL : v | g;
+  if (!g || me.rough > 8 * reopen) { changed |= g != v; g = v; return; }
   // Sokoban, after a push or a reset, which keeps walls and goals: some walls are only a guess after a failed push; see warehouse().
   // And a tile of a crate that nobody could see has come along with the others.
-  if ((me.phase == SOKO && me.trail) || (me.epoch && (me.roster == 15 || me.family == PIANO))) {
+  if (reopen || (me.phase == SOKO && me.trail) || (me.epoch && (me.roster == 15 || me.family == PIANO))) {
     v = v == WALL ? g : g == WALL ? v : g | v;
     changed |= v != g;
     g = v;
@@ -296,7 +340,7 @@ inline bool useful(Neighbour &n) {
 // Updates the map from the view and the neighbours. Returns false if what I see does not fit in memory;
 // then the old map stays. A neighbour's map that does not fit is left out.
 inline bool updateMap() {
-  changed = moved = false;
+  changed = moved = astray = false;
   opened = false;
   Rect area = surroundings();
   int offer = 0;                                  // hash of all maps on offer
@@ -308,16 +352,18 @@ inline bool updateMap() {
     r.x += ax; r.y += ay;                         // the base is still zero: positions in the frame
     both.add(r);
     if (wide(both)) continue;
-    area = both; take[i] = true; offer ^= near[i].s.hash * (2 * i + 1) & 0xFFFFF;
+    area = both; take[i] = true; if (near[i].s.rough > me.rough) me.rough = near[i].s.rough; offer ^= near[i].s.hash * (2 * i + 1) & 0xFFFFF;
   }
   if (wide(area)) return false;
   if (me.why == MAP_FULL) {
-    if (!offer || offer == me.tried) return false;
+    if (mayBeRough()) me.why = NONE;
+    else if (!offer || offer == me.tried) return false;
     me.tried = offer;
   }
   layGrid(area);
   readMap();
   opened = true;
+  if (me.rough && me.box.w && !floorAt(me.x, me.y)) return astray = true;  // it looks for the way back first, see step()
   turnPins(true);
   observe();
   turnPins(false);
@@ -329,22 +375,30 @@ inline bool updateMap() {
   if (any) {
     copy(spare_, grid);
     changed = false;
-    for (int i : upTo{nears}) {
-      int ax, ay;
-      if (!take[i] || me.whole) continue;
-      related(near[i], ax, ay);
-      Neighbour &n = near[i];
-      readCode(n, code); codeSize = n.s.size; decode(n.s.box.w, n.s.box.h);
-      if (n.s.whole) {
-        each([&](int x, int y) {
-          int a = x - n.s.box.x - ax, b = y - n.s.box.y - ay, mine = grid[y][x];
-          int now = a >= 0 && b >= 0 && a < n.s.box.w && b < n.s.box.h ? cells[b][a] : 0;
-          if (mine && now & FLOOR) mark(x, y, now);
-          grid[y][x] = now;
-        });
-        me.whole = changed = true;
-      } else for (int y : upTo{n.s.box.h}) for (int x : upTo{n.s.box.w}) mark(n.s.box.x + ax + x, n.s.box.y + ay + y, cells[y][x]);
-    }
+    do {
+      copy(grid, spare_);
+      for (int i : upTo{nears}) {
+        int ax, ay;
+        if (!take[i] || me.whole) continue;
+        related(near[i], ax, ay);
+        Neighbour &n = near[i];
+        readCode(n, code); codeSize = n.s.size; decode(n.s.box.w, n.s.box.h);
+        if (n.s.whole) {
+          each([&](int x, int y) {
+            int a = x - n.s.box.x - ax, b = y - n.s.box.y - ay, mine = grid[y][x];
+            int now = a >= 0 && b >= 0 && a < n.s.box.w && b < n.s.box.h ? cells[b][a] : 0;
+            if (mine && now & FLOOR) mark(x, y, now);
+            grid[y][x] = now;
+          });
+          me.whole = changed = true;
+        } else for (int y : upTo{n.s.box.h}) for (int x : upTo{n.s.box.w}) mark(n.s.box.x + ax + x, n.s.box.y + ay + y, cells[y][x]);
+      }
+      // Of two rough maps, each may have closed another side of a loop. Then all is open again, and all close the same one.
+      reach(me.x, me.y, floorAt);
+      bool cut = false;
+      for (int i : upTo{S * S}) cut |= on(grid, i) & (CRATE | GOAL) && !on(seen, i);
+      reopen = me.rough && cut && !reopen;
+    } while (reopen);
     if (!changed || keepMap()) {
       if (changed) { if (me.why == MAP_FULL) me.why = NONE; return true; }
     } else {

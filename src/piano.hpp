@@ -93,7 +93,7 @@ inline Mask &maskOf(int pose) {
   if (!m.n) footprint(pose % ANGLES * 15, [&](int t) { put(m, t); });
   return m;
 }
-inline void lay(int pose, bool there) {           // the piece at hand, on the maps of what is in the way
+inline void layPiece(int pose, bool there) {           // the piece at hand, on the maps of what is in the way
   for (int i : upTo{maskOf(pose).n}) { const int t = clip(pose / ANGLES + maskOf(pose).at[i]); on(crateNow, t) = there; on(solid, t) = there || !floorAt(t % S, t / S); }
 }
 // f gets every tile of piece i in this pose. Another one is at hand after that.
@@ -109,7 +109,7 @@ inline void setDown(int c, int with = ~0) {
   for (int i : upTo{pieces}) if (with >> i & 1) tilesOf(i, pose[i], [](int t) { on(solid, t) = true; });
   body = part[hand = c];
   clearMasks();
-  lay(pose[c], true);
+  layPiece(pose[c], true);
 }
 // Turns that happen together, and slides of one tile, which happen at some moment in between: do they fit past each other? how: what each
 // piece does. As in the kit: at each degree no two that turn may share a tile, and all that slide must be able to do so at once.

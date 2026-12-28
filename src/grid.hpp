@@ -31,7 +31,7 @@ inline Rect knownBox() {
 }
 // Codes the part of the grid inside b. codeSize is -1 if it does not fit in an exploring ant's memory.
 inline void encodeGrid(Rect &b) {
-  for (int y : upTo{b.h}) for (int x : upTo{b.w}) cells[y][x] = grid[b.y + y][b.x + x];
+  for (int y : upTo{b.h + 1}) for (int x : upTo{b.w + 1}) cells[y][x] = grid[b.y + y][b.x + x];  // and nothing around it, for plain()
   encode(b.w, b.h);
 }
 // Hash of the tiles themselves and where they lie in the frame, never of the coded bits.

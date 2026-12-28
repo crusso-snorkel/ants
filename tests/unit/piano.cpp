@@ -192,7 +192,7 @@ static int rules() {
     for (auto &p : walls) solid[p.second + 60][p.first + 60] = true;
     for (int v = 0; v < S; v++) for (int u = 0; u < S; u++) if (u < 60 || v < 60 || u >= 100 || v >= 100) solid[v][u] = true;
     const int pose = at * ANGLES + angle / 15;
-    lay(pose, true);
+    layPiece(pose, true);
     for (auto &p : ants) lever += leverOf(at, (p.second + 60) * S + p.first + 60, d);
     const int spin = spinOf(lever, n), m = spin > 0 ? (int)TURN : spin ? (int)BACK : d;
     bool goes = n >= (spin ? 2 : 4) && canMove(pose, m, fixed);
@@ -434,7 +434,7 @@ static void reviewed() {
   fresh({"AA BB CC", "AA BB CC"});
   while (shove(0, 1)) {}
   copy(was, pose); CHECK(!shove(0, 1) && !shove(0, 0) && !memcmp(was, pose, sizeof was) && pose[1] == pose[0] + 2 * ANGLES);
-  for (int corner : {S, 2 * S - 1, (S - 1) * S, S * S - 1}) for (int d = 0; d < 4; d++) { copy(pose, began); pose[1] = corner * ANGLES + 1; setDown(1); lay(pose[1], false); CHECK(!shove(1, d) && pose[1] == corner * ANGLES + 1 && pose[0] == began[0]); }
+  for (int corner : {S, 2 * S - 1, (S - 1) * S, S * S - 1}) for (int d = 0; d < 4; d++) { copy(pose, began); pose[1] = corner * ANGLES + 1; setDown(1); layPiece(pose[1], false); CHECK(!shove(1, d) && pose[1] == corner * ANGLES + 1 && pose[0] == began[0]); }
 
   // The hook goes along with the bar, and its end lies right behind the uppermost place to push from: nobody may stand there.
   fresh({"  BBBBB", "  B   B", "  B   B", "      B", "", "", "", "", "          AA", "          AA", "          AA", "          AA", "          AA"});
@@ -693,7 +693,7 @@ static void locked() {
     fresh(rows); for (int y = 0; y < 11; y++) for (int x = 24; x < 36; x++) grid[40 + y][40 + x] = 0;
     CHECK(findPieces(0) && pieces == 2 && !frees); copy(was, pose); const int n = openUp(tile(3, 5)); CHECK(n > 0 && !memcmp(was, pose, sizeof was));
     for (int k = 0; k < n; k++) { CHECK(chain[k] >> 3 == 0); CHECK(shove(0, chain[k] & 7)); }
-    setLoose(0, 2); lay(pose[0], true); walkFrom(tile(3, 5)); CHECK(on(seen, tile(15, 5)) && !on(seen, tile(23, 5)));
+    setLoose(0, 2); layPiece(pose[0], true); walkFrom(tile(3, 5)); CHECK(on(seen, tile(15, 5)) && !on(seen, tile(23, 5)));
   }
   // A chain that runs into a wall is not one, and what does not work moves nothing.
   fresh(lane); chain[0] = 1; chain[1] = 3; copy(was, pose); CHECK(goThrough(2, ~0) && !memcmp(was, pose, sizeof was)); for (int i = 0; i < 9; i++) chain[i] = 3; CHECK(!goThrough(9, ~0)); copy(pose, was);

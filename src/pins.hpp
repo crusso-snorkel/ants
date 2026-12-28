@@ -143,7 +143,7 @@ template <class Done> int seek(int p, int crew, Done done, bool stays = false) {
     for (int k : upTo{gates}) inList(lists[k][stateOf(state, k)][0], [&](int t) { on(solid, t) = there || !floorAt(t % S, t / S); });
   };
   auto show = [&](const Step &n, bool there) {    // and all that this step has moved
-    if (!stays) lay(n.pose, there);
+    if (!stays) layPiece(n.pose, there);
     shut(n.state, there);
   };
   auto put = [&](int from, const int (&q)[5]) {  // pose, move, cost, crew, state
@@ -360,7 +360,7 @@ inline int seekGroup(int crew, int aim, int tier) {
   Joint *node = (Joint *)(heap + heapUsed) - 1;     // from 1 on
   nodes = 0;
   exhausted = true;
-  setDown(0); lay(pose[0], false);
+  setDown(0); layPiece(pose[0], false);
   for (int i : upTo{pieces}) tilesOf(i, pose[i], [](int t) { on(solid, t) = true; });
   auto shift = [&](const int (&a)[MOST_PIECES], const int (&b)[MOST_PIECES]) {  // all pieces, from where they are to where they come, on the map of what is in the way
     for (bool there : {false, true}) for (int i : upTo{pieces}) if (a[i] != b[i]) tilesOf(i, there ? b[i] : a[i], [&](int t) { on(solid, t) = there || !floorAt(t % S, t / S); });

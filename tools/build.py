@@ -22,14 +22,14 @@ LIMIT, BUDGET, MOST_PAGES = 100_000, 100_000, 12    # the kit's; ours for mazes,
 LONGEST = 48                                       # tokens in one run that gets a name, see squeeze()
 RARE = 40                                          # see counted()
 NAMED, OFTEN = {}, 6                               # see direct()
-LETTERS = 3                                        # of the names with one letter: for runs
+LETTERS = 4                                        # of the names with one letter: for runs
 CPP, IMAGE = ROOT / "kit_ants_v0.15.0/services/engine/engine/cpp", "kit_ants_v0150-engine"
-TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_]\w*|\.?\d(?:[\w.\']|(?<=[eEpP])[+-])*|\s+|<<=|>>=|\+\+|--|&&|\|\||->|::|[-+*/%&|^<>=!]=|<<|>>|.', re.S)
+TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_$][\w$]*|\.?\d(?:[\w.\']|(?<=[eEpP])[+-])*|\s+|<<=|>>=|\+\+|--|&&|\|\||->|::|[-+*/%&|^<>=!]=|<<|>>|.', re.S)
 FIXED = set("""alignas alignof auto bool break case char class const constexpr continue default delete do double else enum explicit extern false float for friend goto if inline int long mutable namespace new nullptr
     operator private protected public return short signed sizeof static static_assert struct switch template this throw true typedef typename union unsigned using virtual void volatile while and or not xor bitor bitand
     compl asm register noexcept decltype std initializer_list main begin end size offsetof step player_id""".split())
 API = set(re.findall(r"[A-Za-z_]\w*", re.sub(r"//.*", "", (CPP / "ants.hpp").read_text())))
-WORD = re.compile(r"[A-Za-z_]\w*$")
+WORD = re.compile(r"[A-Za-z_$][\w$]*$")
 # Long words of C++ that the short form gives a short name with #define, if that saves bytes. The compiled program stays the same.
 ALIASES = ("return", "unsigned char", "unsigned", "static", "const", "constexpr", "template", "struct", "bool", "auto", "int", "for", "const int")
 
@@ -95,9 +95,9 @@ def globals_of(chunk):                             # names that the declaration 
 @functools.lru_cache(None)
 def apart(last, t):                                # must there be a space between these two tokens?
     a, b = last[-1:], t[0]
-    return bool(a and ((re.match(r"\w", b) and re.match(r"\w", a)) or (a + b in ("++", "--", "+-", "-+", "&&", "||", "<<", ">>", "::", "//", "/*", "->", "<:", "%:", "<%")) or
+    return bool(a and ((re.match(r"[\w$]", b) and re.match(r"[\w$]", a)) or (a + b in ("++", "--", "+-", "-+", "&&", "||", "<<", ">>", "::", "//", "/*", "->", "<:", "%:", "<%")) or
                   (a in "+-*/%&|^<>=!" and b == "=") or (b in "'\"" and last in ("u", "U", "L", "R", "u8")) or (re.match(r"[\d.]", last) and b == ".") or (a == "." and re.match(r"[\d.]", b)) or (a == "-" and b == ">") or
-                 (a in "'\"" and re.match(r"\w", b))))       # or it would be a suffix of the literal
+                 (a in "'\"" and re.match(r"[\w$]", b))))       # or it would be a suffix of the literal
 
 def joined(tokens):
     out, last = [], ""
@@ -292,6 +292,172 @@ def scopes(c, types):
             if c[j - (c[j] in ("&", "*"))] == ",": note(j + 1)
     return found, inner, where
 
+def statements(c, i, stop):                        # [first, last] of the simple statements from i on, or None if there is anything else
+    found, first, depth = [], i, 0
+    while i < stop:
+        depth += (c[i] in "([{") - (c[i] in ")]}")
+        if c[i] == ";":
+            if depth: return None                  # a lambda, or the head of a loop
+            found.append((first, i)); first = i + 1
+        i += 1
+    return found if first == stop else None
+
+def past(c, i):                                    # where the statement that begins here ends, and the next one begins
+    depth = 0
+    if c[i] in ("if", "for", "while"):
+        i += 1 + (c[i + 1] == "constexpr")
+        while True:
+            depth += (c[i] == "(") - (c[i] == ")"); i += 1
+            if not depth: break
+        i = past(c, i)
+        return past(c, i + 1) if c[i] == "else" else i
+    block = c[i] == "{"
+    while True:
+        depth += (c[i] in "([{") - (c[i] in ")]}"); i += 1
+        if not depth and c[i - 1] == "};"[not block]: return i
+
+BINDS = {"*": 10, "/": 10, "%": 10, "+": 9, "-": 9, "<<": 8, ">>": 8, "<": 7, ">": 7, "<=": 7, ">=": 7, "==": 6, "!=": 6, "&": 5, "^": 4, "|": 3, "&&": 2, "||": 1}
+SETS = ("=", "+=", "-=", "|=", "&=", "^=", "*=", "<<=", ">>=", "return", "(", "[", ";", ",", "?", ":", "{")
+
+def unbracketed(c):
+    """(a && b) || c without the brackets, wherever the operators bind that way without them, and if (a) return b; return d; as return a ? b : d;"""
+    out, i = list(c), 1
+    while i < len(out):
+        left = out[i - 1]
+        if out[i] == "(" and (left in BINDS or left in SETS) and not (left in "-&*+" and (out[i - 2] in BINDS or out[i - 2] in SETS)):
+            j, depth, inside = i, 0, []
+            while True:
+                depth += (out[j] in "([{") - (out[j] in ")]}")
+                if not depth: break
+                if depth == 1 and j > i:
+                    if out[j] in SETS[:9] + ("?", ",", ";", "{"): inside.append(-1)
+                    elif out[j] in BINDS and out[j - 1] not in BINDS and out[j - 1] != "(": inside.append(BINDS[out[j]])
+                j += 1
+            right = out[j + 1]
+            if inside and min(inside) > BINDS.get(left, 0) and min(inside) >= BINDS.get(right, 0) and (right in BINDS or right in (")", "]", "}", ";", ",", "?", ":")) and out[j - 1] != "*":
+                del out[j], out[i]; continue
+        i += 1
+    i = 1
+    while i < len(out):
+        if out[i] == "if" and out[i + 1] == "(" and out[i - 1] in ";{}":
+            j, depth = i + 1, 0
+            while True:
+                depth += (out[j] in "([{") - (out[j] in ")]}")
+                if not depth: break
+                j += 1
+            head = out[i + 2:j]
+            if out[j + 1] == "return" and not {"=", ";", ","} & set(head):
+                a = past(out, j + 1); b = past(out, a) if out[a] == "return" else 0
+                one, two = out[j + 2:a - 1], out[a + 1:b - 1]
+                if b and one and two and one[0] != "{" and two[0] != "{" and not {",", "?"} & set(one[:1]) and "[" not in one[:1] + two[:1] and not any(q in (",", "=") and not one[:k].count("(") - one[:k].count(")") for k, q in enumerate(one)) and not any(q == "," and not sum((z in "([{") - (z in ")]}") for z in two[:k]) for k, q in enumerate(two)):
+                    out[i:b] = ["return"] + head + ["?"] + one + [":"] + two + [";"]
+        i += 1
+    return out
+
+def unequal(c):
+    """a != b as a ^ b where it only matters if that is zero: beside && or ||, or alone after if. a >= 5 as a > 4, a == 0 as !a, and a = 0; b = 0; as a = b = 0;"""
+    out, i = list(c), 0
+    for i in range(len(out) - 2, 0, -1):
+        n, after = out[i + 1], out[i + 2:i + 3]
+        if out[i] in (">=", "<=") and re.fullmatch(r"[1-9]\d*", n) and after and after[0] in (")", "&&", "||", ";", "?", ",", ":", "]") and len(m := str(int(n) + (1 if out[i] == "<=" else -1))) <= len(n): out[i:i + 2] = [out[i][0], m]
+        elif out[i] == "==" and n == "0" and after and after[0] in (")", "&&", "||", ";", "?", ",", ":", "]"):
+            a, depth = i - 1, 0                    # a name, with whatever is in brackets behind it
+            while True:
+                while out[a] in ")]":
+                    while True:
+                        depth += (out[a] in ")]") - (out[a] in "(["); a -= 1
+                        if not depth: break
+                if out[a - 1] not in (".", "->"): break
+                a -= 2
+            if WORD.match(out[a]) and out[a - 1] in ("(", "&&", "||", ",", "=", "return", ";", "?"): out[a:i + 2] = ["!"] + out[a:i]
+    again = True
+    while again:
+        again, first, last = False, 1, None        # last: where such a statement ends
+        for i in range(1, len(out)):
+            if out[i] in ";{}":
+                own = out[first:i]
+                zero = out[i] == ";" and len(own) > 2 and own[-2] == "=" and own[-1] in ("0", "1", "true", "false") and WORD.match(own[0]) and own[0] not in FIXED and own[1] in (".", "[", "=")
+                if zero and last == first - 1 and out[last - 1] == own[-1] and own.count("=") == 1 and not {",", "(", "++", "--"} & set(own):
+                    del out[last - 1:last + 1]; again = True; break
+                last = i if zero else None; first = i + 1
+    ends, weak = {"&&", "||"}, set("=<>&|^?:,!;{}") | {"==", "!=", "<=", ">=", "<<", ">>", "+=", "-=", "|=", "&=", "^=", "return", "true", "false"}
+    for i in range(len(out) - 2, 0, -1):
+        if out[i] != "!=": continue
+        a, depth = i - 1, 0                        # the left side begins after a
+        while a >= 0:
+            depth += (out[a] in ")]") - (out[a] in "([")
+            if depth < 0 or not depth and (out[a] in weak or out[a] in ends): break
+            a -= 1
+        b, depth = i + 1, 0
+        while True:
+            if not depth and (out[b] in weak or out[b] in ends or out[b] in ")+-%*/"): break
+            depth += (out[b] in "([") - (out[b] in ")]"); b += 1
+        if out[b] not in ends and out[b] != ")": continue
+        alone = out[a] == "(" and out[a - 1] == "if" and out[b] == ")"
+        if not (alone or out[b] in ends or out[a] in ends) or not (out[a] in ends or out[a] == "(") or "::" in out[a:b] or a == i - 1: continue
+        if out[a] == "(" and out[b] not in ends and not alone: continue
+        if out[b] == ")" and out[a] not in ends and not alone: continue
+        out[i:i + 1 + (out[b - 1] == "0" and b == i + 2)] = ["^"][out[b - 1] == "0" and b == i + 2:]
+    return out
+
+def unbraced(c, types):
+    """{a; b;} after if, for, while or else as a, b; Declarations of the same type, one after the other, as one. All that compiles to the same."""
+    starts = types | {"if", "for", "while", "do", "switch", "break", "continue", "goto", "case", "default", "return", "static", "auto", "const", "constexpr", "struct", "using", "typedef", "const int"}
+    out, opened, i = list(c), [], 0
+    while i < len(out):
+        if out[i] == "{": opened.append(i)
+        elif out[i] == "}" and opened:
+            o = opened.pop(); j = o - 1
+            if o and out[j] == ")":
+                depth = 1
+                while depth: j -= 1; depth += (out[j] == ")") - (out[j] == "(")
+                j -= 1
+                if out[j] == "constexpr": j -= 1
+            body = statements(out, o + 1, i) if o and out[j] in ("if", "for", "while", "else") else None
+            if body:
+                if all(a < b and out[a] not in starts and not (WORD.match(out[a]) and WORD.match(out[a + 1])) for a, b in body):
+                    new = []
+                    for a, b in body: new += out[a:b] + [","]
+                    new[-1] = ";"
+                    out[o:i + 1] = new; i = o + len(new); continue
+            # a block with one statement in it, if no else can get to the wrong if
+            if o and out[j] in ("if", "for", "while", "else") and out[o + 1] in ("if", "for", "while") and past(out, o + 1) == i and (out[i + 1] != "else" or "if" not in out[o:i]):
+                del out[i], out[o]; i -= 1; continue
+        i += 1
+    i = depth = 0
+    last = None                                    # (type, where its statement ends)
+    while i < len(out):
+        depth += (out[i] in "([") - (out[i] in ")]")
+        if i and not depth and out[i] in types - {"auto"} and out[i - 1] in ";{}" and (WORD.match(out[i + 1]) or out[i + 1] == "*") and (out[i + 2] in "=;,[" or out[i + 1] == "*"):
+            j, inside = i, 0
+            while out[j] != ";" or inside: inside += (out[j] in "([{") - (out[j] in ")]}"); j += 1
+            kind = out[i]
+            if last == (kind, i): out[i - 1:i + 1] = [","]; j -= 1
+            last = (kind, j + 1); i = j + 1; continue
+        i += 1
+    return out
+
+def plain_bools(c, back):
+    """true and false as 1 and 0, which compile to the same. Only a lambda that returns something else, too, has to know that they are bool.
+    So no two functions of the same name may differ by a bool where the other one has an int."""
+    inner, stack, mixed, spots, first = [], [-1], set(), set(), 0  # the lambda that each token is in
+    for i, t in enumerate(c):
+        if t == "}" and len(stack) > 1: stack.pop()
+        inner.append(stack[-1])
+        if t == "{":
+            j = i - 1
+            if c[j] == ")":
+                depth = 1
+                while depth: j -= 1; depth += (c[j] == ")") - (c[j] == "(")
+                j -= 1
+            stack.append(i if c[j] == "]" else stack[-1])
+        if t in ";{}":
+            if t == ";" and back in c[first:i - 1]:
+                if c[i - 1] in ("true", "false") and c[i - 2] in (back, ","): spots.add(i - 1)
+                else: mixed.add(stack[-1])
+            first = i + 1
+    return [u for i, t in enumerate(c) for u in ((("!", "10"[t == "true"]) if i in spots and inner[i] in mixed - {-1} else ("01"[t == "true"],)) if t in ("true", "false") else (t,))]
+
 def fit(parts, rows, fixed, letters):
     """Chooses the single letters of local names again, scope by scope, so that more runs of tokens are the same as in other functions. rows: the short names so far, and then the new ones."""
     types = BASIC | {c[i + 1] for _, c in parts for i, t in enumerate(c[:-1]) if t in ("struct", "enum") and WORD.match(c[i + 1])}
@@ -316,7 +482,7 @@ def fit(parts, rows, fixed, letters):
             if not k and where.get((0, t), -1) <= params: k = -1
             names[t, k].append(j)
         jobs.append((i, [(at, k >= 0, *found[found[k][2] if k >= 0 else 0][:2]) for (_, k), at in names.items()]))
-    for i, own in sorted(jobs * 3, key=lambda j: len(rows[j[0]])):
+    for i, own in sorted(jobs * 5, key=lambda j: len(rows[j[0]])):
         r = list(text[i]); seen.subtract(grams(text[i])); own.sort(key=lambda o: -len(o[0]))
         def clash(o, f, but=None):                 # who has this letter where it would be in the way
             return [u for u in own if u is not o and u is not but and r[u[0][0]] == f and (any(o[2] <= j <= o[3] for j in u[0]) or (u[1] and any(u[2] <= j <= u[3] for j in o[0])))]
@@ -376,6 +542,8 @@ def shorten(source=ROOT / "src", defines=(), macros=True, readable=False):      
         for _, c in parts:
             for i in range(len(c) - 2, -1, -1):
                 if f"{c[i]} {c[i + 1]}" in ALIASES: c[i:i + 2] = [f"{c[i]} {c[i + 1]}"]
+        types = BASIC | {"unsigned char"} | {c[i + 1] for _, c in parts for i, t in enumerate(c[:-1]) if t in ("struct", "enum") and WORD.match(c[i + 1])}
+        parts = [(m, c if {"struct", "union", "enum"} & set(c) or c[-1] != "}" else unequal(unbracketed(unbraced(c, types)))) for m, c in parts]
         seen = collections.Counter(t for _, c in parts for t in c)
         aliases = {t for t in ALIASES if seen[t] * (len(t) - 2) > len(t) + 12}
     else: aliases = set()
@@ -390,7 +558,7 @@ def shorten(source=ROOT / "src", defines=(), macros=True, readable=False):      
     single = {t for t in FIXED | {t for _, c in parts for t in c if t in API} if len(t) == 1}
     fresh = [a for a in string.ascii_letters if a not in single]
     letters = [fresh.pop() for _ in range(LETTERS * macros)]
-    fresh.append("_")
+    fresh += "_$"                                  # clang takes a dollar for a letter, too
     fresh += [b for a in string.ascii_letters for b in (a + c for c in string.ascii_letters + string.digits + "_") if b not in kept and b not in ("do", "if", "or")]
     users, owner, new = collections.defaultdict(set), {}, {}
     for t, _ in count.most_common():
@@ -407,12 +575,12 @@ def shorten(source=ROOT / "src", defines=(), macros=True, readable=False):      
     if readable: short = [[t for t in c] for _, c in parts]
     last = next(i for i, (_, c) in enumerate(parts) if c[-1] == "}" and "step" in c[:c.index("{")]); short[last].insert(0, "}"); short[0][:0] = ["namespace", "{"]
     if readable: return s + re.sub(r"(?<=[;{}]) ", "\n", " ".join(t for c in short for t in c).replace(". *", ".*")) + "\n", {}
-    short = [[t for t in c for t in ({"true": ("!", "0"), "false": ("!", "1")}.get(t, (t,)))] for c in short]
+    short = [plain_bools(c, new.get("return", "return")) for c in short]
     whole = s + "".join(map(joined, short)) + "\n"  # without the #define lines: nothing in the sources may bring a directive here
     bare = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', "''", whole.split("\n", 1)[1])
     assert "/*" not in bare and "//" not in bare and "#" not in bare
     lines = [f"#define {new[t]} {t}\n" for t in ALIASES if t in aliases]
-    assert all(re.fullmatch(r"#define \w{1,2} [a-z]+( [a-z]+)?\n", l) for l in lines)
+    assert all(re.fullmatch(r"#define [\w$]{1,2} [a-z]+( [a-z]+)?\n", l) for l in lines)
     if macros:
         used = {t for c in short for t in c} | kept | set(users)
         names, long_form = [f for f in fresh if f not in used], short

@@ -279,22 +279,22 @@ static void crampedAndWalls() {
 
 // ---- Sokoban ----
 static void sokoban() {
-  CHECK(MAP_BYTES == 227 && SOKO == 7 && sizeof(State) == 672);   // near[24] holds 24 of them
+  CHECK(MAP_BYTES == 227 && SOKO == 7 && sizeof(State) == 676);   // near[24] holds 24 of them
   // Phase 7 comes back whole, with the largest map behind it, and never needs more room than an explorer.
   for (int n = 0; n < 2000; n++) {
     State s = fresh(pick(IDS), pick(1024), pick(1024));
     s.phase = SOKO; s.family = pick(2); s.T = pick(1 << 15); s.frame = pick(IDS); s.act = pick(4); s.dir = s.act ? pick(4) : 0; s.rivals = s.act == WALK ? pick(1 << 24) : 0;
     s.foot = s.act == PUSH ? pick(16) : 0; s.sync = pick(8); s.epoch = pick(16); s.sx = pick(1024); s.sy = pick(1024); s.errors = pick(4); s.roster = pick(1 << 30); s.last = pick(1 << 15); s.trail = pick(2);
-    if (pick(4)) { s.box = {pick(1024), pick(1024), 1 + pick(255), pick(256)}; s.hash = pick(1 << 20); s.whole = pick(2); s.size = pick(3) ? pick(MAP_BYTES + 1) : MAP_BYTES; }
+    if (pick(4)) { s.box = {pick(1024), pick(1024), 1 + pick(255), pick(256)}; s.hash = pick(1 << 20); s.whole = pick(2); s.size = pick(3) ? pick(MAP_BYTES + 1) : MAP_BYTES; s.rough = s.family == SOLIDS ? pick(8) : 0; }
     Soko k{}, l{}; k.job = pick(4); k.plans = n < 26 ? n : pick(32);
-    if (k.job == PUSHING && CAPACITY - SOKO_BITS - 8 * s.size < legBits(MAX_CRATES)) k.job = REST;  // planLegs() makes no plan of no legs
+    if (k.job == PUSHING && CAPACITY - SOKO_BITS - 3 * !!s.rough - 8 * s.size < legBits(MAX_CRATES)) k.job = REST;  // planLegs() makes no plan of no legs
     if (k.job != PUSHING) k.crates = pick(MAX_CRATES + 1);
     else k.how = pick(256);
     if (k.job == MEET) k.since = pick(1 << 15);
     if (k.job == PUSHING) {
       k.crates = 1 + pick(MAX_CRATES);
       s.slot = pick(4); s.begun = pick(1 << 15); s.fill = pick(512); s.acks = pick(16); s.pushed = pick(64);
-      int bits = SOKO_BITS + 8 * s.size, any = pick(2);                    // as planLegs() counts it
+      int bits = SOKO_BITS + 3 * !!s.rough + 8 * s.size, any = pick(2);                    // as planLegs() counts it
       while (true) {
         const int stand = pick(k.crates) << 4 | (any ? pick(16) : pick(4) << 2 | pick(OWN)), own = (stand & 3) == OWN;
         if ((bits += legBits(k.crates) + 28 * own) > CAPACITY) break;
@@ -675,12 +675,12 @@ static void sokobanResets() {
     CHECK(turn(2) != done()); State s{}; Soko k{}; Reader<ants::Memory> r{memory}; fields(r, s); sokoExtra(r, s, k);
     CHECK(s.phase == SOKO && k.job == REST);
   }
-  // A map that no longer fits after a push: nobody walks on without one. It gives up, votes, gets its reset and begins again.
+  // A map that no longer fits after a push, too early for a rough one: nobody walks on without one. It gives up, votes, gets its reset and begins again.
   {
-    put(SOKO, MEET, 2300, 2299, 2299);
+    put(SOKO, MEET, 300, 299, 299);
     auto job = [] { State s{}; Soko k{}; Reader<ants::Memory> r{memory}; fields(r, s); sokoExtra(r, s, k); return s.phase == SOKO ? k.job : -1; };
     State s = load(2); s.box = {MID - 60, MID - 60, 121, 121}; s.size = MAP_BYTES; s.hash = 5;
-    Soko k{}; k.since = 2299; k.crates = 1;
+    Soko k{}; k.since = 299; k.crates = 1;
     memories[2].clear(); Writer w; fields(w, s); sokoExtra(w, s, k);
     for (int i = 0; i < s.size; i++) { int b = pick(256); w(b, 8); }    // noise, and nothing more goes in
     for (int i = 0; i * 31 < w.at; i++) memories[2][std::string(1, KEYS[i])] = (int)outgoing[i];

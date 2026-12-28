@@ -200,6 +200,8 @@ inline Action gather() {
   Action out = wait();
   auto either = [](int x, int y) { return y * S + x == lodge || y * S + x == window; };
   if (!me.whole) {
+    // In bands from the top, or there would be too many edges for a rough map.
+    for (int r = S; me.rough && r < 2 * S; r += 12) if (explore(out, me.x, knownBox().y - S, r)) return out;
     if (explore(out) || (!me.family && explore(out, 0, 0, S, true))) return out;
     // Nobody else and nothing at all in here: a room of its own. It waits where somebody may see it.
     if (!me.family && bridge()) return towards(search(me.x, me.y, freeFloor, either));
