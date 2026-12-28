@@ -83,7 +83,7 @@ inline void fillGrid() {
   reach(me.x, me.y, freeFloor);
   Rect r{};
   each([&](int x, int y) { if (!seen[y][x] && !startCrate(x, y)) grid[y][x] = WALL; else r.add(x, y); });
-  r = {r.x - 1, r.y - 1, r.w + 2, r.h + 2};
+  r.pad();
   each([&](int x, int y) { if (!r.has(x, y)) grid[y][x] = 0; });
 }
 

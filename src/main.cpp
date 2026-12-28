@@ -145,7 +145,7 @@ Action step() {
       return finish(wait());
     }
     if (joinsWindow()) return finish(takeWindow());
-    if (!isMaze() && crewLeft() == false) return roam();  // it may still hear that this is a maze, and then it may vote
+    if (!isMaze() && !crewLeft()) return roam();  // it may still hear that this is a maze, and then it may vote
     return stand(crewLeft());
   };
   if (me.phase == LOST || (me.phase == EXPLORE && me.errors)) return lost();

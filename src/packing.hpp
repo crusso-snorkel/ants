@@ -24,9 +24,12 @@ inline void rotCell(PackPiece &p, int r, int j, int &a, int &b) {
 template <class F> void pieceTiles(PackPiece &p, int ox, int oy, int r, F f) {
   for (int j : upTo{pb.k}) { int a, b; rotCell(p, r, j, a, b); for (int v : upTo{pb.u}) for (int c : upTo{pb.u}) f(ox + a * pb.u + c, oy + b * pb.u + v); }
 }
-inline void paintP(unsigned char (&m)[S][S], PackPiece &p, int ox, int oy, int r, int v, bool orIt = false) {
-  pieceTiles(p, ox, oy, r, [&](int x, int y) { if (inside(x, y)) m[y][x] = orIt ? m[y][x] | v : v; });
+inline void paintP(unsigned char (&m)[S][S], PackPiece &p, int ox, int oy, int r, int v) {
+  pieceTiles(p, ox, oy, r, [&](int x, int y) { if (inside(x, y)) m[y][x] = v; });
 }
+inline void paintAt(unsigned char (&m)[S][S], int i, int v) { paintP(m, pb.p[i], pb.p[i].sx, pb.p[i].sy, pb.p[i].srot, v); }
+template <class F> void goalTiles(int p, F f) { pieceTiles(pb.p[p], pb.tx0 + pb.p[p].gx * pb.u, pb.ty0 + pb.p[p].gy * pb.u, pb.p[p].rot, f); }
+inline void homePose(PackPiece &p) { p.sx = pb.tx0 + p.gx * pb.u; p.sy = pb.ty0 + p.gy * pb.u; p.srot = p.rot; }
 inline bool bit64(const unsigned char *b, int i) { return b[i >> 3] >> (i & 7) & 1; }
 inline void setBit64(unsigned char *b, int i) { b[i >> 3] |= 1 << (i & 7); }
 
@@ -244,7 +247,7 @@ inline bool atHome(int i) { return bit64(ex.outX, i); }
 inline void placeAll() {
   for (int i : upTo{pb.np}) {
     PackPiece &p = pb.p[i];
-    if (atHome(i)) { p.sx = pb.tx0 + p.gx * pb.u; p.sy = pb.ty0 + p.gy * pb.u; p.srot = p.rot; }
+    if (atHome(i)) { homePose(p); }
     else if (int m = movedAt(i); m >= 0) { p.srot = ex.leg[3 * m] >> 6; p.sx = ex.leg[3 * m + 1] + pb.tx0 - 128; p.sy = ex.leg[3 * m + 2] + pb.ty0 - 128; }
   }
 }
@@ -346,17 +349,17 @@ inline bool peels(int p) {
 // The other pieces, as bits, that lie where piece p has to go now.
 inline unsigned long long blockers(int p) {
   unsigned long long out = 0;
-  pieceTiles(pb.p[p], pb.tx0 + pb.p[p].gx * pb.u, pb.ty0 + pb.p[p].gy * pb.u, pb.p[p].rot, [&](int x, int y) { if (const int i = pb.save[y][x]; i && i != p + 1) out |= 1ull << (i - 1); });
+  goalTiles(p, [&](int x, int y) { if (const int i = pb.save[y][x]; i && i != p + 1) out |= 1ull << (i - 1); });
   return out;
 }
 inline void showLying() {
   wipe(pb.save);
-  for (int i : upTo{pb.np}) if (!atHome(i)) paintP(pb.save, pb.p[i], pb.p[i].sx, pb.p[i].sy, pb.p[i].srot, i + 1);
+  for (int i : upTo{pb.np}) if (!atHome(i)) paintAt(pb.save, i, i + 1);
 }
 // Lays the board as it is now for the searches: whatever stands still is a wall, and so is the depot. Piece p comes in hand as number i.
 inline void layBoard(int p, int q = -1, bool bare = false) {
   copy(grid, pb.land);
-  for (int i : upTo{pb.np}) if (i != p && i != q && (!bare || atHome(i))) paintP(grid, pb.p[i], pb.p[i].sx, pb.p[i].sy, pb.p[i].srot, WALL);
+  for (int i : upTo{pb.np}) if (i != p && i != q && (!bare || atHome(i))) paintAt(grid, i, WALL);
   grid[me.y][me.x] = WALL;
   for (int i : upTo{nears}) if (keeps(i)) grid[me.y + near[i].v][me.x + near[i].u] = WALL;
 }
@@ -366,7 +369,7 @@ inline void newSite() {
   int longest = 0, best = me.y * S + me.x, least = 1 << 30;
   for (int i : upTo{pb.np}) for (int l : {pb.p[i].w * pb.u, pb.p[i].h * pb.u}) if (l > longest) longest = l;
   copy(grid, pb.land);
-  for (int i : upTo{pb.np}) paintP(grid, pb.p[i], pb.p[i].sx, pb.p[i].sy, pb.p[i].srot, WALL);
+  for (int i : upTo{pb.np}) paintAt(grid, i, WALL);
   auto wide_ = [](int x, int y) { for (int i : upTo{25}) if (grid[y - 2 + i / 5][x - 2 + i % 5] != FLOOR) return false; return true; };
   const int n = reach(me.x, me.y, wide_);
   const Rect &g = pb.gbox;
@@ -393,7 +396,7 @@ inline void newSite() {
 }
 inline int crewAt() { const int i = find(ex.outId[0]); return i < 0 ? me.y * S + me.x : (me.y + near[i].v) * S + me.x + near[i].u; }
 inline void takeUp(int p, int i = 0) {
-  paintP(grid, pb.p[p], pb.p[p].sx, pb.p[p].sy, pb.p[p].srot, FLOOR | CRATE | (i ? PIN : 0));
+  paintAt(grid, p, FLOOR | CRATE | (i ? PIN : 0));
   drawPart(i, CRATE | PIN, CRATE | (i ? PIN : 0), i ? 0 : hintFor(p) & 3);
 }
 // A place out of the way for piece i, as it lies: the nearest that it can slide to, with room around it, and off the goals and the depot.
@@ -629,7 +632,7 @@ inline Action pianoHost() {
     setDown(0); layPiece(pose[0], false);
     vague = !pieceIdea(p);
     haste = hasty == DOOR ? 2 : hasty;
-    paintP(grid, pb.p[p], pb.tx0 + pb.p[p].gx * pb.u, pb.ty0 + pb.p[p].gy * pb.u, pb.p[p].rot, GOAL, true);
+    goalTiles(p, [](int x, int y) { if (inside(x, y)) grid[y][x] |= GOAL; });
     aim();
     if (hasty == DOOR) {
       // In two parts, for all the ways around the goals are too many to look at: to where it can slide in, and then on with a fence around them.
@@ -685,7 +688,7 @@ inline Action pianoHost() {
     used |= 1ull << p;
     bool clear = true;
     layBoard(p);
-    pieceTiles(pb.p[p], pb.tx0 + pb.p[p].gx * pb.u, pb.ty0 + pb.p[p].gy * pb.u, pb.p[p].rot, [&](int x, int y) { clear &= grid[y][x] == FLOOR; });
+    goalTiles(p, [&](int x, int y) { clear &= grid[y][x] == FLOOR; });
     if (!clear || !peels(p)) continue;
     tries++;
     const int cost = homeFor(p) < 0 && (exhausted || homeFor(p, DOOR) < 0) ? NONE_BEST : wayCost - 60 * over(p) + 1000 * waits(p);
@@ -703,7 +706,7 @@ inline Action pianoHost() {
     for (int q : upTo{pb.np}) if (q != best && !atHome(q) && n >= 0) {
       auto shut = [&] { layBoard(q, -1, true); return held(q); };
       PackPiece &p = pb.p[best];
-      p.sx = pb.tx0 + p.gx * pb.u; p.sy = pb.ty0 + p.gy * pb.u; p.srot = p.rot; setBit64(ex.outX, best);
+      homePose(p); setBit64(ex.outX, best);
       const bool bad = shut();
       ex.outX[best / 8] ^= 1 << best % 8; p = was;
       if (bad && !shut()) { if (aside(q)) return wait(); n = -1; }  // or later, if there is anything else to do

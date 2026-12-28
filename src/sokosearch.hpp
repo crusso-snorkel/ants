@@ -104,6 +104,15 @@ inline bool split(int at, int most, int own, bool match) {
 // Two crates that touch, with goals that touch as well. Every tile of one patch moves by one of two steps onto a tile of the other. If the
 // patches have one size, it is certain which: in reading order, the first of two tiles that could cover a third has to. If the
 // other one is larger, all that could go either way go the same way. The two halves are new forms.
+inline bool inPieces(unsigned char (&who)[REACH][REACH], Shape &q, int bias) {  // both halves, marked bias and bias + 1, are in one piece
+  bool ok = true;
+  for (int half : upTo{2}) {
+    for (int i : upTo{q.n}) if (who[q.y[i]][q.x[i]] == half + bias) grid[EDGE + q.y[i]][EDGE + q.x[i]] ^= LEFT;
+    ok = findCrates({EDGE, EDGE, REACH, REACH}, LEFT, half) && crates == half + 1 && ok;
+    for (int i : upTo{q.n}) if (who[q.y[i]][q.x[i]] == half + bias) grid[EDGE + q.y[i]][EDGE + q.x[i]] ^= LEFT;
+  }
+  return ok;
+}
 inline void addPairs(Shape &s, Shape &t) {
   const int w = s.w + t.w - 1, h = s.h + t.h - 1;
   if (s.n > t.n || s.n < 2 * SMALLEST) return;
@@ -112,30 +121,50 @@ inline void addPairs(Shape &s, Shape &t) {
   for (int a : upTo{w * h}) {
     int n = 0;
     for (int i : upTo{s.n}) n += t.has(s.x[i] + t.w - 1 - a % w, s.y[i] + t.h - 1 - a / w);
+    if (n == s.n) return;                          // fits in one shift: same shape or subset, not two rearranged crates
     if (n >= SMALLEST) { steps[some] = a; fits[some++] = n; }
   }
   for (int i : upTo{some}) for (int j : upTo{i}) for (int turn : upTo{1 + (s.n < t.n)}) {
     if (forms == MOST_FORMS) return;
-    if (fits[i] + fits[j] < s.n) break;
+    if (fits[i] + fits[j] < s.n) continue;
     const int a = steps[i], b = steps[j];
-    bool used[REACH][REACH] = {}, first[REACH][REACH] = {}, good = true;
+    unsigned char used[REACH][REACH] = {}, first[REACH][REACH] = {};
+    bool good = true;
     int n = 0;
     for (int i = 0; good && i < s.w * s.h; i++) if (const int x = i % s.w, y = i / s.w; s.on[y][x]) {
       good = false;
       for (int k : upTo{2}) if (const int step = k == turn ? a : b, u = x + t.w - 1 - step % w, v = y + t.h - 1 - step / w; !good && t.has(u, v) && !used[v][u]) {
-        good = used[v][u] = true;
+        good = true;
         n += first[y][x] = step == a;
+        used[v][u] = 1 + first[y][x];
       }
     }
-    if (!good || n < SMALLEST || s.n - n < SMALLEST) continue;
-    const Rect r{EDGE, EDGE, REACH, REACH};         // any place on the grid will do to see whether a half is in one piece
-    for (int half : upTo{2}) {
-      auto mark = [&] { for (int i : upTo{s.n}) if (first[s.y[i]][s.x[i]] == half) grid[EDGE + s.y[i]][EDGE + s.x[i]] ^= LEFT; };
-      mark();
-      good = findCrates(r, LEFT, half) && crates == half + 1 && good;
-      mark();
+    if (!good || n < SMALLEST || s.n - n < SMALLEST || !inPieces(first, s, 0)) continue;
+    addForms(0);
+    if (s.n < t.n && t.n - s.n <= 8) {
+      for (bool more = true; more;) {
+        more = false;
+        for (int q : upTo{t.n}) if (const int x = t.x[q], y = t.y[q]; !used[y][x]) {
+          int c = 0;
+          for (int d : upTo{4}) if (const int u = x + DX[d], v = y + DY[d]; t.has(u, v) && used[v][u]) c |= used[v][u];
+          if (c == 1 || c == 2) { used[y][x] = c; more = true; }
+        }
+      }
+      if (inPieces(used, t, 1)) addForms(0);
     }
-    if (good) addForms(0);
+  }
+}
+inline void subForm(Shape &s, Shape &t) {
+  if (s.n + SMALLEST > t.n || s.w > t.w || s.h > t.h) return;
+  for (int dy : upTo{t.h - s.h + 1}) for (int dx : upTo{t.w - s.w + 1}) {
+    if (forms == MOST_FORMS) return;
+    bool ok = true;
+    for (int i = 0; ok && i < s.n; i++) ok = t.on[dy + s.y[i]][dx + s.x[i]];
+    if (!ok) continue;
+    for (int two : upTo{2}) {
+      for (int i : upTo{t.n}) if (!s.has(t.x[i] - dx, t.y[i] - dy)) grid[EDGE + t.y[i]][EDGE + t.x[i]] ^= LEFT;
+      if (!two && findCrates({EDGE, EDGE, REACH, REACH}, LEFT, 0) && crates == 1) addForms(0);
+    }
   }
 }
 inline bool tellApart() {
@@ -160,7 +189,7 @@ inline bool tellApart() {
   if (soko.job != PUSHING) soko.how = 0;
   auto find = [&](int stage, int count, int own, bool match) {
     forms = count; looks = 200;
-    for (int most = patches ? patches : 1; most <= MAX_CRATES && 4 * (most - patches) < tiles && looks >= 0; most++) {
+    for (int most = patches ? patches : 1; most <= MAX_CRATES && 4 * (most - patches) < tiles && looks >= 0; most++, own || (looks = 200)) {
       const int how = stage << 4 | most;
       if (how < soko.how) continue;
       crates = 0; wipe(open_);
@@ -170,13 +199,23 @@ inline bool tellApart() {
   };
   if (2 * goals > tiles) {                        // the goals are known, more or less
     // Only squares, if that will do: two of them side by side look like one long crate. After a reset that comes first.
-    if ((!(me.epoch & 1) && find(0, 1, 0, true)) || find(1, all, MAX_CRATES, true)) return true;
+    if ((!(me.epoch & 1) && find(0, 1, 0, true)) || find(1, all, 0, true)) return true;
     forms = all;
-    if (soko.how < 48) for (int g = 1; g < known; g++) for (int c = known; c < all; c++) {
-      addPairs(p.form[c], p.form[g]);
-      if (p.form[c].n > p.form[g].n) addPairs(p.form[g], p.form[c]);
+    if (soko.how < 48 || soko.how >= 320) {
+      for (int d : upTo{6}) for (int g = 1; g < known; g++) for (int c = known; c < all; c++) if (steps(p.form[c].n - p.form[g].n, 0) == d) {
+        addPairs(p.form[c], p.form[g]);
+        if (p.form[c].n > p.form[g].n) addPairs(p.form[g], p.form[c]);
+      }
+      for (int g = 1; g < known; g++) for (int c = known; c < all; c++) { subForm(p.form[g], p.form[c]); subForm(p.form[c], p.form[g]); }
     }
-    if (forms > all && find(2, forms, MAX_CRATES, true)) return true;
+    if (forms > all && find(2, forms, 0, true)) return true;
+    if (!soko.how || soko.how >= 320) {
+      for (int g = 1; g < known; g++) for (int c = known; c < all; c++) if (steps(p.form[c].n - p.form[g].n, 0) > 5) {
+        addPairs(p.form[c], p.form[g]);
+        if (p.form[c].n > p.form[g].n) addPairs(p.form[g], p.form[c]);
+      }
+      if (find(20, forms, MAX_CRATES, true)) return true;
+    }
   }
   for (int own : upTo{patches + 1}) if (find(3 + own, known, own, false)) return true;
   return find(19, 0, MAX_CRATES, false);
@@ -471,7 +510,7 @@ inline bool nextStep(int crew) {
     for (int c : upTo{crates}) fits |= way < 0 && group[c] == some && n < 6 && some != all;  // all together come later
     if (!fits || !(some & aim)) continue;
     int at = crew;
-    budget = (38400 >> crates) * (lap + 1);
+    budget = (38400 >> (crates > 10 ? 10 : crates)) * (lap + 1);
     if (way < 0 || budget > total) budget = total >> 5 * (n > 4);  // five hardly ever get anywhere
     total -= budget + 50;                          // to begin a search takes time, too
     wanted = free * aim;

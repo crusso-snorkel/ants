@@ -36,6 +36,7 @@ struct Rect {
   int atY(int i) const { return y + i / w; }
   int number(int a, int b) const { return (b - y) * w + a - x; }
   bool has(int a, int b) const { return a >= x && a < x + w && b >= y && b < y + h; }
+  void pad() { x--; y--; w += 2; h += 2; }
   void add(int a, int b) {
     if (!w) { x = a; y = b; w = h = 1; return; }
     if (a < x) { w += x - a; x = a; }

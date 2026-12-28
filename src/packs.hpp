@@ -89,7 +89,7 @@ inline bool layPack(int j, int from, int to) {
   reach(mx, my, floorAt);
   Rect r{};
   each([&](int x, int y) { if (seen[y][x]) r.add(x, y); else grid[y][x] = 0; });
-  r = {r.x - 1, r.y - 1, r.w + 2, r.h + 2};
+  r.pad();
   if (!holds(r)) return BECAUSE(18);
   each([&](int x, int y) { if (r.has(x, y) && !grid[y][x]) grid[y][x] = WALL; });
   // The crew will plan each step from this map alone. So do that now, and count what it will have to remember.
@@ -313,7 +313,7 @@ inline Action handOut() {
     bool good = true;
     for (int i : upTo{n}) good &= seen[place[i][1]][place[i][0]];
     if (!good) continue;
-    r = {r.x - 1, r.y - 1, r.w + 2, r.h + 2};
+    r.pad();
     if (!holds(r)) return false;
     each([&](int x, int y) { grid[y][x] = !r.has(x, y) ? 0 : seen[y][x] ? FLOOR : WALL; });
     me.plan = Plan{}; me.plan.hash = me.plan.go = 1; me.plan.parks = n;

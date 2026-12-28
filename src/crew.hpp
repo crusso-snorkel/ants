@@ -58,6 +58,7 @@ inline bool asExpected() {
 }
 // The leg at hand: the way to its places, then the pushes. first: each still finds its own way there, and any place will do.
 // Otherwise they come together, from where the last leg has left them: from, counted from the crate. Both families do it like this.
+inline bool parkedAt(int x, int y) { for (int i : upTo{me.plan.parks}) if (x == parkX(i) && y == parkY(i)) return true; return false; }
 inline Action carry(Shape &s, int stand, const int (*from)[2], bool first) {
   Plan &p = me.plan;
   // Before the first push there may be a crowd: the last pusher has to get past everybody who parks.
@@ -85,7 +86,6 @@ inline Action carry(Shape &s, int stand, const int (*from)[2], bool first) {
   auto takenBy = [&](int i) { return antAt(me.cx + slot[i][0], me.cy + slot[i][1]) && !on(i); };
   if (!first) return on(me.slot) ? pushCycle(stand / 4) : giveUp();
   // Before the first push. Ants are interchangeable, so whoever comes first goes as deep as it can.
-  auto parkedAt = [&](int x, int y) { for (int i : upTo{p.parks}) if (x == parkX(i) && y == parkY(i)) return true; return false; };
   auto open = [&](int x, int y) { return floorAt(x, y) && !crateNow[y][x] && !antAt(x, y); };
   int here = -1;
   for (int i : upTo{4}) if (on(i)) here = i;
@@ -219,10 +219,7 @@ inline Action spare() {
   if (!p.crates && !floorAt(me.x, me.y)) return offMap(parkX(me.slot), parkY(me.slot));  // off the parking map
   for (int i = 0; i < p.parks && antAt(parkX(me.slot), parkY(me.slot)) && (me.x != parkX(me.slot) || me.y != parkY(me.slot)); i++)
     me.slot = me.slot ? me.slot - 1 : p.parks - 1;
-  Action a = walkTo(parkX(me.slot), parkY(me.slot), startCrate, [&](int x, int y) {
-    for (int i : upTo{p.parks}) if (x == parkX(i) && y == parkY(i)) return true;
-    return false;
-  });
+  Action a = walkTo(parkX(me.slot), parkY(me.slot), startCrate, parkedAt);
   if (a == wait() && !p.crates) a = backOff();     // held up before a crate: out of its way first, or the crew waits for good
   return a == wait() ? done() : a;
 }

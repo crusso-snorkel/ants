@@ -106,6 +106,93 @@ def joined(tokens):
         out.append(t); last = t
     return "".join(out)
 
+def def_sep(body):                                 # C++17 needs no space after the macro name before non-'(' punctuation
+    return "" if body and not re.match(r"[\w$(]", body[0]) else " "
+
+def reparse(long_parts, table):
+    """Exact DP optimal tiling of each part and macro body using the macro dictionary, followed by dead-macro pruning."""
+    tmap = {n: list(r) for n, r in table}
+    flat = {}
+    def expand_one(n):
+        if n in flat: return flat[n]
+        out = []
+        for t in tmap[n]:
+            if t in tmap: out.extend(expand_one(t))
+            else: out.append(t)
+        flat[n] = tuple(out)
+        return flat[n]
+    for n, _ in table: expand_one(n)
+
+    def tile_seq(seq, by_first, max_len=10**9):
+        N = len(seq); INF = 10**9
+        dp0 = [INF] * (N + 1); dp1 = [INF] * (N + 1)
+        tok0 = [""] * (N + 1); tok1 = [""] * (N + 1)
+        bt0 = [None] * (N + 1); bt1 = [None] * (N + 1)
+        dp0[0] = 0
+        for i in range(N):
+            cands = [(1, seq[i])]
+            t0 = seq[i]
+            if t0 in by_first:
+                for ft, nm in by_first[t0]:
+                    L = len(ft)
+                    if L < max_len and i + L <= N and tuple(seq[i:i + L]) == ft:
+                        cands.append((L, nm))
+            for st, dp_arr, tok_arr in ((0, dp0, tok0), (1, dp1, tok1)):
+                base = dp_arr[i]
+                if base >= INF: continue
+                prev = tok_arr[i]
+                for L, em in cands:
+                    cost = base + len(em) + (1 if apart(prev, em) else 0)
+                    nst = 1 if (em[-1].isalnum() or em[-1] in "_$") else 0
+                    ndp = dp1 if nst else dp0
+                    if cost < ndp[i + L]:
+                        ndp[i + L] = cost
+                        (tok1 if nst else tok0)[i + L] = em
+                        (bt1 if nst else bt0)[i + L] = (i, st, em)
+        st = 1 if dp1[N] < dp0[N] else 0
+        out, pos = [], N
+        while pos > 0:
+            ppos, pst, em = (bt1 if st else bt0)[pos]
+            out.append(em); pos, st = ppos, pst
+        out.reverse()
+        return out
+
+    active = list(table)
+    for _round in range(2):
+        by_first = collections.defaultdict(list)
+        for n, _ in active:
+            ft = flat[n]
+            if ft: by_first[ft[0]].append((ft, n))
+        new_parts = [tile_seq(p, by_first) for p in long_parts]
+        new_table = [(n, tile_seq(list(flat[n]), by_first, max_len=len(flat[n]))) for n, _ in active]
+        while new_table:
+            all_rows = new_parts + [r for _, r in new_table]
+            best_worst, worst_i = 1, -1
+            occs = collections.defaultdict(list)
+            for ri, row in enumerate(all_rows):
+                for ci, tok in enumerate(row):
+                    if tok in flat: occs[tok].append((ri, ci))
+            for idx, (n, r) in enumerate(new_table):
+                r_str = joined(r)
+                first, last, inner = r[0], r[-1], len(r_str)
+                sav = -inner - len(n) - 9 - bool(def_sep(first))
+                for ri, ci in occs[n]:
+                    row = all_rows[ri]
+                    a = row[ci - 1] if ci > 0 else ""
+                    b = row[ci + 1] if ci + 1 < len(row) else ""
+                    sav += inner - len(n) + (apart(a, first) - apart(a, n) if a else 0) + (apart(last, b) - apart(n, b) if b else 0)
+                if sav < best_worst:
+                    best_worst, worst_i = sav, idx
+            if best_worst > 0: break
+            dn, dr = new_table.pop(worst_i)
+            del flat[dn]
+            new_parts = [[x for t in p for x in (dr if t == dn else (t,))] for p in new_parts]
+            new_table = [(n, [x for t in r for x in (dr if t == dn else (t,))]) for n, r in new_table]
+        active = new_table
+        if _round == 1:
+            return new_parts, active
+    return new_parts, active
+
 def squeeze(parts, names, letters):
     """Gives runs of tokens that come again and again a short name with #define, as long as that saves bytes: always the run that saves
     most. The names that are used most get the letters in the end. Returns the parts, and [(name, tokens)]; what a name stands for may have such names in it. Nothing depends on the order of a set."""
@@ -118,7 +205,7 @@ def squeeze(parts, names, letters):
         if run not in known: known[run] = len(joined([word[c] for c in run]))
         return known[run]
     def saving(run, name):                         # exact, but for runs that touch each other
-        first, last, inner, total, at = word[run[0]], word[run[-1]], length(run), -length(run) - len(name) - 10, text.find(run)
+        first, last, inner, at = word[run[0]], word[run[-1]], length(run), text.find(run); total = -inner - len(name) - 9 - bool(def_sep(first))
         while at >= 0:
             a, b = text[at - 1:at], text[at + len(run):at + len(run) + 1]
             a, b = word.get(a, ""), word.get(b, "")
@@ -126,7 +213,7 @@ def squeeze(parts, names, letters):
             at = text.find(run, at + len(run))
         return total
     def saving_of(text, c, run):                   # what this name saves as things are now
-        first, last, inner, name, at = word[run[0]], word[run[-1]], length(run), word[c], text.find(c); total = -inner - len(name) - 10
+        first, last, inner, name, at = word[run[0]], word[run[-1]], length(run), word[c], text.find(c); total = -inner - len(name) - 9 - bool(def_sep(first))
         while at >= 0:
             a, b = word.get(text[at - 1:at], ""), word.get(text[at + 1:at + 2], "")
             total += inner - len(name) + (apart(a, first) - apart(a, name) if a else 0) + (apart(last, b) - apart(name, b) if b else 0)
@@ -136,7 +223,7 @@ def squeeze(parts, names, letters):
     def add(run, n):                               # n times, or fewer; each time it may also save the spaces around it
         if n > 1 and "\n" not in run and (most := n * length(run) - length(run) - 12) > 0: heapq.heappush(pool, (-most, run))
     for run, n in collections.Counter(text[i:i + n] for n in range(1, LONGEST + 1) for i in range(len(text) - n + 1)).items(): add(run, n)
-    for name in names:
+    for name in list(letters) + list(names):
         best, most, seen = None, 0, []
         while pool and -pool[0][0] > most:
             _, r = heapq.heappop(pool); now = saving(r, name)
@@ -156,8 +243,7 @@ def squeeze(parts, names, letters):
         for r, n in near.items():
             if len(r) > 1: add(r, n)
     named = {name: c for c, name in word.items() if name in dict(table)}
-    often = sorted(named.values(), key=lambda c: (-text.count(c), c))
-    for c, letter in zip(often, letters): word[c] = letter
+    pass
     rows = text.split("\n"); runs = [(named[name], row) for (name, _), row in zip(table, rows[len(parts):])]; rows = rows[:len(parts)]
     while True:                                    # later names have taken most of what some of the first ones were for: those go, the worst one first
         text = "\n".join(rows + [r for _, r in runs]); known.clear()
@@ -559,10 +645,22 @@ def shorten(source=ROOT / "src", defines=(), macros=True, readable=False):      
     else: aliases = set()
     kept = (FIXED | API) - set(aliases)
     count, where, world = collections.Counter(), collections.defaultdict(set), set()
+    struct_at, inherits = {}, []
     for i, (_, c) in enumerate(parts):
-        for t in c:
-            if t in aliases or (WORD.match(t) and t not in kept and not t.startswith("__")): count[t] += 1; where[t].add(i)
+        if c[0] == "struct" and "{" in c:
+            struct_at[c[1]] = i
+            if len(c) > 3 and c[2] == ":": inherits.append((i, c[3]))
+    for i, (_, c) in enumerate(parts):
+        for j, t in enumerate(c):
+            if t in aliases or (WORD.match(t) and t not in kept and not t.startswith("__")):
+                count[t] += 1
+                if j == 0 or c[j - 1] not in (".", "->"): where[t].add(i)
         world |= globals_of(c)
+    for child_i, base_name in inherits:
+        base_i = struct_at.get(base_name)
+        if base_i is not None:
+            for t, s_set in where.items():
+                if base_i in s_set: s_set.add(child_i)
     world |= aliases
     for t in aliases: where[t] = set(range(len(parts)))  # a macro holds everywhere, so no local name may be the same
     single = {t for t in FIXED | {t for _, c in parts for t in c if t in API} if len(t) == 1}
@@ -596,11 +694,15 @@ def shorten(source=ROOT / "src", defines=(), macros=True, readable=False):      
         names, long_form = [f for f in fresh if f not in used], short
         short, table = squeeze(short, names, letters)
         trade = ranked(short + [[l.split()[1]] for l in lines], table, new, {n for n, _ in table}); traded = lambda p: [trade.get(t, t) for t in p]
-        short, table, new = [traded(p) for p in short], [(trade.get(n, n), traded(r)) for n, r in table], {t: trade.get(f, f) for t, f in new.items()}
+        short, table, new, long_form = [traded(p) for p in short], [(trade.get(n, n), traded(r)) for n, r in table], {t: trade.get(f, f) for t, f in new.items()}, [traded(p) for p in long_form]
+        short, table = reparse(long_form, table)
         lines = [f"#define {new[t]} {t}\n" for t in ALIASES if t in aliases]
-        plain = s + "".join(lines) + "".join(map(joined, map(traded, long_form))) + "\n"
-        lines += [f"#define {n} {joined(run)}\n" for n, run in table]
-        assert len({l.split()[1] for l in lines}) == len(lines) and not any("#" in l[1:] or "\\" in l for l in lines)
+        trade = ranked(short + [[l.split()[1]] for l in lines], table, new, {n for n, _ in table}); traded = lambda p: [trade.get(t, t) for t in p]
+        short, table, new, long_form = [traded(p) for p in short], [(trade.get(n, n), traded(r)) for n, r in table], {t: trade.get(f, f) for t, f in new.items()}, [traded(p) for p in long_form]
+        lines = [f"#define {new[t]} {t}\n" for t in ALIASES if t in aliases]
+        plain = s + "".join(lines) + "".join(map(joined, long_form)) + "\n"
+        lines += [f"#define {n}{def_sep(r)}{r}\n" for n, run in table for r in (joined(run),)]
+        assert len({re.match(r"#define ([\w$]+)", l).group(1) for l in lines}) == len(lines) and not any("#" in l[1:] or "\\" in l for l in lines)
     last = ""
     for (name, _), c in zip(parts, short):
         q = " " * apart(last, c[0]) + joined(c); last = c[-1]

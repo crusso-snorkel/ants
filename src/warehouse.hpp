@@ -53,6 +53,7 @@ inline bool allHome() {
 // Nothing is left to explore; seen[][] holds what I can walk to. It is the same for all who have finished, so the first open
 // place of 3 x 3 is, too, whatever frame they use. Sokoban: in the order of facing(), or it would depend on how the board is shown. Around its middle all four see each other. If there is none, the
 // one with the most tiles, at least four; there nobody stays in the middle, which can be the only way through.
+inline void markPieces(bool on_ = true) { each([](int x, int y) { grid[y][x] &= ~CRATE; }); if (on_) for (int i : upTo{pieces}) tilesOf(i, pose[i], [](int t) { on(grid, t) |= CRATE; }); }
 inline Action meet() {
   const bool five = me.family == PIANO && me.roster == FIVE && bridge();
   if (five) {
@@ -95,9 +96,8 @@ inline Action meet() {
     const bool good = loadPack(guess());
     soko.strikes = strikes;
     if (!good) return leaveIt();
-    each([](int x, int y) { grid[y][x] &= ~CRATE; });
     px = pose[0] / ANGLES % S; py = pose[0] / ANGLES / S;
-    for (int i : upTo{pieces}) tilesOf(i, pose[i], [](int t) { on(grid, t) |= CRATE; });
+    markPieces();
     reach(me.x, me.y, freeFloor);
   }
   // Two rough maps can differ a little until their ants meet, so there it is a place near the first crate, too.
@@ -139,8 +139,7 @@ inline Action meet() {
         soko.strikes = soko.strikes < FED_UP ? FED_UP : soko.strikes + 1; me.wrong = 0; soko.since = me.T;  // nobody else can deal with it if it lies like that
         return wait();
       }
-      soko.job = REST; me.last = me.T;            // some gate may hang at its other end, or stand wrong, or another order may do: once more from the start
-      return wait();
+      return leaveIt();
     }
     if (allHome() && (soko.crates || !fog(hx, hy))) { soko.job = SOLVED; me.last = me.T; }
     // No board is solved at the start: then there is more behind a crate.
@@ -206,10 +205,7 @@ inline Action warehouse() {
   if (isPackCrew() && (soko.job == SOLVED || soko.job == REST)) {
     // The way back is on their map, as far as nothing has come to lie on it. After a while they look for another one.
     if (me.T - me.last < 240 && !by(me.x, me.y, me.sx, me.sy, 3) && openMap()) {
-      if (me.wrong == INSPECTION) return goTo(me.sx, me.sy, 2);
-      const bool laid = loadPack(guess());
-      each([](int x, int y) { grid[y][x] &= ~CRATE; });
-      if (laid) for (int i : upTo{pieces}) tilesOf(i, pose[i], [](int t) { on(grid, t) |= CRATE; });
+      if (me.wrong != INSPECTION) markPieces(loadPack(guess()));
       return goTo(me.sx, me.sy, 2);
     }
     if (me.wrong != INSPECTION) tell();

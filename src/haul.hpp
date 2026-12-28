@@ -802,8 +802,7 @@ inline Action failHaul(bool stalled = false) {
       // If it still is as it was, then something was in the way, and maybe only so if it hangs at the other end. That proves nothing, but that end has a try.
       if (good || fits()) keepHinge(who, end, good);
     }
-    soko.job = REST; me.last = me.T;
-    return wait();
+    return leaveIt();
   }
   const bool one = pieces < 2, sure = one || !fits();  // if all is as it should be, the plan or the walk has failed, and not the idea
   const int c = who, m = moveOf(me.leg), by = was[c] / ANGLES - began[c] / ANGLES, turns = (was[c] - began[c]) % ANGLES + ANGLES;
@@ -826,8 +825,7 @@ inline Action failHaul(bool stalled = false) {
   me.wrong = sure || (stalled && right) ? old | (right ? ~right & all : 1 << mine) << at : old;
   if (!one && (me.wrong >> at & all) == all) me.wrong ^= all << at;  // the right one was among them
   me.noticed = me.T;
-  soko.job = REST; me.last = me.T;
-  return wait();
+  return leaveIt();
 }
 // A turn may sweep a second piece along even if the tile it vacates
 // is never visible. For each possible pivot replay the push against the
