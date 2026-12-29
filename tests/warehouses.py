@@ -116,6 +116,12 @@ def shutters(squares):
     for x in range(5, 5 + 8 * squares, 8): free |= at(box(5, 6), x - 1, 2); crates.append((SQUARE, x, 3)); goals.append((SQUARE, x, 8))
     x = 4 + 8 * squares; one, two = box(4, 2) + [(0, 2), (1, 2), (0, 3), (1, 3)], box(4, 2) + [(2, 2), (3, 2), (2, 3), (3, 3)]
     return draw(x + 27, 17, crates + [(one, x + 5, 5), (two, x + 17, 5)], goals + [(one, x + 17, 5), (two, x + 5, 5)], [(1, 8), (2, 8), (1, 9), (2, 9)], free | at(box(26, 14), x, 2))
+def plug():
+    """A square shuts the pocket that it belongs into, so nobody ever sees all of the goal."""
+    return draw(14, 15, [(SQUARE, 5, 7)], [(SQUARE, 5, 4)], [(1, 10), (12, 10), (3, 13), (9, 12)], at(box(4, 5), 5, 3) | at(box(12, 6), 1, 8))
+def gap():
+    """A square at home and one that comes to stand right beside it. Between them are goals that nobody can see before the push."""
+    return draw(24, 16, [(SQUARE, 6, 3), (SQUARE, 11, 3)], [(SQUARE, 6, 3), (SQUARE, 10, 3)], [(1, 9), (3, 10), (17, 4), (20, 9)], at(box(22, 4), 1, 3) | at(box(22, 5), 1, 9) | at(box(9, 2), 1, 7) | at(box(6, 2), 16, 7))
 NAMED = {                                          # name: board
     "touching-ell-tee": draw(34, 24, [(ELL, 5, 5), (TEE, 10, 8)], [(ELL, 5, 15), (TEE, 22, 15)], CORNER),
     "touching-square-ell": draw(34, 24, [(SQUARE, 5, 5), (ELL, 9, 4)], [(SQUARE, 5, 15), (ELL, 22, 15)], CORNER),
@@ -156,6 +162,7 @@ NAMED = {                                          # name: board
     # All that is in sight is at home, but the crate stands in the only door to another room.
     "home-crate-hides-room": draw(34, 18, [(SQUARE, 9, 4), (SQUARE, 20, 9)], [(SQUARE, 9, 4), (SQUARE, 25, 9)], CORNER,
                                   at(box(8, 10), 1, 1) | at(SQUARE, 9, 4) | at(box(20, 16), 13, 1)),
+    "plug": plug(), "gap": gap(),
 }
 
 def text(name, board, turns):

@@ -864,6 +864,15 @@ static void goalsRemembered() {
   room(40, 40, {"###############", "#             #", "# $$$$$ ..... #", "# $$$$$ ..... #", "# $$,$$ ..... #", "# $$$$$ ..... #", "# $$$$$ ..... #", "#             #", "###############"});
   grid[44][44] = FLOOR | GOAL; me.epoch = 1; CHECK(unseen(44, 44)); CHECK(tellApart() && crates == 1 && shapes[0].n == 25);
   me.epoch = 0; CHECK(!unseen(44, 44));
+  // A square at home with floor beside it: after a reset only a corner of it is looked at, for the other goals are known already.
+  room(40, 40, {"##########", "#        #", "# ****   #", "# ****   #", "# ****   #", "# ****   #", "##########"});
+  for (int y = 42; y < 46; y++) for (int x = 42; x < 46; x++) if (x < 44 && y > 42) grid[y][x] = FLOOR | GOAL;
+  me.epoch = 1; CHECK(tellApart() && crates == 1 && shapes[0].n == 16 && homeX[0] == 42 && homeY[0] == 42 && findHomes());
+  // Goals that nobody can see: only a guess finds them, and it takes them for floor. What is known not to be a goal stays that.
+  room(40, 40, {"##############", "#            #", "# $$$$  .... #", "# $$$$  .... #", "# $$$$  .... #", "# $$$$  .... #", "##############"});
+  me.epoch = 0; grid[42][48] = grid[43][48] = 0;
+  CHECK(tellApart() && !findHomes() && !grid[42][48] && findHomes(PIN) && goalX[0] == 48 && goalY[0] == 42 && grid[42][48] == (FLOOR | GOAL));
+  grid[43][48] = FLOOR; CHECK(!findHomes(PIN));
   attempt(1, 0); CHECK(!me.box.w && !me.size);     // every other time nothing is kept
   attempt(15, 0); attempt(15, 0, 31);               // the count of attempts goes round, but on Sokoban not to the first ones
   attempt(0, 1); CHECK(!me.box.w && !me.size && me.frame == 1 && me.x == MID);  // and never after a conflict

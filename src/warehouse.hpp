@@ -12,7 +12,7 @@ inline bool fog(int x, int y) { return search(x, y, floorAt, [](int x, int y) { 
 // clear yet what goes where, or there is no way as far as anyone can see, they look for more first.
 inline bool planLegs(int hx, int hy) {
   const int all = (1 << crates) - 1;
-  int fit = 0, bits = SOKO_BITS + 8 * me.size;
+  int fit = 0, bits = SOKO_BITS + 8 * me.size, guess = 0;
   fillHoles();
   copy(startX, homeX); copy(startY, homeY);
   me.legs = lap = 0;
@@ -25,11 +25,11 @@ inline bool planLegs(int hx, int hy) {
   // they are not many; then a few again, for longer; and then a look for more.
   auto plan = [&] {
     group[0] = 1;
-    if (!findHomes() || (with(32) && deliver(at, 0))) return me.legs > 0;
+    if (!findHomes(guess) || (with(32) && deliver(at, 0))) return me.legs > 0;
     wipe(group);
     return with(1) && solve(at, all, false) && (deliver(at, -1) || (crates < 6 && with(1) && solve(at, all, false)) || (with(2) && deliver(at, 0)));
   };
-  if (!(plan() && me.legs) && !(fog(hx, hy) && with(1) && solve(at, all, true))) return false;
+  if (!(plan() && me.legs) && !(fog(hx, hy) && with(1) && solve(at, all, true)) && (findHomes() || (guess = PIN, !plan()))) return false;
   for (; fit < me.legs && (bits += legBits(crates) + 28 * !!soko.own[fit]) <= CAPACITY;) fit++;
   me.legs = fit;
   if (!me.legs) return false;
