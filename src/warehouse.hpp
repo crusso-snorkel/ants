@@ -221,7 +221,7 @@ inline Action warehouse() {
     return openMap() && bridge() ? towards(search(me.x, me.y, freeFloor, [](int x, int y) { return y * S + x == lodge; })) : wait();
   }
   if (soko.job == SOLVED) for (int i : upTo{nears}) if (nearSoko[i].job != SOLVED && !lodger(i)) soko.job = REST;
-  if (soko.job == SOLVED) return done();
+  if (soko.job == SOLVED && me.family == PIANO) return done();
   if (me.family == PIANO) return haul();
   if (soko.job == PUSHING && (!openMap() || !tellApart())) soko.job = REST;
   if (soko.job != PUSHING) return wait();
