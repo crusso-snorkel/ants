@@ -178,18 +178,23 @@ inline bool tellApart() {
   forms = 1;
   findCrates(me.box, GOAL); addForms(0);
   const int known = forms;
-  int goals = 0, tiles = 0;
+  int goals = 0, tiles = 0, patches = 0;
   each([&](int x, int y) { goals += grid[y][x] / GOAL; tiles += startCrate(x, y); });
-  findCrates(me.box); addForms(0);
-  const int patches = crates, all = forms;
   if (!tiles) return false;                       // findCrates() leaves out what is too large, but squares and goals may still cut it
-  wipe(p.size);
-  for (int c : upTo{crates}) for (int i : upTo{shapes[c].n}) p.size[homeY[c] + shapes[c].y[i]][homeX[c] + shapes[c].x[i]] = shapes[c].n;
+  for (int pass : {0, 1}) {
+    findCrates(me.box); addForms(0);
+    if (!pass) {
+      patches = crates; wipe(p.size);
+      for (int c : upTo{crates}) for (int i : upTo{shapes[c].n}) p.size[homeY[c] + shapes[c].y[i]][homeX[c] + shapes[c].x[i]] = shapes[c].n;
+      fillGrid(true);
+    } else each([](int x, int y) { show(grid[y][x]); });
+  }
+  const int all = forms;
   // As few crates as possible. A plan at work begins with what has worked for it: the map is the same, and it does so every turn.
   if (soko.job != PUSHING) soko.how = 0;
   auto find = [&](int stage, int count, int own, bool match) {
     forms = count; looks = 200;
-    for (int most = patches ? patches : 1; most <= MAX_CRATES && 4 * (most - patches) < tiles && looks >= 0; most++, own || looks < 0 || (looks = 200)) {
+    for (int most = patches ? patches : 1; most <= MAX_CRATES && 4 * (most - patches) < tiles && looks >= 0; most++, own || (looks = 200)) {
       const int how = stage << 4 | most;
       if (how < soko.how) continue;
       crates = 0; wipe(open_);
@@ -206,7 +211,7 @@ inline bool tellApart() {
     if (soko.how < 48 || soko.how >= 320) {
       for (int d : upTo{6}) for (int g = 1; g < known; g++) for (int c = known; c < all; c++) if (steps(p.form[c].n - p.form[g].n, 0) == d) pair(g, c);
       sub = forms;
-      for (int g = 1; g < known; g++) for (int c = known; c < all; c++) { subForm(p.form[g], p.form[c]); subForm(p.form[c], p.form[g]); }
+      for (int g : upTo{known}) for (int c = known; c < all; c++) { subForm(p.form[g], p.form[c]); subForm(p.form[c], p.form[g]); }
     }
     if (forms > all && find(2, forms, 0, true)) return true;
     if (!soko.how || soko.how >= 320) {

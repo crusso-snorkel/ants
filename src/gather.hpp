@@ -51,10 +51,10 @@ inline bool explore(Action &out, int cx = 0, int cy = 0, int r = S, bool walls =
 
 // Brings a finished map into one form that depends only on the board: everything nobody can walk to is
 // wall. So equal boards give equal maps, equal hashes and equal plans, whatever each ant happened to see.
-inline void fillGrid() {
+inline void fillGrid(bool only = false) {
   // Unknown tiles with nothing but crate around them are inside the crate.
   unsigned short *part = order;                   // no search is running
-  Rect b = knownBox();
+  Rect b = only ? me.box : knownBox();
   auto crateBeyond = [&](int at, int k) {         // is the next known tile a crate, both ways?
     for (int d : {k, k + 2}) {
       int x = at % S, y = at / S;
@@ -64,23 +64,23 @@ inline void fillGrid() {
     return true;
   };
   wipe(seen);
-  for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) {
-    if (grid[y][x] || seen[y][x]) continue;
-    int tail = 0;
-    bool closed = true;
+  each([&](int x, int y) {
+    if (!b.has(x, y) || grid[y][x] || seen[y][x]) return;
+    int tail = 0, closed = 1;
     part[tail++] = y * S + x; seen[y][x] = true;
     for (int head = 0; head < tail; head++) for (int k : upTo{4}) {
       int u = part[head] % S + DX[k], v = part[head] / S + DY[k];
-      if (!b.has(u, v)) { closed = false; continue; }
+      if (!b.has(u, v)) { closed = 0; continue; }
       if (grid[v][u] & CRATE) continue;
       if (grid[v][u]) {                           // or against a wall, with crate on two opposite sides
-        closed = closed && grid[v][u] == WALL && (crateBeyond(part[head], 0) || crateBeyond(part[head], 1));
+        closed &= grid[v][u] == WALL && (crateBeyond(part[head], 0) || crateBeyond(part[head], 1));
         continue;
       }
       if (!seen[v][u]) { seen[v][u] = true; part[tail++] = v * S + u; }
     }
     if (closed) for (int i : upTo{tail}) grid[part[i] / S][part[i] % S] = FLOOR | CRATE | 16;
-  }
+  });
+  if (only) return;
   mazeCrates(b);
   each([](int x, int y) { grid[y][x] &= ~16; });
   reach(me.x, me.y, freeFloor);
