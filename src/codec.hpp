@@ -39,6 +39,15 @@ struct Parts { Shape form[MOST_FORMS]; unsigned char size[S][S]; short steps[4 *
 struct Search {
   unsigned short cost[PLAN_STATES], back[PLAN_STATES], heap[PLAN_STATES], where[PLAN_STATES];
 };
+static int addedSize;
+static unsigned char *added;
+inline bool growAdded() {
+  long p;
+  if (addedSize == (14 << 20) || (p = __builtin_wasm_memory_grow(0, 32)) == -1) return false;
+  if (!addedSize) added = (unsigned char *)(p << 16);
+  addedSize += 2 << 20;
+  return true;
+}
 alignas(8) static union { Counts counts; Search plan; unsigned char steps[49][1024]; Parts parts; } scratch;
 
 struct Shares {

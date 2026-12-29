@@ -138,11 +138,16 @@ inline bool planRoute(Shape &s, int cx, int cy, const int (*goals)[2], int count
   // The planner numbers only the places that the crate can reach, in reading order: place[number], and dist[][] the other way.
   // The rehearsals further down overwrite dist[][], but not place[].
   const int spots = -1 - search(cx, cy, fit, nowhere);
-  if (spots * 4 > PLAN_STATES) return false;
-  int groups = PLAN_STATES / (spots * 4);
+  int cap = PLAN_STATES;
+  if (spots * 4 > cap) {
+    cap = 65532;
+    if (spots * 4 > cap || (!addedSize && !growAdded())) return false;
+  }
+  int groups = cap / (spots * 4);
   if (groups > STANDS) groups = STANDS;
   const int per = groups * 4, n = spots * per;
-  static unsigned short place[PLAN_STATES / 4];
+  static unsigned short place0[PLAN_STATES / 4];
+  unsigned short *cost = cap > PLAN_STATES ? (unsigned short *)added : m.cost, *back = cost + cap, *heap = back + cap, *where = heap + cap, *place = cap > PLAN_STATES ? where + cap : place0;
   // Can four ants stand there and push the crate one tile?
   auto pushes = [&](int x, int y, int stand) {
     int side = stand / groups, g = stand % groups, d = pushDir(side);
@@ -166,16 +171,16 @@ inline bool planRoute(Shape &s, int cx, int cy, const int (*goals)[2], int count
     int head = 0, tail = 0, tiles = 0, best = 60001, goal = -1;
     search(cx, cy, fit, nowhere);
     each([&](int x, int y) { if (seen[y][x]) { dist[y][x] = tiles; place[tiles++] = y * S + x; } });
-    for (int i : upTo{n}) { m.cost[i] = m.back[i] = NEVER; m.where[i] = 0; }
+    for (int i : upTo{n}) { cost[i] = back[i] = NEVER; where[i] = 0; }
     auto relax = [&](int v, int c, int from) {
-      if (c >= m.cost[v] || c >= best) return;
-      m.cost[v] = c; m.back[v] = from;
-      if (!m.where[v]) { m.where[v] = 1; m.heap[tail++ % PLAN_STATES] = v; }
+      if (c >= cost[v] || c >= best) return;
+      cost[v] = c; back[v] = from;
+      if (!where[v]) { where[v] = 1; heap[tail++ % cap] = v; }
     };
     for (int stand : upTo{per}) if (first[stand] < NEVER) relax(id(cx, cy, stand), first[stand], NEVER);
     while (head != tail) {
-      int at = m.heap[head++ % PLAN_STATES], stand = at % per, x = place[at / per] % S, y = place[at / per] / S, c = m.cost[at];
-      m.where[at] = 0;
+      int at = heap[head++ % cap], stand = at % per, x = place[at / per] % S, y = place[at / per] / S, c = cost[at];
+      where[at] = 0;
       if (c >= best) continue;
       for (int i : upTo{count}) if (x == goals[i][0] && y == goals[i][1]) { best = c; goal = at; }
       if (goal == at) continue;
@@ -183,7 +188,7 @@ inline bool planRoute(Shape &s, int cx, int cy, const int (*goals)[2], int count
       if (pushes(x, y, stand)) relax(id(x + DX[d], y + DY[d], stand), c + 2, at);
       // A leg without a push would leave nobody sure that all four have arrived: no side change at the
       // start or straight after another one.
-      if (m.back[at] == NEVER || m.back[at] / per == at / per) continue;
+      if (back[at] == NEVER || back[at] / per == at / per) continue;
       // Other places that can push from here. The ants stand beside the crate now, so a small search will do.
       unsigned char far[FIELD * FIELD];
       __builtin_memset(far, 255, sizeof far);
@@ -207,8 +212,8 @@ inline bool planRoute(Shape &s, int cx, int cy, const int (*goals)[2], int count
     if (goal < 0) return false;
     static unsigned short chain[4096];
     int steps = 0;
-    out.turns = m.cost[goal];
-    for (int at = goal; at != NEVER; at = m.back[at]) { if (steps == 4096) return false; chain[steps++] = at; }
+    out.turns = cost[goal];
+    for (int at = goal; at != NEVER; at = back[at]) { if (steps == 4096) return false; chain[steps++] = at; }
     out.legs = 0; out.endX = place[goal / per] % S; out.endY = place[goal / per] / S;
     bool good = true;
     for (int i = steps - 1; i >= 0; i--) {

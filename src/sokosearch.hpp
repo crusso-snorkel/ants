@@ -8,7 +8,7 @@ static int startX[MAX_CRATES], startY[MAX_CRATES],  // where the crates stand wh
     wanted,                                        // if not 0: one of these at home is enough, and the others only have to have a way there
     lap, stuck[64],                                // the round at hand, see nextStep(); who was left where each of the last rounds first got stuck
     total, tries,                                  // for all searches together: how many more states, and steps
-    budget, heapUsed, heapSize, addedSize, reserved;  // reserved: so much at the front stays, see parsePacking(); how many more states to look at; bytes
+    budget, heapUsed, heapSize, reserved;  // reserved: so much at the front stays, see parsePacking(); how many more states to look at; bytes
 
 // ---- What is a crate? ----
 // Crates that touch look like one, and nobody may have seen all of their tiles. Goals show what shapes there are. So all crate tiles
@@ -248,15 +248,12 @@ inline int trial() { return me.epoch + soko.plans / 8; }  // a search that fails
 // One state is where the crates that may move stand, crates of one shape in reading order, and the first tile of the area that the crew can walk in.
 struct Node { unsigned from, next, twin; unsigned short cost, at[]; } __attribute__((__packed__));  // from: 64 * parent + 4 * place in at + direction
 constexpr int QUEUES = 4096, MOST_OPENED = 400000, HEAP = 14 << 20, DEAD = 65535;
-static unsigned char *heap, *added;
+static unsigned char *heap;
 // In scratch at first; grown: in memory that the engine adds, 2 MiB at a time. All searches of a turn use the same.
 inline bool need(int bytes, bool grown) {
   heapUsed += bytes;
   while (heapUsed > heapSize) {
-    long page;
-    if (!grown || addedSize == HEAP || (page = __builtin_wasm_memory_grow(0, 32)) == -1) return false;
-    if (!addedSize) added = (unsigned char *)(page << 16);
-    addedSize += 2 << 20;
+    if (!grown || !growAdded()) return false;
     heap = added + reserved; heapSize = addedSize - reserved;
   }
   return true;

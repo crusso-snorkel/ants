@@ -377,7 +377,7 @@ inline Action host() {
   collect();
   const int seat = idle < 0 ? -1 : freeSeat();
   const bool piano = me.family == PIANO;
-  bool spare = count(me.present) - seats > (piano ? 4 : 2) || (piano && freeNear > 4), taker = idle >= 0 && seat >= 0 && spare;  // never the last pushers
+  int n = count(me.present); bool spare = n - seats > (piano ? 4 : n > 5 ? 2 : 1) || (piano && freeNear > 4), taker = idle >= 0 && seat >= 0 && spare;  // never the last pushers
   auto drop = [&](int i) { ex.order = DROP; ex.who = near[i].s.id; return wait(); };
   auto give = [&] { ex.order = TAKE; ex.who = near[idle].s.id; ex.seat = seat; return wait(); };
   if (ex.cell && !ex.full) absorb(HOST_BITS);
@@ -418,7 +418,7 @@ inline Action host() {
       copy(spare_, grid); copy(grid, all_); crates = 0; fillGrid(); mazeCrates(knownBox());
       missing = (1 << teamSize()) - 1 & ~me.present; copy(grid, spare_);
     }
-    if (piano || (!missing && !ex.outs) || (me.T - me.last > PATIENCE && (!missing || count(me.present) >= 6))) {
+    if (piano || (!missing && !ex.outs) || (me.T - me.last > PATIENCE && (!missing || count(me.present) >= 5))) {
       if (ex.cell) { if (piano && idle >= 0 && seat < 0) me.why = NO_ROUTE; return idle >= 0 && seat >= 0 ? give() : wait(); }
       ex.ready = 1; ex.team = piano ? 0 : me.present; ex.step = ex.packs = ex.crew = ex.gone = ex.seat = 0;
             forget(); me.last = me.T; return wait();
