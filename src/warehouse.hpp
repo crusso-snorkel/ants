@@ -149,7 +149,7 @@ inline Action meet() {
       reach(me.cx, me.cy, freeFloor);
       const int to = soko.turn = facing(me.epoch + 16 * soko.plans);
       spin(to % 7 > 4 ? 11 - to : to);            // the way back from it: only 5 and 6 are not their own
-      me.errors = !keepMap();                     // then the next attempt begins with nothing
+      me.errors = !keepMap(me.epoch & 1 ? 1760 : CAPACITY);  // then the next attempt begins with nothing
       // Nothing has moved, so when a search fails they can try again at once. Only after the third time do they ask for a reset.
       if (me.errors || ((!tellApart() || !planLegs(me.cx, me.cy)) && (soko.plans += 7) >= MOST_PLANS)) soko.job = REST;
     }
