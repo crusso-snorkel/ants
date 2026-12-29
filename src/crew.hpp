@@ -3,7 +3,7 @@
 #include "gather.hpp"
 
 constexpr int LEAD = 16;   // turns that the crew has to itself before the others leave
-constexpr int STUCK = 64;  // turns without a successful push before a pusher gives up
+constexpr int STUCK = 128;  // turns without a successful push before a pusher gives up
 
 // Odd turns: make the paint underfoot differ from the paint under the crate tile ahead.
 // Even turns: push. Then the paint underfoot tells whether the push worked. No other signal is needed:
