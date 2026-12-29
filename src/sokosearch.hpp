@@ -221,6 +221,28 @@ inline bool tellApart() {
   return find(19, 0, MAX_CRATES, false);
 }
 
+inline bool mazeCrates(const Rect &b) {
+  if (findCrates(b) && findGoals(b)) return true;
+  const Rect old = me.box; const int how = soko.how;
+  copy(solid, open_);
+  me.box = b; soko.how = 0;
+  bool ok = tellApart() && findHomes();
+  me.box = old; soko.how = how; forms = 0;
+  copy(open_, solid);
+  if (ok) {
+    for (int c : upTo{crates}) {
+      findStands(shapes[c]);
+      for (int i : upTo{shapes[c].n}) {
+        grid[homeY[c] + shapes[c].y[i]][homeX[c] + shapes[c].x[i]] |= FLOOR | CRATE;
+        grid[goalY[c] + shapes[c].y[i]][goalX[c] + shapes[c].x[i]] |= FLOOR | GOAL;
+      }
+    }
+    each([](int x, int y) { grid[y][x] &= ~HIDDEN; });
+    ok = findGoals(b);
+  } else each([](int x, int y) { show(grid[y][x]); });
+  return ok;
+}
+
 // ---- The search ----
 inline int trial() { return me.epoch + soko.plans / 8; }  // a search that fails counts as eight plans, see meet()
 // One state is where the crates that may move stand, crates of one shape in reading order, and the first tile of the area that the crew can walk in.

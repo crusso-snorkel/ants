@@ -5,6 +5,7 @@
 static int places[IDS][2];
 inline Action meet();
 inline int isPiece();
+inline bool mazeCrates(const Rect &b);
 
 // ---- A fifth ant ----
 // It is shut up in a room of its own. The first wall one tile thick, in reading order, with floor on both sides and no way from one to the other: ants beside it can
@@ -78,8 +79,10 @@ inline void fillGrid() {
       }
       if (!seen[v][u]) { seen[v][u] = true; part[tail++] = v * S + u; }
     }
-    if (closed) for (int i : upTo{tail}) grid[part[i] / S][part[i] % S] = FLOOR | CRATE;
+    if (closed) for (int i : upTo{tail}) grid[part[i] / S][part[i] % S] = FLOOR | CRATE | 16;
   }
+  mazeCrates(b);
+  each([](int x, int y) { grid[y][x] &= ~16; });
   reach(me.x, me.y, freeFloor);
   Rect r{};
   each([&](int x, int y) { if (!seen[y][x] && !startCrate(x, y)) grid[y][x] = WALL; else r.add(x, y); });
@@ -90,7 +93,7 @@ inline void fillGrid() {
 
 inline bool finishMap() {
   fillGrid(); if (!keepMap()) return false; me.whole = 1;
-  if (!findCrates(me.box) || !findGoals(me.box)) me.why = CRATE_SHAPE;
+  if (!mazeCrates(me.box)) me.why = CRATE_SHAPE;
   return true;
 }
 // Hash of everything the team must agree on.
@@ -131,7 +134,7 @@ inline int findPlaces(int n) {
 }
 
 inline bool makePlan() {
-  if (!openMap() || !findCrates(me.box) || !findGoals(me.box)) return false;
+  if (!openMap() || !mazeCrates(me.box)) return false;
   int n = 0, ids[4], legs = 0;
   for (int i = 0; i < IDS && n < 4; i++) if (me.present >> i & 1) ids[n++] = i;
 #ifdef TEST_NO_ROUTE
@@ -193,7 +196,7 @@ inline Action agree() {
   if (!p.hash && host && isMaze() && !me.why) {
     int n = count(me.present);
     bool all = me.present == me.roster && n >= 6;
-    if (all && openMap() && findCrates(me.box)) all = n >= teamSize();
+    if (all && openMap() && mazeCrates(me.box)) all = n >= teamSize();
     if ((all || (n >= 4 && me.T - me.last > PATIENCE)) && !makePlan()) { p = Plan{}; 
       // No plan: once more from another gathering place, with the same map, and then with a depot, which plans from elsewhere and in parts.
       if (me.why || me.epoch > 1) enterDepot(); else me.why = NO_ROUTE;
@@ -216,7 +219,7 @@ inline Action agree() {
           reach(me.x, me.y, freeFloor);
           sokoSpot(gx, gy);
           if (gy && !by(me.x, me.y, gx, gy, 2)) return goTo(gx, gy, 2);
-        } else if (d >= 350 && findCrates(me.box)) {
+        } else if (d >= 350 && mazeCrates(me.box)) {
           int n = teamSize();
           if (findPlaces(n) > me.id && !by(me.x, me.y, places[me.id][0], places[me.id][1], 2))
             return goTo(places[me.id][0], places[me.id][1], 2);
@@ -262,7 +265,7 @@ inline Action gather() {
     if (!isMaze()) { me.phase = SOKO; return meet(); }  // nothing below runs on a Sokoban board
     if (!finishMap()) { me.why = MAP_FULL; return wait(); }
   }
-  if (me.why || !findCrates(me.box)) return wait();
+  if (me.why || !mazeCrates(me.box)) return wait();
   int n = teamSize();
   if (me.id >= n || findPlaces(n) <= me.id) return wait();
   int gx = places[me.id][0], gy = places[me.id][1];

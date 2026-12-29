@@ -19,7 +19,7 @@ inline void layParked(Rect &b, Plan &p) {
 
 // Every place where all tiles of a crate would lie on goal tiles. Goal areas that touch each other can
 // allow more places than are right; the order search only accepts places that do not overlap.
-inline bool findGoals(Rect &b) {
+inline bool findGoals(const Rect &b) {
   int tiles = 0, needed = 0;
   each([&](int x, int y) { tiles += grid[y][x] >> 3 & 1; });
   for (int c : upTo{crates}) {

@@ -126,7 +126,7 @@ inline Action carry(Shape &s, int stand, const int (*from)[2], bool first) {
 inline Action crew() {
   Plan &p = me.plan;
   if (me.abort) return wait();
-  if (!findCrates(me.box)) return giveUp();
+  if (!mazeCrates(me.box)) return giveUp();
   if (p.pack > 1 && !me.turn && !me.legs) { int all = crewOf(p); for (int i : upTo{nears}) if (State &o = near[i].s; o.phase == CREW && o.epoch == me.epoch && o.plan.hash == p.hash) { me.acks |= o.acks; if (o.plan.go > me.plan.go) me.plan.go = o.plan.go; } if ((me.acks & all) == all && !me.plan.go) me.plan.go = me.T + 6; if (!me.plan.go || me.T < me.plan.go) return me.T > me.last + 500 ? giveUp() : toPack(); }  // never on without the last one. Close together, or one may not see the others
   if (me.turn < p.crates && !me.legs && !beginCrate()) return giveUp();
   while (me.turn < p.crates && me.pushed >= me.len[me.leg]) {

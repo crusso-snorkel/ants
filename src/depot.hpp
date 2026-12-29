@@ -415,7 +415,7 @@ inline Action host() {
     if (piano) {
       if (ex.outs && me.T - me.last < 250) return wait();
     } else {
-      copy(spare_, grid); copy(grid, all_); crates = 0; fillGrid(); findCrates(knownBox());
+      copy(spare_, grid); copy(grid, all_); crates = 0; fillGrid(); mazeCrates(knownBox());
       missing = (1 << teamSize()) - 1 & ~me.present; copy(grid, spare_);
     }
     if (piano || (!missing && !ex.outs) || (me.T - me.last > PATIENCE && (!missing || count(me.present) >= 6))) {

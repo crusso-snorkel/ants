@@ -97,7 +97,7 @@ inline bool layPack(int j, int from, int to) {
   q = Plan{}; q.hash = q.go = 1; q.pack = j; q.crates = to - from; q.packs = MOST_PACKS;
   q.home = r.number(mx, my);
   if (to < p.crates) q.meet = r.number(next.meetX, next.meetY);
-  bool good = findCrates(r) && crates == q.crates;
+  bool good = mazeCrates(r) && crates == q.crates;
   int legs = 0;
   for (int k = from, x = mx, y = my; k < to && good; k++) {
     int c = 0;
@@ -134,7 +134,7 @@ inline bool layPack(int j, int from, int to) {
   }
   if (good) { adoptCode(r); me.whole = 1; }
   copy(grid, full_);
-  findCrates(box_);
+  mazeCrates(box_);
   return good;
 }
 // The straight legs from the depot to the bearer's place of pack j, on the board as it is now.
@@ -153,7 +153,7 @@ inline int layPacks(int want) {
   fillGrid();
   box_ = knownBox();
   int legs;
-  if (!findCrates(box_) || !findGoals(box_)) return BECAUSE(11);
+  if (!mazeCrates(box_)) return BECAUSE(11);
   if (!planAll(box_, whole_, me.x, me.y, 0, &legs)) return BECAUSE(12);
   copy(full_, grid);
   wipe(avoid);
