@@ -90,7 +90,7 @@ inline bool parsePacking() {
       crates++;
       if (!pb.m[y][x]) {
         if (nc >= 64) { bad = 1; return; }
-        int n = reach(x, y, [](int a, int b) { return (all_[b][a] & CRATE) != 0; });
+        int n = reach(x, y, [](int a, int b) { return all_[b][a] & CRATE; });
         for (int i : upTo{n}) pb.m[order[i] / S][order[i] % S] = nc + 1;
         ca[nc++] = n; if (n < lo) lo = n;
       }
@@ -109,7 +109,7 @@ inline bool parsePacking() {
       if (pb.tw <= 64 && pb.th <= 64) {
         for (int gy : upTo{pb.th}) for (int gx : upTo{pb.tw}) {
           int full = pb.ncell < 512;
-          for (int v : upTo{u}) for (int a : upTo{u}) full &= (all_[pb.ty0 + gy * u + v][pb.tx0 + gx * u + a] & GOAL) != 0;
+          for (int v : upTo{u}) for (int a : upTo{u}) full &= !!(all_[pb.ty0 + gy * u + v][pb.tx0 + gx * u + a] & GOAL);
           pb.cellAt[gy][gx] = full ? pb.ncell++ : -1;
         }
         if (pb.ncell * uu == goals) return true;
@@ -271,7 +271,7 @@ inline int slideOut(int i) {
   const int M = pb.k + 1, w = pb.tw + 2 * M, h = pb.th + 2 * M;
   PackPiece &q = pb.p[i];
   const int pw = q.rot & 1 ? q.h : q.w, ph = q.rot & 1 ? q.w : q.h, hint = hintFor(i), idea = hint + q.rot - q.srot & 3;
-  auto free = [&](int x, int y) { return pb.unit[y][x] == 0 || pb.unit[y][x] == i + 1; };
+  auto free = [&](int x, int y) { return !pb.unit[y][x] || pb.unit[y][x] == i + 1; };
   wipe(pb.been);
   int head = 0, tail = 0;
   order[tail++] = (q.gy + M) * PADDED + q.gx + M; pb.been[q.gy + M][q.gx + M] = 1;
@@ -567,7 +567,7 @@ inline Action pianoHost() {
       copy(grid, pb.land);
       if (!held(p)) continue;
       unsigned long long used = 0;
-      for (int tries = 0; tries < pb.np; tries++) {
+      for (int tries : upTo{pb.np}) {
         int h = -1;
         for (int i : upTo{pb.np}) if (i != p && !atHome(i) && !(used >> i & 1) && (h < 0 || steps(pb.p[i].sx - pb.p[p].sx, pb.p[i].sy - pb.p[p].sy) < steps(pb.p[h].sx - pb.p[p].sx, pb.p[h].sy - pb.p[p].sy))) h = i;
         if (h < 0) break;

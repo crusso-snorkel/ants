@@ -126,14 +126,14 @@ inline Action meet() {
     if (nearSoko[i].since > soko.since) soko.since = nearSoko[i].since;
     if (nearSoko[i].plans > soko.plans) soko.plans = nearSoko[i].plans;
   }
-  if (pack && (me.T - me.last > (soko.strikes && seenCrew < 4 && pose[0] % 6 == 0 ? 80 : 240) || (soko.strikes >= FED_UP && pose[0] % 6 == 0 && me.wrong && me.T - me.last > 9) || soko.strikes > 14)) return leaveIt();
+  if (pack && (me.T - me.last > (soko.strikes && seenCrew < 4 && !(pose[0] % 6) ? 80 : 240) || (soko.strikes >= FED_UP && !(pose[0] % 6) && me.wrong && me.T - me.last > 9) || soko.strikes > 14)) return leaveIt();
   if (agree != 4 || (me.family == PIANO && walked) || (pack && !by(me.x, me.y, gx, gy, 4))) soko.since = me.T;
   if (me.T - soko.since >= (pack ? 6 : me.trail || me.epoch || me.family == PIANO ? 8 : FIFTH)) {  // over for good when a crate has moved, or after a reset: that took all the ants there are
     if (me.family == PIANO) {
       if (pack) openMap(), readMap();
       if (beginHaul()) return wait();
       if (pack) {
-        if (!loadPack(guess()) || pose[0] % 6 == 0) return leaveIt();
+        if (!loadPack(guess()) || !(pose[0] % 6)) return leaveIt();
         soko.strikes = soko.strikes < FED_UP ? FED_UP : soko.strikes + 1; me.wrong = 0; soko.since = me.T;  // nobody else can deal with it if it lies like that
         return wait();
       }
@@ -230,7 +230,7 @@ inline Action warehouse() {
   // Where the crates are now follows from the legs behind us.
   copy(nowX, homeX); copy(nowY, homeY);
   int from[4][2] = {}, c = 0, stand = 0;
-  for (int i = 0; i <= me.leg; i++) {
+  for (int i : upTo{me.leg + 1}) {
     if (i == me.leg) for (int j : upTo{4}) { auto &q = shapes[c].group(stand)[j]; from[j][0] = nowX[c] + q[0]; from[j][1] = nowY[c] + q[1]; }
     if (i == me.legs) break;
     c = soko.stand[i] >> 4; stand = useLeg(i) & 15;

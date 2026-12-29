@@ -33,20 +33,19 @@ inline bool explore(Action &out, int cx = 0, int cy = 0, int r = S, bool walls =
   auto frontier = [&](int x, int y) {
     bool looks = edge(grid, x, y);
     // Piano: also what may be a piece's tile between it and a wall, for without it nobody knows the shape.
-    for (int i = 0; me.family == PIANO && i < 25; i++) for (int k : upTo{4}) {
+    for (int i = 0; (walls || me.family == PIANO) && i < 25; i++) for (int k : upTo{4}) {
       const int u = x - 2 + i % 5, v = y - 2 + i / 5;
       looks |= !grid[v][u] && startCrate(u + DX[k], v + DY[k]);
     }
-    for (int k : upTo{walls * 4}) if (const int u = x + 2 * DX[k], v = y + 2 * DY[k]; !me.family || box.has(u, v)) looks |= !grid[v][u] && grid[y + DY[k]][x + DX[k]] == WALL;
+    for (int k : upTo{(walls && me.family != SOLIDS) * 4}) if (const int u = x + 2 * DX[k], v = y + 2 * DY[k]; !me.family || box.has(u, v)) looks |= !grid[v][u] && grid[y + DY[k]][x + DX[k]] == WALL;
     return looks && by(x, y, cx, cy, r);
   };
   auto open = [](int x, int y) { return freeFloor(x, y) && !crateAt(x, y); };
   int at = -1;
   if (!standsFirm()) at = search(me.x, me.y, [&](int x, int y) { return open(x, y) && !antAt(x, y); }, frontier);
   if (at < 0) at = search(me.x, me.y, open, frontier);
-  if (at < 0) return false;
   out = towards(at);
-  return true;
+  return at >= 0;
 }
 
 // Brings a finished map into one form that depends only on the board: everything nobody can walk to is
@@ -236,7 +235,10 @@ inline Action gather() {
   if (!me.whole) {
     // In bands from the top (or bottom on odd attempts), or there would be too many edges for a rough map.
     for (int r = S; me.rough && r < 2 * S; r += 12) if (explore(out, me.x, knownBox().y + (me.epoch & 1 ? knownBox().h + S : -S), r)) return out;
-    if (explore(out) || (!me.family && explore(out, 0, 0, S, true))) return out;
+    if (explore(out)) return out;
+    int odd = !me.family;
+    if (me.family == SOLIDS && me.roster == 15 && !me.rough && !trimmed) each([&](int x, int y) { odd += grid[y][x] / GOAL - startCrate(x, y); });
+    if (odd && explore(out, 0, 0, S, true)) return out;
     // Nobody else and nothing at all in here: a room of its own. It waits where somebody may see it.
     if (!me.family && bridge()) return towards(search(me.x, me.y, freeFloor, either));
     if (me.family == PIANO && !me.phase) {         // meet() comes a turn later, for this uses up the search

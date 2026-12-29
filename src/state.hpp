@@ -83,7 +83,7 @@ template <class IO> constexpr void fields(IO &io, State &s) {
   }
   io(s.frame, 6 + (s.family == PIANO));
   if (s.family == PIANO) {
-    int some = s.wrong != 0; io(some, 1);
+    int some = !!s.wrong; io(some, 1);
     if (some) io(s.wrong, s.phase == SOKO && s.frame & 64 ? 28 : 32);
     if (s.phase != SOKO) io(s.noticed, 15);
   }
@@ -98,10 +98,10 @@ template <class IO> constexpr void fields(IO &io, State &s) {
   if (s.box.w) { io(s.box.x, 10); io(s.box.y, 10); io(s.box.h, 8); io(s.hash, 20); io(s.whole, 1); io(s.size, 8); io(rough, 1); if (rough) io(s.rough, 3); }
   if (s.phase == SOKO) return;                     // no crew of a maze and no plan for one; see soko.hpp
   if (s.why == MAP_FULL) io(s.tried, 20);
-  int some = s.present != 0;
+  int some = !!s.present;
   io(some, 1);
   if (some) io(s.present, IDS);
-  some = s.plan.hash != 0;
+  some = !!s.plan.hash;
   io(some, 1);
   if (some) {
     Plan &p = s.plan;

@@ -23,7 +23,7 @@ inline bool addGate(int p) {
   if (!g.all) return false;
   for (int k = 1; k < ANGLES && shove(p, BACK, false, g.all);) k++;
   do {
-    if (__builtin_memcmp(pose, was, sizeof was) == 0) g.now = g.n;
+    if (!__builtin_memcmp(pose, was, sizeof was)) g.now = g.n;
     for (int i : upTo{pieces}) g.angle[g.n][i] = pose[i] % ANGLES;
     g.ring = shove(p, TURN, false, g.all);
   } while (++g.n < ANGLES && g.ring);
@@ -509,12 +509,12 @@ inline int pushOn(int crew, int base) {
     if (n >= 0 && (n += base) <= MOST_CHAIN) for (int k = base; k < n; k++) kept[k] = chain[k - base]; else n = -1;
   };
   if (!away || (away < 3 && roams < 99)) look(ALL, 3, rest);
-  else for (int tier = 0; tier < 4; tier++) for (int last = 0;;) {
+  else for (int tier : upTo{4}) for (int last = 0;;) {
     int aim = ALL;
     for (int j : upTo{frees}) if (far[j] > 0 && !(last >> j & 1) && (aim < 0 || far[j] < far[aim])) aim = j;
     if (aim < 0) break;
     last |= 1 << aim;
-    for (int tries = 0; tries < 3; tries++) {
+    for (int tries : upTo{3}) {
       look(aim, tier, tier ? 32000 : 32000 >> (seed & 1));
       if (n < 0) break;
       for (int k = base; k < n; k++) shove(kept[k] >> 3, kept[k] & 7);
