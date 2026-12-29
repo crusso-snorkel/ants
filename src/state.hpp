@@ -21,9 +21,7 @@ enum Why { NONE, NOT_MAZE, MAP_FULL, CRATE_SHAPE, NO_ROUTE, CONFLICT };
 
 // What a family may count on. Only the first fields of the memory are common to all; these numbers set how wide they are,
 // and every family writes what it likes behind them. An ant that does not know its family yet counts as a maze ant.
-struct Limits { int ids, coord, mid; };          // ant IDs, bits of a coordinate, the coordinate of an ant's own start
-constexpr Limits LIMITS[4] = {30, 10, 512, 30, 10, 512, 60, 10, 512, 30, 12, 2048};
-constexpr int IDS = LIMITS[SOLIDS].ids, MID = LIMITS[SOLIDS].mid, MAX_LEGS = 30, MAX_CRATES = 15, CRATE_SLOTS = 16;  // mazes and Sokoban; fits 4-bit crate fields
+constexpr int IDS = 30, MID = 512, MAX_LEGS = 30, MAX_CRATES = 15, CRATE_SLOTS = 16;  // mazes and Sokoban; fits 4-bit crate fields
 static_assert(CRATE_SLOTS == MAX_CRATES + 1);
 static char KEYS[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&(";
 constexpr int VALUES = sizeof KEYS - 1, CAPACITY = VALUES * 31;
@@ -78,7 +76,7 @@ struct State {
 // The same place in every family's memory, so that any ant can read any other. The family comes before what depends on it.
 template <class IO> constexpr void fields(IO &io, State &s) {
   io(s.T, 15); io(s.id, 6); io(s.phase, 3); io(s.why, 3); io(s.family, 2);
-  io(s.x, LIMITS[s.family].coord); io(s.y, LIMITS[s.family].coord);
+  int b = s.family == ARC ? 12 : 10; io(s.x, b); io(s.y, b);
   if (s.family == ARC) {
     io(s.act, 2); if (s.act) io(s.dir, 2); if (s.act == WALK) io(s.rivals, 24); io(s.roster, 30);
     return;

@@ -149,7 +149,7 @@ static void resets() {
 // What an ant writes is read back by any other, whatever the family; a place beyond a maze's limits only fits an ARC ant.
 static void headers() {
   for (int family : {UNKNOWN, SOLIDS, PIANO, ARC}) {
-    State s{}; s.T = 9; s.id = LIMITS[family].ids - 1; s.family = family; s.x = (1 << LIMITS[family].coord) - 1; s.y = 5; s.roster = 77;
+    State s{}; s.T = 9; s.id = (family == PIANO ? 60 : IDS) - 1; s.family = family; s.x = (1 << (family == ARC ? 12 : 10)) - 1; s.y = 5; s.roster = 77;
     store(1, s); State t = load(1);
     CHECK(t.family == family && t.id == s.id && t.x == s.x && t.y == 5 && t.roster == 77);
   }
@@ -762,6 +762,70 @@ static void manyShapes() {
   // What does not fit any goals still comes to an end, and gives crates that cover the patch.
   room(40, 40, {"##############", "#            #", "# $$$ $$$$$  #", "# $ $$$ $ $  #", "# $$$ $$$ $  #", "# $ $$$ $$$  #", "#            #", "#   ......   #", "#   ......   #", "#    .....   #", "#            #", "##############"});
   CHECK(tellApart() && crates == 1);
+  // Two touching crates (L of 14 + 5x5 of 25) + separate third crate (T of 18), with all three goals touching in one patch.
+  // Subtracting the lone crate from the goal patch leaves a remainder that splits the touching pair in stage 20.
+  const std::vector<std::string> threeGoals = {
+    "######################",
+    "#                    #",
+    "# $           $$$$$$ #",
+    "# $    $$$$$  $$$$$$ #",
+    "# $    $$$$$    $$   #",
+    "# $    $$$$$    $$   #",
+    "# $$$$$$$$$$    $$   #",
+    "# $$$$$$$$$$         #",
+    "#                    #",
+    "# ...........        #",
+    "# ...........        #",
+    "# .....  ..          #",
+    "# .....  ..          #",
+    "# .....  ..          #",
+    "# .                  #",
+    "# .                  #",
+    "# .                  #",
+    "# .                  #",
+    "# .....              #",
+    "# .....              #",
+    "#                    #",
+    "######################"};
+  auto threeGoalsHidden = threeGoals;
+  threeGoalsHidden[5][9] = '?';                    // center tile of the 5x5 crate in the touching pair is unseen
+  auto orient = [](const std::vector<std::string> &rows, int t) {
+    const int h = (int)rows.size(), w = (int)rows[0].size();
+    std::vector<std::string> out(t & 4 ? w : h, std::string(t & 4 ? h : w, ' '));
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+      int a = x, b = y; flip(a, b, t & 3, 0); if (t & 1) a += w - 1; if (t & 2) b += h - 1; if (t & 4) std::swap(a, b);
+      out[b][a] = rows[y][x];
+    }
+    return out;
+  };
+  for (const auto &base : {threeGoals, threeGoalsHidden}) {
+    for (int t = 0; t < 8; t++) {
+      const auto shown = orient(base, t);
+      for (int e = 0; e < 6; e++) {
+        CHECK((cutBoard(shown, e) == V{14, 18, 25}) && (soko.how >> 4) == 20);
+        int x[MAX_CRATES], y[MAX_CRATES]; copy(x, homeX); copy(y, homeY); const int n = crates, how = soko.how;
+        soko.job = PUSHING;
+        CHECK(tellApart() && crates == n && soko.how == how && !__builtin_memcmp(x, homeX, n * sizeof(int)) && !__builtin_memcmp(y, homeY, n * sizeof(int)));
+      }
+    }
+  }
+  // Dual case: 3 touching crates + 1 lone goal + 2 touching goals.
+  auto dualThree = threeGoals;
+  for (auto &row : dualThree) for (char &c : row) if (c == '$') c = '.'; else if (c == '.') c = '$';
+  CHECK((cutBoard(dualThree) == V{14, 18, 25}) && (soko.how >> 4) == 20);
+  // Smaller goal remainder (g.n < c.n): 1 hidden goal tile under a 4x4 crate's unseen corner exercises reverse addPairs(p.form[g], p.form[c]).
+  auto smallerGoalRem = threeGoals;
+  smallerGoalRem[13][6] = '?'; smallerGoalRem[13][7] = '$'; smallerGoalRem[13][8] = '$'; smallerGoalRem[13][9] = '*';
+  for (int y = 14; y < 17; y++) for (int x = 6; x < 10; x++) smallerGoalRem[y][x] = '$';
+  for (int y = 14; y < 18; y++) for (int x = 15; x < 19; x++) smallerGoalRem[y][x] = '.';
+  CHECK((cutBoard(smallerGoalRem) == V{14, 16, 18, 25}) && (soko.how >> 4) == 20 && tilesOf(HIDDEN) == 1);
+  // mazeCrates() on the touching-3-goals layout (both visible and with unseen 5x5 center).
+  for (const auto &base : {threeGoals, threeGoalsHidden}) {
+    room(40, 40, base); soko.how = 77;
+    CHECK(mazeCrates(me.box) && crates == 3 && !forms && soko.how == 77 && !tilesOf(HIDDEN));
+    V sizes; for (int c = 0; c < crates; c++) sizes.push_back(shapes[c].n);
+    std::sort(sizes.begin(), sizes.end()); CHECK((sizes == V{14, 18, 25}));
+  }
   forget();
   printf("sokoban: touching crates of any shape, goals that touch too, hidden goal tiles, 5 x 5, and 8 x 4 both ways\n");
 }

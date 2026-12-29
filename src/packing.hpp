@@ -499,7 +499,7 @@ inline Action pianoHost() {
   if (!parsePacking()) return wait();
   if (!ex.step) {
     int n = 0;
-    for (int id = 0; id < LIMITS[PIANO].ids && n < 4; id++) if (int i = find(id); i >= 0 && nx[i].role == FREE) ex.outId[n++] = id;
+    for (int id = 0; id < 60 && n < 4; id++) if (int i = find(id); i >= 0 && nx[i].role == FREE) ex.outId[n++] = id;
     if (n < 4) return wait();
     wipe(ex.outX); wipe(ex.outY); ex.outs = ex.at = ex.team = ex.seat = 0;
     for (int i : upTo{nears}) ex.seat += keeps(i);

@@ -111,9 +111,9 @@ Action step() {
 #endif
   for (int i : upTo{nears}) other |= me.family == PIANO && near[i].s.phase == HALT;
   if (other) {
-    const int mid = LIMITS[me.family].mid;
-    if (me.family != was) shift(me, mid - me.sx, mid - me.sy);
 #ifdef TEST_ROAM
+    const int mid = me.family == ARC ? 2048 : MID;
+    if (me.family != was) shift(me, mid - me.sx, mid - me.sy);
     int k = me.T / 40 % 8 < 7 ? me.id & 3 : me.id + 1 & 3;
     for (int i = 0; i < 4 && me.act == STAY; i++) walk((k + i) & 3);
     return finish(me.act == WALK ? move("NESW"[me.dir]) : wait());
@@ -122,7 +122,7 @@ Action step() {
   }
   // From here on: mazes, and Sokoban until it has a plan.
   if (me.x < 8 || me.y < 8 || me.x > 1015 || me.y > 1015) return halt(MAP_FULL);
-  if (me.id >= (me.family == PIANO ? LIMITS[PIANO].ids : IDS)) return me.family == UNKNOWN ? roam() : halt(NOT_MAZE);  // goes and finds out
+  if (me.id >= (me.family == PIANO ? 60 : IDS)) return me.family == UNKNOWN ? roam() : halt(NOT_MAZE);  // goes and finds out
   if (me.phase == SOKO && isMaze()) {              // a fifth ant: a maze after all
     if (soko.crates || soko.turn) soko.job = REST; else { me.phase = EXPLORE; me.last = me.T; }  // the map is still good, unless crates have moved
   }

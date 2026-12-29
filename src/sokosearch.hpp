@@ -141,7 +141,7 @@ inline void addPairs(Shape &s, Shape &t) {
     }
     if (!good || n < SMALLEST || s.n - n < SMALLEST || !inPieces(first, s, 0)) continue;
     addForms(0);
-    if (s.n < t.n && t.n - s.n <= 8) {
+    if (t.n - s.n <= 8) {
       for (bool more = true; more;) {
         more = false;
         for (int q : upTo{t.n}) if (const int x = t.x[q], y = t.y[q]; !used[y][x]) {
@@ -201,20 +201,21 @@ inline bool tellApart() {
     // Only squares, if that will do: two of them side by side look like one long crate. After a reset that comes first.
     if ((!(me.epoch & 1) && find(0, 1, 0, true)) || find(1, all, 0, true)) return true;
     forms = all;
+    int sub = all;
+    auto pair = [&](int g, int c) { addPairs(p.form[c], p.form[g]); addPairs(p.form[g], p.form[c]); };
     if (soko.how < 48 || soko.how >= 320) {
-      for (int d : upTo{6}) for (int g = 1; g < known; g++) for (int c = known; c < all; c++) if (steps(p.form[c].n - p.form[g].n, 0) == d) {
-        addPairs(p.form[c], p.form[g]);
-        if (p.form[c].n > p.form[g].n) addPairs(p.form[g], p.form[c]);
-      }
+      for (int d : upTo{6}) for (int g = 1; g < known; g++) for (int c = known; c < all; c++) if (steps(p.form[c].n - p.form[g].n, 0) == d) pair(g, c);
+      sub = forms;
       for (int g = 1; g < known; g++) for (int c = known; c < all; c++) { subForm(p.form[g], p.form[c]); subForm(p.form[c], p.form[g]); }
     }
     if (forms > all && find(2, forms, 0, true)) return true;
     if (!soko.how || soko.how >= 320) {
-      for (int g = 1; g < known; g++) for (int c = known; c < all; c++) if (steps(p.form[c].n - p.form[g].n, 0) > 5) {
-        addPairs(p.form[c], p.form[g]);
-        if (p.form[c].n > p.form[g].n) addPairs(p.form[g], p.form[c]);
-      }
-      if (find(20, forms, MAX_CRATES, true)) return true;
+      const int more = forms;
+      for (int g = sub; g < more; g++) for (int c = 1; c < all; c++) if (steps(p.form[c].n - p.form[g].n, 0) < 9) pair(g, c);
+      if (forms > more && find(20, forms, 0, true)) return true;
+      forms = more;
+      for (int g = 1; g < known; g++) for (int c = known; c < all; c++) if (steps(p.form[c].n - p.form[g].n, 0) > 5) pair(g, c);
+      if (find(21, forms, MAX_CRATES, true)) return true;
     }
   }
   for (int own : upTo{patches + 1}) if (find(3 + own, known, own, false)) return true;
@@ -429,8 +430,7 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
   load(false);
   for (; !found; budget--) {
     while (low < QUEUES && !queue[low]) low++;
-    if (low == QUEUES) return false;
-    if (budget < 0) return false;
+    if (low == QUEUES || budget < 0) return false;
     const unsigned id = queue[low];
     Node &n = node(id);
     queue[low] = n.next;
