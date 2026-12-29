@@ -28,6 +28,7 @@ Action halt(int why);
 
 // Walks towards the nearest floor tile with an unknown neighbour, at most r away from (cx, cy). Returns false if there is none.
 // walls: also where nobody has looked behind a wall yet.
+inline bool atEdge(int x, int y) { return edge(grid, x, y); }
 inline bool explore(Action &out, int cx = 0, int cy = 0, int r = S, bool walls = false) {
   const Rect box = knownBox();
   auto frontier = [&](int x, int y) {
@@ -250,7 +251,7 @@ inline Action gather() {
         if (!good) return explore(out, 0, 0, S, true) ? out : bridge() ? towards(search(me.x, me.y, freeFloor, either)) : halt(NOT_MAZE);
         // And whoever knows enough goes and sees if a fifth one is there, and that it knows enough, too: once they push, it would get lost.
         if (me.T < 3000 && bridge()) {
-          auto whole = [](int at) { return search(at % S, at / S, freeFloor, [](int x, int y) { return edge(grid, x, y); }) < 0; };
+          auto whole = [](int at) { return search(at % S, at / S, freeFloor, atEdge) < 0; };
           bool ready = me.roster < 16 || (me.roster == FIVE && whole(lodge) && whole(window)), told = near2(me.x, me.y) && me.roster < 16;
           for (int i : upTo{nears}) told |= lodger(i);
           reach(me.x, me.y, freeFloor);

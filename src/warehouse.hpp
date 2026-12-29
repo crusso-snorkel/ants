@@ -6,7 +6,7 @@
 constexpr int MOST_PLANS = 24;                    // in one attempt. Whoever needs more goes round in circles
 
 // Is there anything unseen that the crew could walk up to from here, if no crate were in the way?
-inline bool fog(int x, int y) { return search(x, y, floorAt, [](int x, int y) { return edge(grid, x, y); }) >= 0; }
+inline bool fog(int x, int y) { return search(x, y, floorAt, atEdge) >= 0; }
 
 // Plans from here, for four of whom one is at (hx, hy). All four get the same legs. What does not fit is planned later. If it is not
 // clear yet what goes where, or there is no way as far as anyone can see, they look for more first.
@@ -31,8 +31,7 @@ inline bool planLegs(int hx, int hy) {
   };
   if (!(plan() && me.legs) && !(fog(hx, hy) && with(1) && solve(at, all, true))) return false;
   for (; fit < me.legs && (bits += legBits(crates) + 28 * !!soko.own[fit]) <= CAPACITY;) fit++;
-  me.legs = fit;
-  if (!me.legs) return false;
+  if (!(me.legs = fit)) return false;
   copy(nowX, homeX); copy(nowY, homeY);
   soko.job = PUSHING; soko.crates = crates;
   me.leg = me.pushed = me.begun = me.acks = me.sync = 0;
@@ -230,7 +229,7 @@ inline Action warehouse() {
   // Where the crates are now follows from the legs behind us.
   copy(nowX, homeX); copy(nowY, homeY);
   int from[4][2] = {}, c = 0, stand = 0;
-  for (int i = 0; i <= me.leg; i++) {
+  for (int i : upTo{me.leg + 1}) {
     if (i == me.leg) for (int j : upTo{4}) { auto &q = shapes[c].group(stand)[j]; from[j][0] = nowX[c] + q[0]; from[j][1] = nowY[c] + q[1]; }
     if (i == me.legs) break;
     c = soko.stand[i] >> 4; stand = useLeg(i) & 15;
@@ -240,6 +239,7 @@ inline Action warehouse() {
   layCrateNow();
   tooLong = false;
   const bool known = asExpected();
+  const int moved = me.leg + me.pushed;
   if (me.leg < me.legs) {
     fillHoles();                                  // only now: a wall in there that somebody sees need not be in the way
     layObstacles(c);
@@ -248,11 +248,11 @@ inline Action warehouse() {
     if (next && (soko.stand[me.leg] != soko.stand[me.leg - 1] || soko.own[me.leg] != soko.own[me.leg - 1])) me.begun = me.T;  // and they set off together
     bool together = known;
     for (int i : upTo{nears}) together &= nearSoko[i].job == PUSHING;  // one has given up: so do all
-    Action out = together ? carry(shapes[c], stand, from, !me.leg && !me.pushed) : giveUp();
+    Action out = together ? carry(shapes[c], stand, from, !moved) : giveUp();
     if (!me.abort) return out;
-    for (auto &q : shapes[c].group(stand)) if (const int x = me.cx + q[0], y = me.cy + q[1]; !antAt(x, y) && (inView(x, y) || !(me.leg + me.pushed))) tooLong = false;  // before the first push, who does not see all four cannot tell
+    for (auto &q : shapes[c].group(stand)) if (const int x = me.cx + q[0], y = me.cy + q[1]; !antAt(x, y) && (inView(x, y) || !moved)) tooLong = false;  // before the first push, who does not see all four cannot tell
   }
-  if (!me.leg && !me.pushed) soko.plans += 3;      // they did not even get to their places: soon time for another way
+  if (!moved) soko.plans += 3;      // they did not even get to their places: soon time for another way
   // The plan is at its end. A new map shows the crates where they are now, and only what somebody has seen.
   readMap();
   for (int i : upTo{tooLong * shapes[c].n}) {     // all in their places, and the push fails: at a wall that nobody could see
@@ -261,14 +261,11 @@ inline Action warehouse() {
   }
   each([&](int x, int y) {
     auto &t = grid[y][x];
+    if (me.leg < me.legs && moved && (t & CRATE || crateNow[y][x])) t = 0;
     t &= ~CRATE;
     if (t && crateNow[y][x]) t |= CRATE;
   });
-  // The last push moved more or less than planned: some crate is not what it seemed. Only another attempt can tell.
-  const bool wrong = me.leg == me.legs && !known;
   me.trail = 1; me.abort = 0; soko.since = me.last = me.T;
-  // All four know that the last push worked, so they are done together. But first they explore what has come into reach, meet, and
-  // plan again if there is anything to do.
-  soko.job = !keepMap() || wrong ? REST : allHome() && search(me.x, me.y, freeFloor, [](int x, int y) { return edge(grid, x, y); }) < 0 ? SOLVED : MEET;
+  soko.job = !keepMap() || me.leg == me.legs && !known ? REST : allHome() && search(me.x, me.y, freeFloor, atEdge) < 0 ? SOLVED : MEET;
   return wait();
 }

@@ -498,8 +498,8 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
     soko.len[last]++;
     // One of the groups that have a number, or else the four that are closest together.
     int number = OWN, first = 0;
-    for (int g = shapes[c].stands[side]; g--;) {
-      int found = 0;
+    for (int n = shapes[c].stands[side], i = n; i--;) {
+      int g = (i + soko.plans - 1) % n, found = 0;
       for (auto &q : shapes[c].slot[side][g]) for (int k : upTo{some}) found += rim[c][d][common[k] + 1] == q[1] * S + q[0];
       if (found == 4) number = g;
     }
