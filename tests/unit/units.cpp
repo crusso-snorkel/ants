@@ -1474,5 +1474,50 @@ static void manyCrates() {
   printf("many crates: 15 crates told apart, grouped, delivered, 9-bit soko.how round-tripped, and split() budget held\n");
 }
 
+// A SOKO ant discovering a fifth ant, and a seated maze ant unseating for one, both refresh born so they do not trip the DEPOT fallback.
+static void sokoToExploreBorn() {
+  auto storeSoko = [](int ant, State s, Soko k = Soko{}) {
+    Writer w; fields(w, s); sokoExtra(w, s, k);
+    for (int i = 0; i < s.size; i++) { int b = raw[i]; w(b, 8); }
+    memories[ant].clear();
+    for (int i = 0; i * 31 < w.at && i < VALUES; i++) memories[ant][std::string(1, KEYS[i])] = (int)outgoing[i];
+  };
+  // Edit A: SOLIDS ant in SOKO at T=4245 with roster=11, no moved crates, meeting an EXPLORE ant with roster=31.
+  clearView(); memories[1].clear(); memories[4].clear();
+  State s = fresh(1, MID, MID); s.T = 4245; s.phase = SOKO; s.roster = 11; s.last = 4000;
+  storeSoko(1, s);
+  State other = fresh(4, MID + 1, MID); other.T = 4245; other.phase = EXPLORE; other.roster = 31; other.frame = 1;
+  store(4, other); put(4, 1, 0);
+  turn(1);
+  State t = load(1);
+  CHECK(t.phase == EXPLORE && t.born == 4246 / WINDOW && t.roster == 31);
+  // Fallback control: an unseated EXPLORE maze ant past born * WINDOW + STALL_FROM - WINDOW / 2 enters DEPOT.
+  clearView(); memories[1].clear();
+  s = fresh(1, MID, MID); s.T = 4245; s.phase = EXPLORE; s.roster = 31; s.born = 0; s.present = 0;
+  store(1, s);
+  turn(1);
+  CHECK(load(1).phase == DEPOT);
+  // Edit B: a seated maze ant (id=4) at T=4200 (born=0, last=4000) next to a SOKO ant unseats only if !(roster >> 4), and refreshes born.
+  for (int sokoRoster : {11, 31}) {
+    clearView(); memories[1].clear(); memories[4].clear();
+    s = fresh(4, MID, MID); s.T = 4200; s.phase = EXPLORE; s.roster = 31; s.frame = 0; s.whole = 1; s.present = 1 << 4; s.born = 0; s.last = 4000;
+    store(4, s);
+    other = fresh(1, MID + 1, MID); other.T = 4200; other.phase = SOKO; other.roster = sokoRoster; other.frame = 0;
+    Soko k{}; if (sokoRoster == 31) k.job = REST;
+    storeSoko(1, other, k); put(1, 1, 0);
+    turn(4);
+    t = load(4);
+    if (sokoRoster == 11) {
+      CHECK(t.phase == EXPLORE && t.present == 0 && t.born == t.T / WINDOW);
+      turn(4);
+      CHECK(load(4).phase == EXPLORE);
+    } else {
+      CHECK(t.phase == EXPLORE && t.present == (1 << 4) && t.born == 0);
+    }
+  }
+  forget();
+  printf("soko->explore born: refreshed on SOKO exit and on unseat, fallback still enters DEPOT, REST SOKO with fifth ant does not unseat\n");
+}
+
 int main() { eightWays(); shutIn(); codec(); storage(); neighbours(); headers(); resets(); late();
-  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); edgesOfTheMap(); stopping(); solvedBoards(); sokobanResets(); manyShapes(); standingStill(); goalsRemembered(); pushPlaces(); anyFour(); inEachOthersWay(); stepByStep(); deadEnds(); smallRooms(); detours(); findingOut(); manyCrates(); puts("ok"); }
+  stalePaint(); quarantine(); adopting(); lostWalk(); orderCache(); windingLane(); crampedAndWalls(); sokoban(); severalCrates(); groupsOfCrates(); lookingForMore(); edgesOfTheMap(); stopping(); solvedBoards(); sokobanResets(); manyShapes(); standingStill(); goalsRemembered(); pushPlaces(); anyFour(); inEachOthersWay(); stepByStep(); deadEnds(); smallRooms(); detours(); findingOut(); manyCrates(); sokoToExploreBorn(); puts("ok"); }

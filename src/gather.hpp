@@ -212,7 +212,7 @@ inline Action agree() {
   if (!p.hash && isMaze() && !me.why && (me.present & 15) != 15 && me.id >= 4) {
     const int d = me.T - me.last;
     if (d > 100 && d < 550) {
-      for (int i : upTo{nears}) if (near[i].s.phase == SOKO) { me.present = 0; return wait(); }
+      for (int i : upTo{nears}) if (near[i].s.phase == SOKO && !(near[i].s.roster >> 4)) { me.present = 0; me.born = me.T / WINDOW; return wait(); }
       if (openMap()) {
         int gx = 0, gy = 0;
         if (d < 350 && count(me.present) < 4 && me.id == highest(me.roster) - 1) {
