@@ -58,9 +58,9 @@ inline bool learn(int limit, bool forget = true) {
 // Too full, and not known to be a maze yet: stay in stage A and look on, with what lies nearby.
 
 inline void takeSite(Extra &o) { ex.site = o.site; ex.px = o.px; ex.py = o.py; }
-inline void setRole(int role) {
+inline void setRole(int rl) {
   Extra was = ex;
-  ex = Extra{}; ex.role = role; takeSite(was); ex.since = me.T;
+  ex = Extra{}; ex.role = rl; takeSite(was); ex.since = me.T;
 }
 inline bool writeLegs(int x, int y, bool cut = false);
 inline void enterDepot() {                         // from stage A: its map or plan did not fit, or it met a depot ant
@@ -83,7 +83,9 @@ inline Action goTo(int gx, int gy, int close) {
   // Two ants that wait for each other, or dodge in step, would do so for good. Without progress for a while, an ant now
   // and then takes some steps in a direction that depends on its ID and the time.
   unsigned dice = roll(me.id * 31 + (me.T >> 3)) >> 16;
-  if (!seated() && (me.T - me.last > 10 || waited() > 60) && dice % 3 == 0 && crowded(me.x, me.y)) {
+  bool cr = false;
+  for (int k : upTo{4}) cr |= antAt(me.x + DX[k], me.y + DY[k]);
+  if (!seated() && (me.T - me.last > 10 || waited() > 60) && dice % 3 == 0 && cr) {
     Action a = walk(dice >> 4 & 3);
     if (me.act == WALK) return a;
   }
@@ -120,7 +122,7 @@ inline bool keeps(int i) { return friendly(i) && nx[i].role == KEEP; }
 inline bool docks(int i) {                         // stands still with a load to unload, and knows where it is
   return friendly(i) && nx[i].role == HOME && nx[i].docked && near[i].s.act == STAY && near[i].s.x == me.x + baseX + near[i].u && near[i].s.y == me.y + baseY + near[i].v;
 }
-inline int find(int id) { for (int i : upTo{nears}) if (near[i].s.id == id && friendly(i)) return i; return -1; }
+inline int find(int jd) { for (int i : upTo{nears}) if (near[i].s.id == jd && friendly(i)) return i; return -1; }
 inline int hostInSight() { for (int i : upTo{nears}) if (friendly(i) && nx[i].role == HOST) return i; return -1; }
 template <class F> void eachTile(int i, F f) {     // f(grid x, grid y, value) for every tile that neighbour i knows
   Rect &b = near[i].s.box;
@@ -174,7 +176,6 @@ static signed char SEATS[18][2] = {-2, -2, 2,2, -2,2, 2, -2, -2, -1, 2,1, -2,1, 
 #ifndef SITE_WAY
 #define SITE_WAY 60
 #endif
-constexpr int SITE_FAR = 22, SITE_VIEW = 6;  // the depot may lie this far from ant 0's start; how wide it should be open
 inline int chooseSite() {
   int bx = me.x, by_ = me.y, best = 0, top = 0, n = reach(me.x, me.y, freeFloor);
   wipe(avoid);
@@ -183,8 +184,8 @@ inline int chooseSite() {
     for (int i : upTo{n}) {
       int x = order[i] % S, y = order[i] / S, val = -dist[y][x] / 4;
       if (dist[y][x] > SITE_WAY) break;
-      if (avoid[y][x] || !by(x, y, MID - baseX, MID - baseY, SITE_FAR)) continue;
-      for (int v = -SITE_VIEW; v <= SITE_VIEW; v++) for (int u = -SITE_VIEW; u <= SITE_VIEW; u++)
+      if (avoid[y][x] || !by(x, y, MID - baseX, MID - baseY, 22)) continue;
+      for (int v = -6; v <= 6; v++) for (int u = -6; u <= 6; u++)
         if (inside(x + u, y + v) && seen[y + v][x + u]) val += (by(u, v, 0, 0, 2) ? 14 : 2) - (me.family == PIANO && (grid[y + v][x + u] & GOAL) ? 14 : 0);
       if (val > best) { best = val; bx = x; by_ = y; }
     }
@@ -261,8 +262,7 @@ static bool hidden;                               // the seats cut off a part of
 inline bool planTrip(bool patrol, bool send) {
   hidden = false;
   // The way leads around the seats: whoever walks it has no map of the depot.
-  auto open = [](int x, int y) { return (all_[y][x] & 7) == FLOOR && !seatAt(x, y); };
-  int n = reach(me.x, me.y, open);
+  int n = reach(me.x, me.y, [](int x, int y) { return (all_[y][x] & 7) == FLOOR && !seatAt(x, y); });
   bool any = false;
   int best = -1, score = -(1 << 30);
   for (int i : upTo{n}) {
@@ -275,9 +275,9 @@ inline bool planTrip(bool patrol, bool send) {
       same += by(a, b, x, y, 12);
       if (d < apart) apart = d;
     }
-    if (same >= SAME_WAY + (me.T - me.last) / (PATIENCE / 2)) continue;
-    int value = patrol ? (int)(roll(order[i] + me.T * 7) >> 16 & 0xFFF) + (dist[y][x] > 30) * 5000 : apart * 8 - dist[y][x];
-    if (value > score) { score = value; best = order[i]; }
+    if (same >= SAME_WAY + (me.T - me.last) / (1000 / 2)) continue;
+    int val = patrol ? (int)(roll(order[i] + me.T * 7) >> 16 & 0xFFF) + (dist[y][x] > 30) * 5000 : apart * 8 - dist[y][x];
+    if (val > score) { score = val; best = order[i]; }
   }
   if (best < 0) {
     if (any || patrol) return any;
@@ -308,14 +308,14 @@ inline bool halve(int keeper) {
     int have = 0, cut = tall ? r.y : r.x;
     while (have * 16 < sum * part) have += along[tall][cut++];
     takeCell(c);
-    int &end = tall ? ex.y1 : ex.x1;
+    int &ed = tall ? ex.y1 : ex.x1;
     if (have == sum) have -= along[tall][--cut];  // both parts must have tiles
     if (!have) break;
-    end = cut - 1 + (tall ? baseY : baseX);
+    ed = cut - 1 + (tall ? baseY : baseX);
     each([&](int x, int y) { grid[y][x] = inCell(ex, x, y) ? 0 : spare_[y][x]; });
-    if (!store(KEEPER_BITS)) continue;             // the keeper must be able to hold the rest
+    if (!store(1680)) continue;             // the keeper must be able to hold the rest
     each([&](int x, int y) { grid[y][x] = inCell(ex, x, y) ? spare_[y][x] : 0; });
-    if (store(HOST_BITS)) return true;
+    if (store(960)) return true;
   }
   ex.cell = 0; dropMap();
   return false;
@@ -338,16 +338,16 @@ inline Action host() {
   if (me.present != before) me.last = me.T;
   auto forget = [] { ex.order = NO_ORDER; ex.legs = 0; if (!ex.cell) dropMap(); };
   if (ex.order) {                                  // one order at a time, until it is seen to be done
-    int i = find(ex.who), role = i < 0 ? HOST : nx[i].role;
+    int i = find(ex.who), rl = i < 0 ? HOST : nx[i].role;
     if (ex.order == TAKE) {
-      if (role == KEEP && nx[i].cell && within(nx[i], ex) && within(ex, nx[i]) && covers(i, ex)) { ex.cell = ex.full = 0; forget(); return wait(); }
-      if (role != FREE && role != KEEP) forget();
+      if (rl == KEEP && nx[i].cell && within(nx[i], ex) && within(ex, nx[i]) && covers(i, ex)) { ex.cell = ex.full = 0; forget(); return wait(); }
+      if (rl != FREE && rl != KEEP) forget();
     } else if (ex.order == GO) {
-      if (role == OUT) {
+      if (rl == OUT) {
         if (ex.outs == MOST_OUTS) ex.outs--;       // forget one that has been out for long
         ex.outId[ex.outs] = ex.who; ex.outX[ex.outs] = ex.tx >> 3; ex.outY[ex.outs++] = ex.ty >> 3;
       }
-      if (role != FREE) forget();
+      if (rl != FREE) forget();
     } else if (i < 0) forget();
     else if (ex.order == MAIL) {
       bool full = false, kept = true;
@@ -357,7 +357,7 @@ inline Action host() {
       if (kept) me.last = me.T;                    // next turn: is anything left of the load?
       if (kept || full) forget();                  // full: first divide a cell, then once more
       else if (waited() > 12) { forget(); ex.order = DROP; }  // it contradicts what is kept
-    } else if (role != HOME) forget();
+    } else if (rl != HOME) forget();
     if (ex.order) return wait();
   }
   int leaving = 0, split = -1, idle = -1, stuck = -1, load = -1, seats = 1, freeNear = 0;
@@ -374,12 +374,12 @@ inline Action host() {
     if (docks(i) && me.T - o.since > 24 && (stuck < 0 || near[i].s.id < near[stuck].s.id)) stuck = i;
   }
   collect();
-  const int seat = idle < 0 ? -1 : freeSeat();
+  int seat = idle < 0 ? -1 : freeSeat();
   const bool piano = me.family == PIANO;
   int n = count(me.present); bool spare = n - seats > (piano ? 4 : n > 5 ? 2 : 1) || (piano && freeNear > 4), taker = idle >= 0 && seat >= 0 && spare;  // never the last pushers
   auto drop = [&](int i) { ex.order = DROP; ex.who = near[i].s.id; return wait(); };
   auto give = [&] { ex.order = TAKE; ex.who = near[idle].s.id; ex.seat = seat; return wait(); };
-  if (ex.cell && !ex.full) absorb(HOST_BITS);
+  if (ex.cell && !ex.full) absorb(960);
   if (split >= 0 && !ex.cell && taker) {           // nothing is divided before somebody can take the half
     if (halve(split)) return wait();
     if (load >= 0) return drop(load);
@@ -417,7 +417,7 @@ inline Action host() {
       copy(spare_, grid); copy(grid, all_); crates = 0; fillGrid(); mazeCrates(knownBox());
       missing = (1 << teamSize()) - 1 & ~me.present; copy(grid, spare_);
     }
-    if (piano || (!missing && !ex.outs) || (me.T - me.last > PATIENCE && (!missing || count(me.present) >= 5))) {
+    if (piano || (!missing && !ex.outs) || (me.T - me.last > 1000 && (!missing || count(me.present) >= 5))) {
       if (ex.cell) { if (piano && idle >= 0 && seat < 0) me.why = NO_ROUTE; return idle >= 0 && seat >= 0 ? give() : wait(); }
       ex.ready = 1; ex.team = piano ? 0 : me.present; ex.step = ex.packs = ex.crew = ex.gone = ex.seat = 0;
             forget(); me.last = me.T; return wait();
@@ -431,13 +431,13 @@ inline Action host() {
     if (roomBits() < me.size * 8) { ex.order = NO_ORDER; ex.legs = 0; ex.full = 1; }  // no room for the way
     return wait();
   }
-  for (int r = WINDOW_R; r > 0; r -= 4) {          // the map around the place of the trip goes with the order
+  for (int r = 20; r > 0; r -= 4) {          // the map around the place of the trip goes with the order
     copy(grid, all_);
     each([&](int x, int y) { if (!rest_[y][x] && !by(x, y, ex.tx - baseX, ex.ty - baseY, r)) grid[y][x] = 0; });
-    if (store(CLIP_BITS)) break;
+    if (store(1000)) break;
     dropMap(); opened = true;
     // The rest of a long way alone is too much: then the trip ends where the legs do, and goes on from there with what lies around.
-    if (r < 5 && (ex.tx != cutX + baseX || ex.ty != cutY + baseY)) { wipe(rest_); ex.tx = cutX + baseX; ex.ty = cutY + baseY; r = WINDOW_R + 4; }
+    if (r < 5 && (ex.tx != cutX + baseX || ex.ty != cutY + baseY)) { wipe(rest_); ex.tx = cutX + baseX; ex.ty = cutY + baseY; r = 24; }
   }
   return wait();
 }
@@ -456,7 +456,7 @@ inline Action keep() {
       ex.full = 0;
       store();                                     // the host has checked that the rest fits
     }
-  } else if (!ex.full && h >= 0 && !nx[h].ready) absorb(KEEPER_BITS);
+  } else if (!ex.full && h >= 0 && !nx[h].ready) absorb(1680);
   bool in = atSite(2);
   int close = h >= 0 && nx[h].ready && nx[h].order == POST && near[h].s.plan.parks;  // still here: a pusher, whose pack is beside the host
   Action a = close ? toSite(1) : goTo(ex.px + SEATS[ex.seat][0] - baseX, ex.py + SEATS[ex.seat][1] - baseY);
@@ -501,7 +501,7 @@ inline Action goHome() {
   }
   // A full memory cannot hold the walls of a dead end. Whoever is under way for too long forgets the load; the depot
   // never counted on it.
-  if (h < 0 && t > (ex.look ? 900 : LOST_AFTER)) { dropMap(); ex.docked = ex.look = 0; ex.since = me.T; return wait(); }
+  if (h < 0 && t > (ex.look ? 900 : 300)) { dropMap(); ex.docked = ex.look = 0; ex.since = me.T; return wait(); }
   if (there && !ex.docked) dock();
   if (!ex.docked) {
     learn(MAP_BYTES * 8);
@@ -511,7 +511,7 @@ inline Action goHome() {
     int hx = MID - baseX, hy = MID - baseY;
     if (!me.id && ex.site && (atSite(0) || (atSite(2) && t > 60) || (atSite(9) && t > 200))) {
       if (!atSite(0)) { ex.px = me.x + baseX; ex.py = me.y + baseY; if (ex.site < 7) ex.site++; }
-      lay(MID, MID); observe(); setRole(HOST); ex.cell = 1; ex.x1 = ex.y1 = FAR_SIDE; me.last = me.T; storeNear(HOST_BITS); return wait();
+      lay(MID, MID); observe(); setRole(HOST); ex.cell = 1; ex.x1 = ex.y1 = 1023; me.last = me.T; storeNear(960); return wait();
     }
     if (ex.site) {
       if (atSite(2) && t > 100) { ex.site = 0; ex.since = me.T; }
@@ -522,10 +522,10 @@ inline Action goHome() {
     }
     Action a;
     if (ex.look) {
-      if (me.id) { if (explore(a, hx, hy, SITE_FAR)) return a; ex.look = 0; }
+      if (me.id) { if (explore(a, hx, hy, 22)) return a; ex.look = 0; }
       else {
         int turns = waited();
-        if (explore(a, hx, hy, turns < LOOK_TURNS ? LOOK_R : SITE_FAR) && (turns < LOOK_TURNS || (turns < LOOK_MOST && chooseSite() < SITE_GOOD))) return a;
+        if (explore(a, hx, hy, turns < LOOK_TURNS ? LOOK_R : 22) && (turns < LOOK_TURNS || (turns < LOOK_MOST && chooseSite() < SITE_GOOD))) return a;
         me.act = STAY; chooseSite(); ex.site = 1; ex.look = 0; ex.since = me.T; return wait();
       }
     }

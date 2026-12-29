@@ -30,18 +30,17 @@ inline void paintP(unsigned char (&m)[S][S], PackPiece &p, int ox, int oy, int r
 inline void paintAt(unsigned char (&m)[S][S], int i, int v) { paintP(m, pb.p[i], pb.p[i].sx, pb.p[i].sy, pb.p[i].srot, v); }
 template <class F> void goalTiles(int p, F f) { pieceTiles(pb.p[p], pb.tx0 + pb.p[p].gx * pb.u, pb.ty0 + pb.p[p].gy * pb.u, pb.p[p].rot, f); }
 inline void homePose(PackPiece &p) { p.sx = pb.tx0 + p.gx * pb.u; p.sy = pb.ty0 + p.gy * pb.u; p.srot = p.rot; }
-inline bool bit64(const unsigned char *b, int i) { return b[i >> 3] >> (i & 7) & 1; }
 inline void setBit64(unsigned char *b, int i) { b[i >> 3] |= 1 << (i & 7); }
 
-inline bool splitUnit(int id, int rem, int &bud) {
+inline bool splitUnit(int jd, int rem, int &bud) {
   if (!rem) return true;
   int u = pb.u, k = pb.k, x0 = -1, y0 = 0, nc = 1;
   if (rem < k * u * u || pb.np >= 64 || --bud < 0) return false;
   auto unit = [&](int x, int y) {
-    for (int v : upTo{u}) for (int a : upTo{u}) if (!inside(x + a, y + v) || pb.m[y + v][x + a] != id) return false;
+    for (int v : upTo{u}) for (int a : upTo{u}) if (!inside(x + a, y + v) || pb.m[y + v][x + a] != jd) return false;
     return true;
   };
-  each([&](int x, int y) { if (x0 < 0 && pb.m[y][x] == id) { x0 = x; y0 = y; } });
+  each([&](int x, int y) { if (x0 < 0 && pb.m[y][x] == jd) { x0 = x; y0 = y; } });
   if (x0 < 0 || !unit(x0, y0)) return false;
   unsigned char cx[32] = {(unsigned char)x0}, cy[32] = {(unsigned char)y0};
   unsigned adj[32] = {};
@@ -61,8 +60,8 @@ inline bool splitUnit(int id, int rem, int &bud) {
       for (int i = 0, t = 0; i < nc; i++) if (ch >> i & 1) { pc.x[t] = (cx[i] - r.x) / u; pc.y[t++] = (cy[i] - r.y) / u; }
       if (pc.w * u > MOST_WIDE || pc.h * u > MOST_WIDE) { pb.np--; return false; }  // more than a Body can hold
       paintP(pb.m, pc, pc.sx, pc.sy, 0, 0);
-      if (splitUnit(id, rem - k * u * u, bud)) return true;
-      pb.np--; paintP(pb.m, pc, pc.sx, pc.sy, 0, id); return false;
+      if (splitUnit(jd, rem - k * u * u, bud)) return true;
+      pb.np--; paintP(pb.m, pc, pc.sx, pc.sy, 0, jd); return false;
     }
     unsigned f = 0;
     for (int i : upTo{nc}) if (ch >> i & 1) f |= adj[i];
@@ -77,7 +76,7 @@ inline bool splitUnit(int id, int rem, int &bud) {
 }
 
 inline bool parsePacking() {
-  reserved = 0; openHeap();
+  reserved = 0; heap = added; heapSize = addedSize; heapUsed = 0;
   if (!need(sizeof(PackBoard), true)) return 0;
   atHand = (PackBoard *)heap;
   wipe(pb);
@@ -124,7 +123,7 @@ inline bool parsePacking() {
 inline int farFor(int i, int j, int r) {
   const PackPiece &p = pb.p[i], &q = pb.p[j];
   const bool flat = p.srot & 1, lies = r & 1;
-  const int x = 2 * p.sx + (flat ? p.h : p.w) * pb.u - 2 * (pb.tx0 + q.gx * pb.u) - (lies ? p.h : p.w) * pb.u, y = 2 * p.sy + (flat ? p.w : p.h) * pb.u - 2 * (pb.ty0 + q.gy * pb.u) - (lies ? p.w : p.h) * pb.u;
+  int x = 2 * p.sx + (flat ? p.h : p.w) * pb.u - 2 * (pb.tx0 + q.gx * pb.u) - (lies ? p.h : p.w) * pb.u, y = 2 * p.sy + (flat ? p.w : p.h) * pb.u - 2 * (pb.ty0 + q.gy * pb.u) - (lies ? p.w : p.h) * pb.u;
   return steps(x, y) + 40 * ((r - p.srot & 3) == 2 ? 2 : (r - p.srot & 3) > 0);
 }
 // Which rotation of piece i covers the same units as piece j in its place? The one that needs the fewest turns. -1: it has another shape.
@@ -138,18 +137,7 @@ inline int likeness(int i, int j) {
   return best;
 }
 // Pieces of the same shape change places if that is shorter for them.
-inline void swapAlike() {
-  for (int i : upTo{pb.np}) pb.p[i].rot = likeness(i, i);
-  for (bool more = true; more;) {
-    more = false;
-    for (int j : upTo{pb.np}) for (int i : upTo{j}) if (const int a = likeness(i, j), b = likeness(j, i); a >= 0 && farFor(i, j, a) + farFor(j, i, b) < farFor(i, i, pb.p[i].rot) + farFor(j, j, pb.p[j].rot)) {
-      PackPiece &p = pb.p[i], &q = pb.p[j];
-      const int x = p.gx, y = p.gy;
-      p.gx = q.gx; p.gy = q.gy; p.rot = a; q.gx = x; q.gy = y; q.rot = b;
-      more = true;
-    }
-  }
-}
+
 
 static int coverUsed;                              // which of the many ways to cover the goals
 inline int solveCover(int wantIter, int skip = 0) {  // that one, or without a wish the first after so many
@@ -220,7 +208,19 @@ inline int solveCover(int wantIter, int skip = 0) {  // that one, or without a w
   for (int iter = wantIter ?: 1 + skip; iter <= (wantIter ?: 65535) && total < 3000000; iter++) {
     rng = roll(iter) | 1;
     nodes = stop = 0; bud = 64 << __builtin_ctz(iter);
-    if (rec(rec, ncell)) { swapAlike(); return coverUsed = iter; }
+    if (rec(rec, ncell)) {
+      for (int i : upTo{pb.np}) pb.p[i].rot = likeness(i, i);
+      for (bool more = true; more;) {
+        more = false;
+        for (int j : upTo{pb.np}) for (int i : upTo{j}) if (int a = likeness(i, j), b = likeness(j, i); a >= 0 && farFor(i, j, a) + farFor(j, i, b) < farFor(i, i, pb.p[i].rot) + farFor(j, j, pb.p[j].rot)) {
+          PackPiece &p = pb.p[i], &q = pb.p[j];
+          int x = p.gx, y = p.gy;
+          p.gx = q.gx; p.gy = q.gy; p.rot = a; q.gx = x; q.gy = y; q.rot = b;
+          more = true;
+        }
+      }
+      return coverUsed = iter;
+    }
     total += nodes;
   }
   return 0;
@@ -230,19 +230,16 @@ inline int solveCover(int wantIter, int skip = 0) {  // that one, or without a w
 // The host works the whole plan out again for every trip, from the map as it was at the start: the keepers never change that. What has happened since is in three small
 // lists: outX has a bit for each piece that is home and, from byte 8 on, for each that has to wait until something else has moved; leg has the pieces that lie
 // somewhere else now: number + quarter turns * 64, and the corner, counted from that of the goals.
-constexpr int COVERS = 8;                         // so many ways to cover the goals to choose from
-constexpr int DOOR = 9;                           // instead of a haste
-constexpr int MOST_MOVED = MOST_ROUTE / 3, MINI_BITS = 188 * 8;
-inline int movedAt(int id) { for (int i : upTo{ex.outs}) if ((ex.leg[3 * i] & 63) == id) return i; return -1; }
-inline void setMoved(int id, int x, int y, int r) {
-  int i = movedAt(id);
+inline int movedAt(int jd) { for (int i : upTo{ex.outs}) if ((ex.leg[3 * i] & 63) == jd) return i; return -1; }
+inline void setMoved(int jd, int x, int y, int r) {
+  int i = movedAt(jd);
   if (i < 0) i = ex.outs++;                       // post() has seen to it that there is room
-  ex.leg[3 * i] = id | r << 6; ex.leg[3 * i + 1] = x - pb.tx0 + 128; ex.leg[3 * i + 2] = y - pb.ty0 + 128;
+  ex.leg[3 * i] = jd | r << 6; ex.leg[3 * i + 1] = x - pb.tx0 + 128; ex.leg[3 * i + 2] = y - pb.ty0 + 128;
 }
 // What crews have found out of a piece: which of the four ideas of its middle is true, as it lay at the start, + 4. 0: nothing yet.
 inline int pieceIdea(int i) { return ex.outY[i / 2] >> i % 2 * 4 & 7; }
 inline void setIdea(int i, int k) { auto &o = ex.outY[i / 2]; o = (o & ~(7 << i % 2 * 4)) | k << i % 2 * 4; }
-inline bool atHome(int i) { return bit64(ex.outX, i); }
+inline bool atHome(int i) { return ex.outX[i >> 3] >> (i & 7) & 1; }
 // Where all pieces are now.
 inline void placeAll() {
   for (int i : upTo{pb.np}) {
@@ -256,30 +253,30 @@ template <class F> void cellsOf(int i, int x, int y, F f) { for (int j : upTo{pb
 // The idea that most pieces have whose middle is known: whoever made the board had most of them lie the same way.
 inline int usual() {
   int votes[4] = {}, k = 0;
-  for (int i : upTo{pb.np}) if (const int o = pieceIdea(i); o && !((pb.p[i].w | pb.p[i].h) * pb.u & 1)) votes[o & 3]++;
+  for (int i : upTo{pb.np}) if (int o = pieceIdea(i); o && !((pb.p[i].w | pb.p[i].h) * pb.u & 1)) votes[o & 3]++;
   for (int i : upTo{4}) if (votes[i] > votes[k]) k = i;
   return k;
 }
 // The idea to begin with, + 4 if it is known, for piece p as it lies now.
 inline int hintFor(int p) {
-  const int k = pieceIdea(p) ?: usual();
+  int k = pieceIdea(p) ?: usual();
   return (k + pb.p[p].srot & 3) | (k & 4);
 }
 // Can piece i slide out of its place on unit[][], on a way that four can push it back in on? In units, with a margin around the goals. The return is where it is out, or -1.
 static bool sure;                                 // whatever the idea of its middle is
 inline int slideOut(int i) {
-  const int M = pb.k + 1, w = pb.tw + 2 * M, h = pb.th + 2 * M;
+  int M = pb.k + 1, w = pb.tw + 2 * M, h = pb.th + 2 * M;
   PackPiece &q = pb.p[i];
-  const int pw = q.rot & 1 ? q.h : q.w, ph = q.rot & 1 ? q.w : q.h, hint = hintFor(i), idea = hint + q.rot - q.srot & 3;
+  int pw = q.rot & 1 ? q.h : q.w, ph = q.rot & 1 ? q.w : q.h, hint = hintFor(i), idea = hint + q.rot - q.srot & 3;
   auto free = [&](int x, int y) { return pb.unit[y][x] == 0 || pb.unit[y][x] == i + 1; };
   wipe(pb.been);
   int head = 0, tail = 0;
   order[tail++] = (q.gy + M) * PADDED + q.gx + M; pb.been[q.gy + M][q.gx + M] = 1;
   while (head < tail) {
-    const int x = order[head] % PADDED, y = order[head++] / PADDED;
+    int x = order[head] % PADDED, y = order[head++] / PADDED;
     if (x + pw <= M || y + ph <= M || x >= M + pb.tw || y >= M + pb.th) return y * PADDED + x;
     for (int d : upTo{4}) {
-      const int a = x + DX[d], b = y + DY[d];
+      int a = x + DX[d], b = y + DY[d];
       if (a < 1 || b < 1 || a + pw >= w || b + ph >= h || pb.been[b][a]) continue;
       bool good = true;
       unsigned at = 0;                            // the free sides that they can push at to bring it back in, a bit for each row or column of tiles
@@ -292,28 +289,28 @@ inline int slideOut(int i) {
       auto open = [&](int u, int v) {
         int from = 0, to = 0;
         bool good = false;
-        auto step = [&](int u, int v) {
+        auto stp = [&](int u, int v) {
           if (u < 0 || v < 0 || u >= w || v >= h) return;
           auto &t = pb.near_[v][u];
           good |= t == 1;
           if (!t && free(u, v)) { t = 4; walk[to++] = v * PADDED + u; }
         };
-        step(u, v);
+        stp(u, v);
         while (from < to && !good) {
-          const int x = walk[from] % PADDED, y = walk[from++] / PADDED;
+          int x = walk[from] % PADDED, y = walk[from++] / PADDED;
           good = x < M || y < M || x >= M + pb.tw || y >= M + pb.th;
-          for (int k : upTo{4}) step(x + DX[k], y + DY[k]);
+          for (int k : upTo{4}) stp(x + DX[k], y + DY[k]);
         }
-        while (to) { const int t = walk[--to]; pb.near_[t / PADDED][t % PADDED] = good ? 1 : 3; }
+        while (to) { int t = walk[--to]; pb.near_[t / PADDED][t % PADDED] = good ? 1 : 3; }
         return good;
       };
       cellsOf(i, a, b, [&](int u, int v) { if (open(u + DX[d], v + DY[d])) at |= ((1 << pb.u) - 1) << (DX[d] ? v - b : u - a) * pb.u; });
       if (__builtin_popcount(at) < 4) continue;
       int low = 0, top = 0;                       // the least and the most that four places can add up to
       for (unsigned k = 0, t = at; k < 4; k++, t &= t - 1) low += __builtin_ctz(t);
-      for (unsigned k = 0, t = at; k < 4; k++) { const int j = 31 - __builtin_clz(t); top += j; t &= ~(1u << j); }
+      for (unsigned k = 0, t = at; k < 4; k++) { int j = 31 - __builtin_clz(t); top += j; t &= ~(1u << j); }
       // The middle, which may be at the first or at the second of two tiles: four times that, give or take four, is what they need.
-      const int size = (DX[d] ? ph : pw) * pb.u, late = 4 * (size / 2), early = 4 * ((size - 1) / 2);
+      int sz = (DX[d] ? ph : pw) * pb.u, late = 4 * (sz / 2), early = 4 * ((sz - 1) / 2);
       const bool first = DX[d] ? idea > 1 : idea == 1 || idea == 2, both = sure && hint < 4;
       if (low > (both || first ? early : late) + 4 || top < (both || !first ? late : early) - 4) continue;
       pb.been[b][a] = 1; order[tail++] = b * PADDED + a;
@@ -323,16 +320,16 @@ inline int slideOut(int i) {
 }
 // unit[][] gets 255 for whatever is not all floor on this map.
 inline void units(unsigned char (&map)[S][S]) {
-  const int M = pb.k + 1;
+  int M = pb.k + 1;
   wipe(pb.unit);
   for (int y : upTo{pb.th + 2 * M}) for (int x : upTo{pb.tw + 2 * M}) for (int i : upTo{pb.u * pb.u}) {
-    const int a = pb.tx0 + (x - M) * pb.u + i % pb.u, b = pb.ty0 + (y - M) * pb.u + i / pb.u;
+    int a = pb.tx0 + (x - M) * pb.u + i % pb.u, b = pb.ty0 + (y - M) * pb.u + i / pb.u;
     if (!inside(a, b) || (map[b][a] & 3) != FLOOR) pb.unit[y][x] = 255;
   }
 }
 // If piece p is home, with all that are there now: can the others still slide in, one after the other? Seen from the end: some piece slides out, and then the next one.
 inline bool peels(int p) {
-  const int M = pb.k + 1;
+  int M = pb.k + 1;
   int left = 0;
   bool in[64];
   units(pb.land);
@@ -347,15 +344,8 @@ inline bool peels(int p) {
   return !left;
 }
 // The other pieces, as bits, that lie where piece p has to go now.
-inline unsigned long long blockers(int p) {
-  unsigned long long out = 0;
-  goalTiles(p, [&](int x, int y) { if (const int i = pb.save[y][x]; i && i != p + 1) out |= 1ull << (i - 1); });
-  return out;
-}
-inline void showLying() {
-  wipe(pb.save);
-  for (int i : upTo{pb.np}) if (!atHome(i)) paintAt(pb.save, i, i + 1);
-}
+
+
 // Lays the board as it is now for the searches: whatever stands still is a wall, and so is the depot. Piece p comes in hand as number i.
 inline void layBoard(int p, int q = -1, bool bare = false) {
   copy(grid, pb.land);
@@ -371,12 +361,12 @@ inline void newSite() {
   copy(grid, pb.land);
   for (int i : upTo{pb.np}) paintAt(grid, i, WALL);
   auto wide_ = [](int x, int y) { for (int i : upTo{25}) if (grid[y - 2 + i / 5][x - 2 + i % 5] != FLOOR) return false; return true; };
-  const int n = reach(me.x, me.y, wide_);
+  int n = reach(me.x, me.y, wide_);
   const Rect &g = pb.gbox;
   for (int i : upTo{n}) {
-    const int x = order[i] % S, y = order[i] / S;
-    auto off = [](int at, int from, int size) { return at < from ? from - at : at >= from + size ? at - from - size + 1 : 0; };
-    const int a = off(x, g.x, g.w), b = off(y, g.y, g.h);
+    int x = order[i] % S, y = order[i] / S;
+    auto off = [](int at, int from, int sz) { return at < from ? from - at : at >= from + sz ? at - from - sz + 1 : 0; };
+    int a = off(x, g.x, g.w), b = off(y, g.y, g.h);
     int room = (a > b ? a : b) - 2, cost;
     for (int r = 3; r < room; r++) for (int k = -r; k <= r; k++) if (pb.land[y - r][x + k] != FLOOR || pb.land[y + r][x + k] != FLOOR || pb.land[y + k][x - r] != FLOOR || pb.land[y + k][x + r] != FLOOR) room = r;
     cost = steps(2 * (x - g.x) - g.w, 2 * (y - g.y) - g.h) / 2 + dist[y][x] / 8;
@@ -394,7 +384,7 @@ inline void newSite() {
   for (int i : upTo{legs}) ex.leg[i] = back[legs - 1 - i];
   ex.outs = (legs + 2) / 3; ex.at = 0;
 }
-inline int crewAt() { const int i = find(ex.outId[0]); return i < 0 ? me.y * S + me.x : (me.y + near[i].v) * S + me.x + near[i].u; }
+inline int crewAt() { int i = find(ex.outId[0]); return i < 0 ? me.y * S + me.x : (me.y + near[i].v) * S + me.x + near[i].u; }
 inline void takeUp(int p, int i = 0) {
   paintAt(grid, p, FLOOR | CRATE | (i ? PIN : 0));
   drawPart(i, CRATE | PIN, CRATE | (i ? PIN : 0), i ? 0 : hintFor(p) & 3);
@@ -410,10 +400,10 @@ inline bool stageFor(int i, int crew) {
   body = part[i]; clearMasks();
   Mask &m = maskOf(pose[i]);
   reach(crew % S, crew / S, floorAt);
-  const int from_ = pose[i] / ANGLES;
+  int from_ = pose[i] / ANGLES;
   int best = -1;
   each([&](int x, int y) {
-    const int far = steps(x - from_ % S, y - from_ / S);
+    int far = steps(x - from_ % S, y - from_ / S);
     if (!seen[y][x] || (ex.step == 2 && far < 8) || (best >= 0 && far >= steps(best % S - from_ % S, best / S - from_ / S))) return;
     for (int j : upTo{m.n}) if (on(near_, clip(y * S + x + m.at[j]))) return;
     best = y * S + x;
@@ -430,9 +420,9 @@ inline bool cutMap(int n) {
     for (int i = 0; i <= n; i++) {
       for (int j : upTo{pieces}) tilesOf(j, j ? pose[j] + (q / ANGLES - pose[0] / ANGLES) * ANGLES : q, [&](int t) { room(t, wide); });
       if (i == n) break;
-      const int m = chain[i] & 7;
+      int m = chain[i] & 7;
       if (!i || m != (chain[i - 1] & 7) || m >= TURN) {
-        const int was = pose[0];
+        int was = pose[0];
         pose[0] = q; setDown(0);
         walkFrom(ant);
         if (takePlaces(q, m, true, false) != NONE_BEST) {
@@ -448,7 +438,7 @@ inline bool cutMap(int n) {
     copy(pb.save, grid);
     each([](int x, int y) { if (!pb.m[y][x]) grid[y][x] = 0; });
     me.whole = 1;
-    if (store(MINI_BITS)) return true;
+    if (store(1504)) return true;
     copy(grid, pb.save);
   }
   return false;
@@ -461,7 +451,7 @@ inline Action pianoHost() {
   auto setOrd = [&](int o) { ex.order = o; ex.gone = 0; ex.since = me.T; };
   if (ex.order == POST) {
     for (int k : upTo{4}) for (int i : upTo{nears}) if (near[i].s.id == ex.outId[k] && near[i].s.phase == SOKO && near[i].s.hash == me.hash) ex.gone |= 1 << k;
-    if (const int all = ex.gone; all == 15 || waited() > 80) { dropMap(); setOrd(MAIL); ex.gone = all; }  // whoever has it brings it back
+    if (int all = ex.gone; all == 15 || waited() > 80) { dropMap(); setOrd(MAIL); ex.gone = all; }  // whoever has it brings it back
     return wait();
   }
   if (ex.step == 4) {                              // on the way to the new place, a tile at a time, and all that keep something come along
@@ -481,7 +471,7 @@ inline Action pianoHost() {
   for (int k : upTo{4}) if (int i = find(ex.outId[k]); ex.step && i >= 0 && nx[i].role == FREE && near[i].s.act == STAY) {
     back++; good &= !!near[i].s.trail;
     if (ex.gone >> k & 1) {
-      const int next = near[i].s.wrong;
+      int next = near[i].s.wrong;
       if (ex.crew == INSPECT) good &= next == INSPECTION;
       else if (report && ((report ^ next) & 0xFFFFF)) me.why = NO_ROUTE;
       report = next;
@@ -499,7 +489,7 @@ inline Action pianoHost() {
   if (!parsePacking()) return wait();
   if (!ex.step) {
     int n = 0;
-    for (int id = 0; id < 60 && n < 4; id++) if (int i = find(id); i >= 0 && nx[i].role == FREE) ex.outId[n++] = id;
+    for (int jd = 0; jd < 60 && n < 4; jd++) if (int i = find(jd); i >= 0 && nx[i].role == FREE) ex.outId[n++] = jd;
     if (n < 4) return wait();
     wipe(ex.outX); wipe(ex.outY); ex.outs = ex.at = ex.team = ex.seat = 0;
     for (int i : upTo{nears}) ex.seat += keeps(i);
@@ -511,7 +501,7 @@ inline Action pianoHost() {
   }
   if (!solveCover(ex.team)) return wait();
   if (ex.order == MAIL) {                          // they are back
-    const int p = ex.packs, mover = ex.crew == SHOVE ? ex.who : p, x = (report & 1023) - baseX, y = (report >> 10 & 1023) - baseY, was = usual();
+    int p = ex.packs, mover = ex.crew == SHOVE ? ex.who : p, x = (report & 1023) - baseX, y = (report >> 10 & 1023) - baseY, was = usual();
     if (report >> 25) setIdea(mover, ((report >> 23 & 3) - ex.seat & 3) + 4);
     else if (!good && ex.crew != SHOVE) setIdea(p, 0);  // they could do nothing with it, so it may be wrong
     if (usual() != was) ex.step = 1;               // then others may be in a pocket than it seemed
@@ -533,28 +523,28 @@ inline Action pianoHost() {
   }
   placeAll();
   reserved = (sizeof(PackBoard) + 4095) & ~4095;  // the searches come behind it
-  const int crew = crewAt();
+  int crew = crewAt();
   auto patience = [] { budget = MOST_OPENED; bans = 0; haste = 2; pieces = frees = 1; small = gates = crowd = 0; hand = 0; };
   auto post = [&](int p, int mode, int n) {        // chain[] has n moves of what is in hand
-    const int mover = mode == SHOVE ? ex.who : p;
-    if (ex.outs + 2 - (mode == DELIVER) * (1 + (movedAt(p) >= 0)) > MOST_MOVED) return false;  // no room to note where they are, and what fails on its way home needs some, too
+    int mover = mode == SHOVE ? ex.who : p;
+    if (ex.outs + 2 - (mode == DELIVER) * (1 + (movedAt(p) >= 0)) > (MOST_ROUTE / 3)) return false;  // no room to note where they are, and what fails on its way home needs some, too
     int to[2];
     for (int i : upTo{pieces}) to[i] = pose[i];
-    for (int i : upTo{n}) { const int was = to[0]; to[0] = afterMove(was, chain[i] & 7); if (pieces > 1) to[1] += (to[0] / ANGLES - was / ANGLES) * ANGLES; }
+    for (int i : upTo{n}) { int was = to[0]; to[0] = afterMove(was, chain[i] & 7); if (pieces > 1) to[1] += (to[0] / ANGLES - was / ANGLES) * ANGLES; }
     tilesOf(pieces - 1, to[pieces - 1], [](int t) { on(grid, t) |= GOAL; });
     if (!cutMap(n)) return false;
     ex.packs = p; ex.crew = mode; ex.seat = pb.p[mover].srot; ex.look = hintFor(mover);
     setOrd(POST);
     return true;
   };
-  auto waits = [&](int p) { return bit64(ex.outX + 8, p); };
+  auto waits = [&](int p) { return ex.outX[8 + (p >> 3)] >> (p & 7) & 1; };
   auto held = [&](int p) {                         // can piece p not get away on this map?
     patience(); takeUp(p); setDown(0); layPiece(pose[0], false); ends = 0;
-    const int home_ = pose[0] / ANGLES;
+    int home_ = pose[0] / ANGLES;
     return seek(pose[0], crew, [&](const Step &s) { return !by(s.pose / ANGLES % S, s.pose / ANGLES / S, home_ % S, home_ / S, 7); }) < 0 && exhausted;
   };
   if (ex.at) {                                     // the other piece stands ready: now it pushes
-    const int p = ex.tx, d = ex.at & 3, n = ex.at >> 2;
+    int p = ex.tx, d = ex.at & 3, n = ex.at >> 2;
     patience();
     layBoard(p, ex.who); takeUp(ex.who); takeUp(p, 1); pieces = frees = 2;
     for (int i : upTo{n}) chain[i] = d;
@@ -577,9 +567,9 @@ inline Action pianoHost() {
         // It is out when it can get to where there is room for it, and the other one has to come back from there.
         if (!stageFor(1, crew)) break;
         budget = 8 * MOST_OPENED;
-        const int n = pushOut(1, crew);
+        int n = pushOut(1, crew);
         if (n < pushes || n < 1) continue;
-        const int d = chain[n - 1] & 7;
+        int d = chain[n - 1] & 7;
         if (n == pushes) { ex.tx = p; ex.who = h; ex.at = d | pushes << 2; return wait(); }  // it is there already
         pieces = frees = 1;
         on(grid, 0) = 0; each([&](int x, int y) { if (grid[y][x] & PIN) grid[y][x] = WALL; });
@@ -597,9 +587,9 @@ inline Action pianoHost() {
     for (int i : upTo{8}) any |= ex.outX[i];
     // Of those, the one with the shortest ways.
     int least = 1 << 30;
-    for (int i = any ? 2 * COVERS : coverUsed = 0; i < 2 * COVERS; i++) {
-      if (i == COVERS) { if (least < 1 << 30) break; coverUsed = 0; }
-      sure = i < COVERS;
+    for (int i = any ? 16 : coverUsed = 0; i < 16; i++) {
+      if (i == 8) { if (least < 1 << 30) break; coverUsed = 0; }
+      sure = i < 8;
       if (!solveCover(0, coverUsed)) break;
       int cost = 0;
       for (int p : upTo{pb.np}) cost += farFor(p, p, pb.p[p].rot);
@@ -620,7 +610,7 @@ inline Action pianoHost() {
     patience();
     auto lie = [&] { layBoard(p, -1, bare); takeUp(p); };
     lie();
-    const int start = pose[0];
+    int start = pose[0];
     auto more = [&](int m) {                       // the next part of the way
       if (m < 0 || n + m > 2048) return false;
       for (int i : upTo{m}) pb.first[n + i] = chain[i];
@@ -631,15 +621,15 @@ inline Action pianoHost() {
     };
     setDown(0); layPiece(pose[0], false);
     vague = !pieceIdea(p);
-    haste = hasty == DOOR ? 2 : hasty;
+    haste = hasty == 9 ? 2 : hasty;
     goalTiles(p, [](int x, int y) { if (inside(x, y)) grid[y][x] |= GOAL; });
     aim();
-    if (hasty == DOOR) {
+    if (hasty == 9) {
       // In two parts, for all the ways around the goals are too many to look at: to where it can slide in, and then on with a fence around them.
       units(grid);
-      const int out = slideOut(p), M = pb.k + 1;
+      int out = slideOut(p), M = pb.k + 1;
       if (out < 0) return -1;
-      const int by_ = ((out % PADDED - M - pb.p[p].gx) * pb.u + (out / PADDED - M - pb.p[p].gy) * pb.u * S) * ANGLES;
+      int by_ = ((out % PADDED - M - pb.p[p].gx) * pb.u + (out / PADDED - M - pb.p[p].gy) * pb.u * S) * ANGLES;
       for (int i : upTo{ends}) endPose[i] += by_;
       if (!more(findWay(pose[0], at))) return -1;
       each([&](int x, int y) { if (x < pb.gbox.x - 12 || y < pb.gbox.y - 12 || x >= pb.gbox.x + pb.gbox.w + 12 || y >= pb.gbox.y + pb.gbox.h + 12) grid[y][x] = WALL; });
@@ -655,7 +645,7 @@ inline Action pianoHost() {
     pose[0] = start;
     return n;
   };
-  auto homeBare = [&](int p) { const int n = homeFor(p, 2, true); return n < 0 ? homeFor(p, DOOR, true) : n; };
+  auto homeBare = [&](int p) { int n = homeFor(p, 2, true); return n < 0 ? homeFor(p, 9, true) : n; };
   // Puts piece p aside to where it gets soonest, with the tiles in m[] kept free.
   auto aside = [&](int p) {
     for (int k : {1, 0}) {
@@ -664,8 +654,8 @@ inline Action pianoHost() {
     stageFor(0, crew);                           // for the tiles to keep off
     setDown(0); layPiece(pose[0], false); ends = 0; haste = 1;
     gentle = k; vague = !pieceIdea(p);
-    const int from_ = pose[0] / ANGLES, n = seek(pose[0], crew, [&](const Step &s) {
-      const int at = s.pose / ANGLES;
+    int from_ = pose[0] / ANGLES, n = seek(pose[0], crew, [&](const Step &s) {
+      int at = s.pose / ANGLES;
       if (s.pose % 6 || steps(at % S - from_ % S, at / S - from_ / S) < 8) return false;
       Mask &m = maskOf(s.pose);
       for (int j : upTo{m.n}) if (on(keepOff(), clip(at + m.at[j]))) return false;
@@ -681,24 +671,24 @@ inline Action pianoHost() {
     int p = -1, least = 0;
     for (int i : upTo{pb.np}) if (!atHome(i)) {
       left = 1;
-      const int cost = farFor(i, i, pb.p[i].rot) - 60 * over(i) + 1000 * waits(i);
+      int cost = farFor(i, i, pb.p[i].rot) - 60 * over(i) + 1000 * waits(i);
       if (!(used >> i & 1) && (p < 0 || cost < least)) { p = i; least = cost; }
     }
     if (p < 0 || least >= cheap) break;
     used |= 1ull << p;
-    bool clear = true;
+    bool clr = true;
     layBoard(p);
-    goalTiles(p, [&](int x, int y) { clear &= grid[y][x] == FLOOR; });
-    if (!clear || !peels(p)) continue;
+    goalTiles(p, [&](int x, int y) { clr &= grid[y][x] == FLOOR; });
+    if (!clr || !peels(p)) continue;
     tries++;
-    const int cost = homeFor(p) < 0 && (exhausted || homeFor(p, DOOR) < 0) ? NONE_BEST : wayCost - 60 * over(p) + 1000 * waits(p);
+    int cost = homeFor(p) < 0 && (exhausted || homeFor(p, 9) < 0) ? NONE_BEST : wayCost - 60 * over(p) + 1000 * waits(p);
     if (cost < cheap) { cheap = cost; best = p; }
   }
   if (best >= 0) {
     wipe(pb.m);
     if (waits(best) && ex.crew != STAGE && me.T & 4 && aside(best)) return wait();  // it went wrong from here
     int n = -1;
-    for (int k : {1, 2, +DOOR}) if (n < 0) n = homeFor(best, k);
+    for (int k : {1, 2, 9}) if (n < 0) n = homeFor(best, k);
     // Whatever it would build in goes first.
     unsigned char kept_[sizeof chain];
     copy(kept_, chain);
@@ -721,13 +711,14 @@ inline Action pianoHost() {
     reach(me.x, me.y, [](int x, int y) { return pb.land[y][x] == FLOOR && !(all_[y][x] & GOAL); });
     each([](int x, int y) { grid[y][x] = seen[y][x]; });
     ex.outs = 0;
-    if (store(MINI_BITS)) { ex.crew = INSPECT; setOrd(POST); }
+    if (store(1504)) { ex.crew = INSPECT; setOrd(POST); }
     else me.why = NO_ROUTE;
     return wait();
   }
   // Nothing can: the loose pieces on the way of the one that needs the fewest of them moved go aside. The way is as if they were not there.
   unsigned long long who[64] = {};
-  showLying();
+  wipe(pb.save);
+  for (int i : upTo{pb.np}) if (!atHome(i)) paintAt(pb.save, i, i + 1);
   auto along = [&](int n, auto f) {                // all tiles that the piece in hand comes to, and those next to them
     for (int i = 0, q = pose[0]; i <= n; i++) {
       tilesOf(0, q, [&](int t) { for (int k : upTo{9}) f(t + (k / 3 - 1) * S + k % 3 - 1); });
@@ -735,15 +726,15 @@ inline Action pianoHost() {
     }
   };
   for (int q : upTo{pb.np}) if (!atHome(q) && peels(q)) {
-    const int n = homeBare(q);
+    int n = homeBare(q);
     if (n < 0) continue;
-    who[q] = blockers(q);
-    along(n, [&](int t) { if (const int i = pb.save[t / S][t % S]; i && i != q + 1) who[q] |= 1ull << (i - 1); });
+    goalTiles(q, [&](int x, int y) { if (int i = pb.save[y][x]; i && i != q + 1) who[q] |= 1ull << (i - 1); });
+    along(n, [&](int t) { if (int i = pb.save[t / S][t % S]; i && i != q + 1) who[q] |= 1ull << (i - 1); });
   }
   unsigned long long done_ = 0;
   for (bool loose = false;;) {                     // loose: wherever there is room, but not the same one again and again
     int q = -1, least = 99;
-    for (int i : upTo{pb.np}) if (const int n = __builtin_popcountll(who[i]); n && n < least && !(done_ >> i & 1)) { least = n; q = i; }
+    for (int i : upTo{pb.np}) if (int n = __builtin_popcountll(who[i]); n && n < least && !(done_ >> i & 1)) { least = n; q = i; }
     if (q < 0) { if (loose) break; loose = true; done_ = 0; continue; }
     done_ |= 1ull << q;
     wipe(pb.m);

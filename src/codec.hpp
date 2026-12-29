@@ -15,9 +15,8 @@ template <class T> T &on(T (&map)[S][S], int spot) { return map[spot / S][spot %
 static unsigned char code[MAP_BYTES + 16];
 static int codeSize;                              // bytes, or -1: too big
 
-constexpr int NEAR = 256, WIDE = 1 << 14, MOST = 250;
 struct Counts {
-  unsigned char tile[NEAR + 2 * WIDE][2][2];      // context, known? or wall?, no or yes
+  unsigned char tl[256 + (1 << 15)][2][2];      // context, known? or wall?, no or yes
   unsigned short thing[4][256][2];                // crate? or goal? Piano: pinned? a hinge?
 };
 #ifndef PLAN_STATES
@@ -33,8 +32,7 @@ struct Shape {
   bool has(int u, int v) const { return (unsigned)u < w && (unsigned)v < h && on[v][u]; }
 };
 // Sokoban: what a crate can look like; tiles of the patch of crate at this place. See sokosearch.hpp.
-constexpr int MOST_FORMS = 60;
-struct Parts { Shape form[MOST_FORMS]; unsigned char size[S][S]; short steps[4 * REACH * REACH], fits[4 * REACH * REACH]; };
+struct Parts { Shape form[60]; unsigned char sz[S][S]; short steps[4 * REACH * REACH], fits[4 * REACH * REACH]; };
 // The planner and the coder never run at the same time.
 struct Search {
   unsigned short cost[PLAN_STATES], back[PLAN_STATES], heap[PLAN_STATES], where[PLAN_STATES];
@@ -51,25 +49,25 @@ inline bool growAdded() {
 alignas(8) static union { Counts counts; Search plan; unsigned char steps[49][1024]; Parts parts; } scratch;
 
 struct Shares {
-  unsigned of[MOST + 2];                          // 2^31 / (10 n + 1)
-  constexpr Shares() : of() { for (int n : upTo{MOST + 2}) of[n] = 0x80000000 / (n * 10 + 1); }
+  unsigned of[252];                          // 2^31 / (10 n + 1)
+  constexpr Shares() : of() { for (int n : upTo{252}) of[n] = 0x80000000 / (n * 10 + 1); }
 };
 static constexpr Shares SHARE;
 
 struct Coder {
-  unsigned low = 0, range = ~0, value = 0;
+  unsigned low = 0, range = ~0, val = 0;
   int at = 0;
   bool encoding, full = false;
-  Coder(bool e) : encoding(e) { if (!e) for (int i = 4; i--;) value = value << 8 | next(); }
+  Coder(bool e) : encoding(e) { if (!e) for (int i = 4; i--;) val = val << 8 | next(); }
   unsigned next() { return at < codeSize ? code[at++] : 0; }
   void put(unsigned b) { if (at < MAP_BYTES) code[at++] = b; else full = true; }
   int bit(int b, unsigned one) {                  // one: the chance of a 1, out of 65536
     unsigned mid = (range >> 16) * one;
-    if (!encoding) b = value - low < mid;
+    if (!encoding) b = val - low < mid;
     if (b) range = mid; else { low += mid; range -= mid; }
     while (true) {
       if ((low ^ (low + range)) >= (1 << 24)) { if (range >= (1 << 16)) break; range = -low & 0xFFFF; }
-      if (encoding) put(low >> 24); else value = value << 8 | next();
+      if (encoding) put(low >> 24); else val = val << 8 | next();
       low <<= 8; range <<= 8;
     }
     return b;
@@ -92,8 +90,8 @@ inline void runCoder(Coder &c, int w, int h) {
       if (y > 1) down[x] = get(x, y - 1) == get(x, y - 2) ? down[x] + (down[x] < 7) : 0;
       left = x > 1 && get(x - 1, y) == get(x - 2, y) ? left + (left < 7) : 0;
       int close = get(x - 1, y) | get(x, y - 1) << 2 | get(x - 1, y - 1) << 4 | get(x + 1, y - 1) << 6;
-      unsigned char(*use[3])[2] = {n.tile[close], n.tile[NEAR + (close | get(x + 2, y - 1) << 8 | get(x, y - 2) << 10 | get(x - 2, y) << 12)],
-                                   n.tile[NEAR + WIDE + (close | left << 8 | down[x] << 11)]};
+      unsigned char(*use[3])[2] = {n.tl[close], n.tl[256 + (close | get(x + 2, y - 1) << 8 | get(x, y - 2) << 10 | get(x - 2, y) << 12)],
+                                   n.tl[256 + (1 << 14) + (close | left << 8 | down[x] << 11)]};
       int v = c.encoding ? cells[y][x] : 0;
       for (int q : upTo{2}) {               // known? then wall?
         unsigned p[3], sum = 0;
@@ -109,7 +107,7 @@ inline void runCoder(Coder &c, int w, int h) {
         unsigned scale = (1 << 24) / (b ? one : 65536 - one);
         for (int i : upTo{3}) {
           unsigned char *k = use[i][q];
-          if (++k[b] + k[!b] > MOST) { k[0] >>= 1; k[1] >>= 1; }
+          if (++k[b] + k[!b] > 250) { k[0] >>= 1; k[1] >>= 1; }
           unsigned long long g = (unsigned long long)weight[q][i] * (b ? p[i] : 65536 - p[i]) * scale >> 24;
           weight[q][i] = g < 60 ? 60 : g > 21000 ? 21000 : (unsigned)g;
         }
@@ -119,7 +117,7 @@ inline void runCoder(Coder &c, int w, int h) {
       if (v & FLOOR) {
         int around = thing(x - 1, y) | thing(x, y - 1) << 2 | thing(x - 1, y - 1) << 4 | thing(x + 1, y - 1) << 6;
         for (int q = 0; q < (me.family == PIANO && v & CRATE ? 4 : 2); q++) {
-          const int bit = q < 2 ? 2 + q : 4 + q;
+          int bit = q < 2 ? 2 + q : 4 + q;
           if (q > 1) around = 1 + (pin(x - 1, y) | pin(x, y - 1) << 2);
           unsigned short *k = n.thing[q][around];
           unsigned yes = around ? 2 : 1, no = around ? 2 : 200;  // crates and goals are rare

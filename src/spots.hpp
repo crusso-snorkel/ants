@@ -31,10 +31,6 @@ inline int pick(int c, int n, bool chain, int (*out)[2], const int *from = 0) {
   int reached = reach(start % S, start / S, freeFloor);
   copy(open_, seen);
   if (from) reached = reach(from[0], from[1], [&](int x, int y) { return open_[y][x] && (!avoid[y][x] || (across && by(x, y, from[0], from[1], across))); });
-  auto free = [&](int x, int y) {
-    for (int k : upTo{4}) if (open_[y + DY[k]][x + DX[k]]) return true;
-    return false;
-  };
   while (found < n) {
     int i = 0;
     for (; i < reached; i++) {
@@ -47,7 +43,11 @@ inline int pick(int c, int n, bool chain, int (*out)[2], const int *from = 0) {
       }
       open_[y][x] = false;
       bool good = true;
-      for (int j : upTo{found}) good = good && free(out[j][0], out[j][1]);
+      for (int j : upTo{found}) {
+        bool ok = false;
+        for (int k : upTo{4}) ok |= open_[out[j][1] + DY[k]][out[j][0] + DX[k]];
+        good &= ok;
+      }
       if (good) { out[found][0] = x; out[found++][1] = y; break; }
       open_[y][x] = true;  // it would wall in an earlier place
     }

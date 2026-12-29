@@ -11,7 +11,7 @@ static bool walked,                               // I took a step last turn
     reopen,                                       // see updateMap()
     astray,                                       // I stand where the rough map has no floor
     stranger;                                     // an ant from another frame is in sight
-struct Neighbour { State s; int u, v, key, left; unsigned value; };
+struct Neighbour { State s; int u, v, ky, left; unsigned val; };
 static Neighbour near[24];
 static int nears, foot,                           // paint underfoot, -1 if none
     baseX, baseY,                                 // frame position of grid tile (0, 0)
@@ -28,7 +28,6 @@ inline int waited() { return me.T - ex.since; }
 inline bool nearby(int x, int y, int r) { return by(me.x, me.y, x, y, r); }
 inline int count(int set) { return __builtin_popcount((unsigned)set); }
 inline int highest(int set) { return 32 - __builtin_clz((unsigned)set | 1); }  // highest ID in the set, + 1
-constexpr int PATIENCE = 1000;                    // then the host leaves with the ants it has
 inline bool isPackCrew() { return me.family == PIANO && (me.frame & 64); }
 inline int behind() { return isPackCrew() ? me.pushed % 3 : 0; }  // how far back a pusher has painted, see pushCycle()
 
@@ -37,10 +36,10 @@ inline int behind() { return isPackCrew() ? me.pushed % 3 : 0; }  // how far bac
 // Sokoban plans on a map that is turned or mirrored, by the shape of the board and not by how it is shown; see facing(). Everything an
 // ant remembers from then on is turned, too, so only what it sees and what it does has to be turned back.
 // Mirrors x if t is odd, then y, and then swaps them. end: where 0 goes.
-inline void flip(int &x, int &y, int t, int end) {
-  if (t & 1) x = end - x;
-  if (t & 2) y = end - y;
-  if (t & 4) { const int z = x; x = y; y = z; }
+inline void flip(int &x, int &y, int t, int ed) {
+  if (t & 1) x = ed - x;
+  if (t & 2) y = ed - y;
+  if (t & 4) { int z = x; x = y; y = z; }
 }
 inline Tile peek(int x, int y) { flip(x, y, soko.turn, 0); return sense(x, y); }
 inline Action go(int k) {
@@ -51,7 +50,7 @@ inline Action go(int k) {
 // Turns the grid and my places in it. In the frame, a tile at 0 goes to 1023.
 inline void spin(int t) {
   copy(spare_, grid);
-  each([&](int x, int y) { const int v = spare_[y][x]; flip(x, y, t, S - 1); grid[y][x] = v; });
+  each([&](int x, int y) { int v = spare_[y][x]; flip(x, y, t, S - 1); grid[y][x] = v; });
   flip(me.x, me.y, t, S - 1); flip(me.sx, me.sy, t, S - 1); flip(me.cx, me.cy, t, S - 1); flip(baseX, baseY, t, 1024 - S);
 }
 // One of the eight ways to read what the last search has reached: the same tiles come in the same order, however the board is shown.
@@ -63,7 +62,7 @@ inline int facing(int seed) {
     unsigned h = seed;
     int last = 0;
     each([&](int x, int y) {
-      const int at = y * S + x;
+      int at = y * S + x;
       flip(x, y, t, S - 1);
       if (!seen[y][x]) return;
       if (last) h = mix(h, 16 * (at - last) + grid[y][x]);
@@ -91,16 +90,16 @@ inline void look() {
         Reader<ants::Snapshot> r{t.memory};
         fields(r, n.s);
         nx[nears - 1] = Extra{};
-        Soko other{};
+        Soko oth{};
         if (n.s.phase == DEPOT) extra(r, n.s, nx[nears - 1]);
-        if (n.s.phase == SOKO) sokoExtra(r, n.s, other);
-        nearSoko[nears - 1] = other;
-        if (other.job == PUSHING && me.family == PIANO && me.phase == SOKO && soko.job == MEET && soko.crates && n.s.hash == me.hash) {  // it has planned for me, see beginHaul()
-          other.contact |= soko.contact;          // observations survive a teammate's new plan
-          soko = other;
+        if (n.s.phase == SOKO) sokoExtra(r, n.s, oth);
+        nearSoko[nears - 1] = oth;
+        if (oth.job == PUSHING && me.family == PIANO && me.phase == SOKO && soko.job == MEET && soko.crates && n.s.hash == me.hash) {  // it has planned for me, see beginHaul()
+          oth.contact |= soko.contact;          // observations survive a teammate's new plan
+          soko = oth;
           for (auto p : {&State::cx, &State::cy, &State::begun, &State::fill, &State::leg, &State::legs, &State::pushed, &State::last, &State::trail, &State::wrong}) me.*p = n.s.*p;
         }
-        n.u = u - 2; n.v = v - 2; n.key = r.key; n.left = r.left; n.value = r.value;
+        n.u = u - 2; n.v = v - 2; n.ky = r.ky; n.left = r.left; n.val = r.val;
       }
     }
 }
@@ -138,14 +137,14 @@ inline void settle() {
     // An ant without a plan may have seen a crate only where a crew had pushed it. Neither keeps its map.
     // Sokoban, every other time: walls and goals stay where they are, also those that nobody can see before a push. The rest is seen again.
     // Piano: then the whole map stays, for nobody writes to it while a free piece moves; and the pinned ones turn back.
-    const int rel = me.family == PIANO ? 64 : 32;
+    int rel = me.family == PIANO ? 64 : 32;
     bool known = me.phase == SOKO && !isMaze() && !me.errors && me.frame < rel && me.sx >= 8 && (me.family == PIANO || !(me.epoch & 1));
     if (known) { soko.pins = 0; me.x = me.sx; me.y = me.sy; known = openMap(); }
     if (known) {
       each([](int x, int y) { auto &t = grid[y][x]; t = t == WALL || me.family == PIANO ? t : t & GOAL ? FLOOR | GOAL : 0; });
     }
     spin(soko.turn);                              // back to how the board is shown
-    known = known && keepMap();
+    known &= keepMap();
     unlay();
     bool drop = me.errors || (me.phase >= LATE && !known) || (me.phase == EXPLORE && !me.plan.hash && !(me.whole && me.why == NO_ROUTE));  // no crew, no crate moved
     // What stage B split up is gone for good. Its ants begin again at once, those who know their start in the shared frame there.
@@ -177,10 +176,10 @@ inline bool crewLeft() {
 }
 
 // ---- The map ----
-inline void shift(State &s, int dx, int dy) {
-  for (int *x : {&s.x, &s.sx, &s.cx}) *x += dx;
-  for (int *y : {&s.y, &s.sy, &s.cy}) *y += dy;
-  if (s.box.w) { s.box.x += dx; s.box.y += dy; }
+inline void shift(State &s, int rx, int ry) {
+  for (int *x : {&s.x, &s.sx, &s.cx}) *x += rx;
+  for (int *y : {&s.y, &s.sy, &s.cy}) *y += ry;
+  if (s.box.w) { s.box.x += rx; s.box.y += ry; }
 }
 inline void unlay() { shift(me, baseX, baseY); baseX = baseY = 0; opened = false; }  // positions count in the frame again
 inline bool wide(Rect &r) { return r.w > SPAN || r.h > SPAN; }
@@ -204,7 +203,7 @@ inline Rect surroundings() {
   return r;
 }
 void turnPins(bool now);
-void doubtPins(int tile);
+void doubtPins(int tl);
 // Check the unmodified trip map on every leg, including the walk back.
 // Keeper seats at the depot are artificial walls.
 inline void checkObstacles() {
@@ -232,8 +231,7 @@ inline void adoptCode(Rect &b) {              // the map coded last is mine from
 // becomes wall if it leads nowhere, for it touches one piece of what is covered and no more. So no way is ever cut off, and ragged walls cost less. All stays
 // as it is near crates and goals, and near what nobody has seen, for that can change it all: two ants must never close two ways that each took the other for open.
 // What one ant has made a wall stays one for all, so all come to the same map; but see updateMap(). me.rough never falls before the next reset.
-constexpr int ROUGH_BITS = 1600;                  // room for the legs of a plan, too
-inline bool mayBeRough() { return me.family == SOLIDS && !isMaze() && me.T > FIFTH; }  // on a maze the depot takes care of it
+inline bool mayBeRough() { return me.family == SOLIDS && !isMaze() && me.T > 1000; }  // on a maze the depot takes care of it
 inline void smooth() {
   if (isMaze()) return;
   int at = me.y * S + me.x;                       // in the largest piece
@@ -248,14 +246,14 @@ inline void smooth() {
     int most = 0;
     wipe(dist);
     for (int what : {0, 2, 3}) for (int i : upTo{S * S}) if (freeFloor(i % S, i / S) && on(tileCrate, i) == what && !on(dist, i)) {
-      const int n = reach(i % S, i / S, [&](int x, int y) { return freeFloor(x, y) && tileCrate[y][x] == what; });
+      int n = reach(i % S, i / S, [&](int x, int y) { return freeFloor(x, y) && tileCrate[y][x] == what; });
       if (n > most && !what) { most = n; at = i; }
       int next = 0;                               // the piece it touches
       bool shut = what > 2 && !seen[me.y][me.x];
       for (int j : upTo{n}) {
-        const int spot = order[j];
+        int spot = order[j];
         on(dist, spot) = i;
-        for (int d : {1, -1, S, -S}) if (const int o = on(dist, spot + d); o && on(tileCrate, spot + d) != what) { shut &= !next || next == o; next = o; }
+        for (int d : {1, -1, S, -S}) if (int o = on(dist, spot + d); o && on(tileCrate, spot + d) != what) { shut &= !next || next == o; next = o; }
       }
       if (shut && next) for (int j : upTo{n}) on(grid, order[j]) = WALL;
     }
@@ -266,14 +264,14 @@ inline void smooth() {
 }
 // Codes the grid as my map. Returns false, and keeps the old map, if it does not fit.
 inline bool keepMap(int limit) {
-  const int was = me.rough;
+  int was = me.rough;
   if (me.rough && isMaze()) return false;
   for (;; me.rough++) {
     if (me.rough) smooth();
     Rect b = knownBox();
     if (!holds(b)) break;
     encodeGrid(b);
-    if (codeSize >= 0 && codeSize * 8 <= limit && !(me.family == PIANO && codeSize > PIANO_BYTES)) { adoptCode(b); return true; }
+    if (codeSize >= 0 && codeSize * 8 <= limit && !(me.family == PIANO && codeSize > MAP_BYTES - 7)) { adoptCode(b); return true; }
     if (!mayBeRough() || me.rough > 6) break;
   }
   me.rough = was;
@@ -300,7 +298,7 @@ inline void mark(int x, int y, int v) {
 inline void observe() {
   // Piano: a gate is not where it should be, so someone was wrong about its hinge. Nothing in sight goes into the map then.
   for (int i : upTo{!soko.job && soko.pins ? 25 : 0})
-    if (const int x = me.x - 2 + i % 5, y = me.y - 2 + i / 5; floorAt(x, y) && startCrate(x, y) != crateAt(x, y)) { doubtPins(y * S + x); changed = true; soko.job = REST; return; }
+    if (int x = me.x - 2 + i % 5, y = me.y - 2 + i / 5; floorAt(x, y) && startCrate(x, y) != crateAt(x, y)) { doubtPins(y * S + x); changed = true; soko.job = REST; return; }
   for (int v = -2; v <= 2; v++) for (int u = -2; u <= 2; u++) {
     int x = me.x + u, y = me.y + v;
     Object o = view[v + 2][u + 2];
@@ -328,7 +326,7 @@ inline bool related(Neighbour &n, int &ax, int &ay) {
 
 inline void readCode(const Neighbour &n, unsigned char *to) {  // its coded map
   Reader<ants::Snapshot> r{peek(n.u, n.v).memory};
-  r.key = n.key; r.left = n.left; r.value = n.value;
+  r.ky = n.ky; r.left = n.left; r.val = n.val;
   for (int i = 0; i < n.s.size && i < MAP_BYTES; i++) { int b; r(b, 8); to[i] = b; }
 }
 

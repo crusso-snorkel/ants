@@ -16,9 +16,9 @@ inline bool bridge() {
   for (int t : upTo{lodge ? 0 : S * S}) if (on(grid, t) == WALL) for (int d : {1, S}) {
     int a = t - d, b = t + d;
     if (lodge || !freeFloor(a % S, a / S) || !freeFloor(b % S, b / S)) continue;
-    const int size = reach(a % S, a / S, freeFloor);
+    int sz = reach(a % S, a / S, freeFloor);
     if (on(seen, b)) continue;
-    if (size >= reach(b % S, b / S, freeFloor)) a ^= b ^= a ^= b;
+    if (sz >= reach(b % S, b / S, freeFloor)) a ^= b ^= a ^= b;
     if (!(on(grid, a) & GOAL)) { lodge = a; window = b; }
   }
   return lodge;
@@ -34,10 +34,10 @@ inline bool explore(Action &out, int cx = 0, int cy = 0, int r = S, bool walls =
     bool looks = edge(grid, x, y);
     // Piano: also what may be a piece's tile between it and a wall, for without it nobody knows the shape.
     for (int i = 0; me.family == PIANO && i < 25; i++) for (int k : upTo{4}) {
-      const int u = x - 2 + i % 5, v = y - 2 + i / 5;
+      int u = x - 2 + i % 5, v = y - 2 + i / 5;
       looks |= !grid[v][u] && startCrate(u + DX[k], v + DY[k]);
     }
-    for (int k : upTo{walls * 4}) if (const int u = x + 2 * DX[k], v = y + 2 * DY[k]; !me.family || box.has(u, v)) looks |= !grid[v][u] && grid[y + DY[k]][x + DX[k]] == WALL;
+    for (int k : upTo{walls * 4}) if (int u = x + 2 * DX[k], v = y + 2 * DY[k]; !me.family || box.has(u, v)) looks |= !grid[v][u] && grid[y + DY[k]][x + DX[k]] == WALL;
     return looks && by(x, y, cx, cy, r);
   };
   auto open = [](int x, int y) { return freeFloor(x, y) && !crateAt(x, y); };
@@ -197,7 +197,7 @@ inline Action agree() {
     int n = count(me.present);
     bool all = me.present == me.roster && n >= 6;
     if (all && openMap() && mazeCrates(me.box)) all = n >= teamSize();
-    if ((all || (n >= 4 && me.T - me.last > PATIENCE)) && !makePlan()) { p = Plan{}; 
+    if ((all || (n >= 4 && me.T - me.last > 1000)) && !makePlan()) { p = Plan{}; 
       // No plan: once more from another gathering place, with the same map, and then with a depot, which plans from elsewhere and in parts.
       if (me.why || me.epoch > 1) enterDepot(); else me.why = NO_ROUTE;
       return wait();
@@ -210,7 +210,7 @@ inline Action agree() {
     me.turn = 0; me.legs = me.leg = me.pushed = me.begun = 0; me.last = me.T;
   }
   if (!p.hash && isMaze() && !me.why && (me.present & 15) != 15 && me.id >= 4) {
-    const int d = me.T - me.last;
+    int d = me.T - me.last;
     if (d > 100 && d < 550) {
       for (int i : upTo{nears}) if (near[i].s.phase == SOKO && !(near[i].s.roster >> 4)) { me.present = 0; me.born = me.T / WINDOW; return wait(); }
       if (openMap()) {
@@ -241,7 +241,7 @@ inline Action gather() {
     if (!me.family && bridge()) return towards(search(me.x, me.y, freeFloor, either));
     if (me.family == PIANO && !me.phase) {         // meet() comes a turn later, for this uses up the search
       if (!me.epoch) {                            // later on it is one, and the maps are not the same before they meet
-        const int good = isPiece();
+        int good = isPiece();
         auto near2 = [](int x, int y) { return by(x, y, lodge % S, lodge / S, 2); };
         unlay();
         lodge = 0;
@@ -256,7 +256,7 @@ inline Action gather() {
           reach(me.x, me.y, freeFloor);
           int sides = on(seen, lodge) * 3;        // is there a room of its own at all? The others have been on both sides of it, or it is only the next room behind a gate
           for (int i : upTo{S}) sides |= seen[lodge / S][i] << (i > lodge % S) | seen[i][lodge % S] << (2 + (i > lodge / S));
-          if ((good > 1 || sides % 4 > 2 || sides > 11) && (!ready || !(told || on(seen, lodge)))) if (const int at = search(me.x, me.y, freeFloor, near2); at >= 0) return towards(at);
+          if ((good > 1 || sides % 4 > 2 || sides > 11) && (!ready || !(told || on(seen, lodge)))) if (int at = search(me.x, me.y, freeFloor, near2); at >= 0) return towards(at);
         }
       }
       me.phase = SOKO; soko.since = me.T;

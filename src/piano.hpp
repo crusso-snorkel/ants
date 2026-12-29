@@ -19,13 +19,13 @@ struct Sines {
 };
 static constexpr Sines SINES;
 inline int sine(int degrees) {                    // not for negative ones
-  const int half = degrees % 180, v = SINES.of[half > 90 ? 180 - half : half];
+  int half = degrees % 180, v = SINES.of[half > 90 ? 180 - half : half];
   return degrees % 360 < 180 ? v : -v;
 }
 constexpr int UNIT = 1000000;
 // The place in the diagram that covers tile (x, y), counted from the pivot. Less than 0: none, by so much.
 inline int spotOf(int x, int y, int degrees) {
-  const int c = sine(degrees + 90), s = sine(degrees), u = x * c + y * s + UNIT / 2 * body.w, v = y * c - x * s + UNIT / 2 * body.h;
+  int c = sine(degrees + 90), s = sine(degrees), u = x * c + y * s + UNIT / 2 * body.w, v = y * c - x * s + UNIT / 2 * body.h;
   // The signs come before the divisions, which round towards zero.
   int out = 0;
   for (int o : {u, v, body.w * UNIT - 1 - u, body.h * UNIT - 1 - v}) if (o < out) out = o;
@@ -38,9 +38,9 @@ template <class F> void footprint(int degrees, F f) {
     for (int i : upTo{l.n}) f(((int *)heap)[l.from + i]);
     return;
   }
-  const int r = (body.w + body.h) / 2 + 1;
+  int r = (body.w + body.h) / 2 + 1;
   for (int y = -r; y <= r; y++) for (int x = -r; x <= r; x++) {
-    if (const int at = spotOf(x, y, degrees); at < 0) x += (-at - 1) / UNIT;  // no step brings it nearer by more than a tile
+    if (int at = spotOf(x, y, degrees); at < 0) x += (-at - 1) / UNIT;  // no step brings it nearer by more than a tile
     else if (body.on(at)) f(y * S + x);
   }
 }
@@ -81,9 +81,8 @@ inline int spinFor(int m) { return m < TURN ? 0 : 9 - 2 * m; }  // what spinOf()
 inline int turned(int pose, int m) { return pose - pose % ANGLES + (pose % ANGLES + (m == TURN ? 1 : ANGLES - 1)) % ANGLES; }
 inline int afterMove(int pose, int m) { return m < TURN ? pose + stepTo(m) * ANGLES : turned(pose, m); }
 
-constexpr int MOST_ENDS = 99;
 static int hand,                                  // the piece at hand
-    startPose, ends, endPose[MOST_ENDS],   // where it is at first, and where it covers its goal, or has to go
+    startPose, ends, endPose[99],   // where it is at first, and where it covers its goal, or has to go
     pieces, frees, small,                         // how many; the free ones come first, and then those that are pinned; those that are passive, as bits
     kindOf[MOST_PIECES],                          // the first one that is just like it, see passive()
     began[MOST_PIECES], pose[MOST_PIECES], goal[MOST_PIECES];  // of all of them: at first, now, in the end
@@ -94,7 +93,7 @@ inline Mask &maskOf(int pose) {
   return m;
 }
 inline void layPiece(int pose, bool there) {           // the piece at hand, on the maps of what is in the way
-  for (int i : upTo{maskOf(pose).n}) { const int t = clip(pose / ANGLES + maskOf(pose).at[i]); on(crateNow, t) = there; on(solid, t) = there || !floorAt(t % S, t / S); }
+  for (int i : upTo{maskOf(pose).n}) { int t = clip(pose / ANGLES + maskOf(pose).at[i]); on(crateNow, t) = there; on(solid, t) = there || !floorAt(t % S, t / S); }
 }
 // f gets every tile of piece i in this pose. Another one is at hand after that.
 template <class F> void tilesOf(int i, int pose, F f) {
@@ -147,26 +146,26 @@ inline bool shove(int c, int m, bool mark = false, int with = ~0) {
   how[c] = m;
   for (int from = 0; good && from < n;) {
     int force[MOST_PIECES][4] = {};               // on what is struck: along x and y, the lever, and if there is any
-    for (const int to = n; from < to; from++) {
-      const int i = list[from], at = pose[i] / ANGLES, spin = spinFor(how[i]);
+    for (int to = n; from < to; from++) {
+      int i = list[from], at = pose[i] / ANGLES, spin = spinFor(how[i]);
       turns |= spin;
       body = part[i];
-      bool clear = false;
+      bool clr = false;
       auto run = [&](int s) {
-        const int t = clip(at + s + stepTo(how[i])), x = t % S, y = t / S;
+        int t = clip(at + s + stepTo(how[i])), x = t % S, y = t / S;
         auto &there = on(news, t);
-        if (clear) there &= 127;
-        if (clear || there & 128) return;         // each tile counts once
-        const int o = there - 1;
+        if (clr) there &= 127;
+        if (clr || there & 128) return;         // each tile counts once
+        int o = there - 1;
         there |= 128;
         good &= (floorAt(x, y) || (i >= frees && inside(x, y) && y >= high && y < high + tall && !(grid[y][x] & 3)));  // a gate may open into what nobody has seen yet
         if (mark) on(ran, t) = true;
         if (o < 0 || how[o] != LOOK) return;
         more = true;
-        const int fx = spin ? spin * (at / S - y) : DX[how[i]], fy = spin ? spin * (x - at % S) : DY[how[i]], p = pose[o] / ANGLES;
+        int fx = spin ? spin * (at / S - y) : DX[how[i]], fy = spin ? spin * (x - at % S) : DY[how[i]], p = pose[o] / ANGLES;
         force[o][0] += fx; force[o][1] += fy; force[o][2] += (x - p % S) * fy - (y - p / S) * fx; force[o][3] = 1;
       };
-      do if (spin) sweep((pose[i] + (spin < 0) * (ANGLES - 1)) % ANGLES, run); else footprint(pose[i] % ANGLES * 15, run); while ((clear = !clear) && more);
+      do if (spin) sweep((pose[i] + (spin < 0) * (ANGLES - 1)) % ANGLES, run); else footprint(pose[i] % ANGLES * 15, run); while ((clr = !clr) && more);
     }
     for (int o : upTo{pieces}) if (auto &f = force[o]; f[3]) {
       const bool flat = steps(f[0], 0) >= steps(f[1], 0);
@@ -187,7 +186,7 @@ template <class Hit> bool canMove(int pose, int m, Hit hit, int k = 4) {
   Mask &over = pathOf(pose, m);
   for (int i : upTo{over.n}) {
     for (int j = k; j < 5; j++) {                 // the last one is the tile itself
-      const int t = pose / ANGLES + stepTo(m) + over.at[i] + stepTo(j);
+      int t = pose / ANGLES + stepTo(m) + over.at[i] + stepTo(j);
       if ((unsigned)t >= S * S || (on(solid, t) && !on(crateNow, t) && !hit(t, over.at[i]))) return false;
     }
   }
@@ -207,7 +206,7 @@ inline void fillHoles() {
 // ---- What is it? ----
 // The first n tiles of order[], with r around them, are a piece whose diagram has been turned by k * 90 degrees. Takes it in hand and returns its pose.
 inline int draw(const Rect &r, int n, int k) {
-  const int px = r.x + (r.w - (k == 1 || k == 2)) / 2, py = r.y + (r.h - k / 2) / 2;
+  int px = r.x + (r.w - (k == 1 || k == 2)) / 2, py = r.y + (r.h - k / 2) / 2;
   wipe(body);
   body.w = k & 1 ? r.h : r.w; body.h = k & 1 ? r.w : r.h;
   for (int i : upTo{n}) body.add(spotOf(order[i] % S - px, order[i] / S - py, k * 90));
@@ -231,22 +230,22 @@ inline bool know(int idea) {
   });
   const bool pack = isPackCrew() || (me.phase == DEPOT && me.family == PIANO);
   for (int pass : upTo{2}) {
-    const int own = pack ? 1 - pass : pass;
+    int own = pack ? 1 - pass : pass;
     const Rect r = box[own];
     if (!r.w || r.w > MOST_WIDE || r.h > MOST_WIDE || count[own] > MOST_AREA / 2 ||
         reach(first[own] % S, first[own] / S, [&](int x, int y) { return marked(y * S + x, own); }) != count[own]) return false;
-    const int k = pack ? idea & 3 : quarter(r, idea & 3);
+    int k = pack ? idea & 3 : quarter(r, idea & 3);
     draw(r, count[own], k);
     int skip = idea >> 2;
     startPose = ends = 0;
     for (int i : upTo{ANGLES}) {
-      const int a = (i + k * 6) % ANGLES;         // a piece that looks the same from two sides: each idea begins with another one
+      int a = (i + k * 6) % ANGLES;         // a piece that looks the same from two sides: each idea begins with another one
       Mask &m = maskOf(a);
       // Where does it cover all that is marked, and nothing else that anybody has seen?
       for (int piece : upTo{2}) for (int j : upTo{m.n}) {
-        const int at = first[piece] - m.at[j];
+        int at = first[piece] - m.at[j];
         int n = 0;
-        for (int l = 0; l < m.n && n >= 0; l++) if (const int t = at + m.at[l]; (unsigned)t >= S * S) n = -1; else n = marked(t, piece) ? n + 1 : on(grid, t) ? -1 : n;
+        for (int l = 0; l < m.n && n >= 0; l++) if (int t = at + m.at[l]; (unsigned)t >= S * S) n = -1; else n = marked(t, piece) ? n + 1 : on(grid, t) ? -1 : n;
         if (n != count[piece]) continue;
         if (!piece) endPose[ends++] = at * ANGLES + a; else if (!skip--) startPose = at * ANGLES + a;
         break;
@@ -262,18 +261,18 @@ inline int ideaOf(unsigned wrong, int piece) { return __builtin_ctz((~(wrong >> 
 // It looks the same at first, but not at each angle. All bars of a board are taken for the same kind, the left half if the highest bit of me.wrong is set. That bit is of no use
 // otherwise: if the last idea of the eighth piece alone is out, the others still come first.
 constexpr unsigned LEFTIES = 1u << 31;
-inline int hinged(Rect &r, int end) {
-  const int n = r.w * r.h;
+inline int hinged(Rect &r, int ed) {
+  int n = r.w * r.h;
   wipe(body);
   body.w = 2 * n - 1; body.h = 1;
   for (int i : upTo{n}) body.add((me.wrong < 0 ? 0 : n - 1) + i);
-  return ((r.y + end * (r.h - 1)) * S + r.x + end * (r.w - 1)) * ANGLES + (r.h > 1 ? 6 : 0) + 12 * (end ^ (me.wrong < 0));
+  return ((r.y + ed * (r.h - 1)) * S + r.x + ed * (r.w - 1)) * ANGLES + (r.h > 1 ? 6 : 0) + 12 * (ed ^ (me.wrong < 0));
 }
 // What the map says about which end is the hinge. NOW at an end: a gate has been turned about it, as far as someone knows. NOW on the tile next to
 // that: someone has seen that it is not the other one. Maps are put together, so there may be both, and the second counts more. If they still do not
 // agree, then each end has its turn, from one reset to the next. A bar of two or three tiles has no room for the second. -1: nothing.
-inline int endTile(const Rect &r, int end, int in) {
-  const int k = end ? r.w * r.h - 1 - in : in;
+inline int endTile(const Rect &r, int ed, int in) {
+  int k = ed ? r.w * r.h - 1 - in : in;
   return (r.y + (r.h > 1) * k) * S + r.x + (r.w > 1) * k;
 }
 inline int knownEnd(const Rect &r) {
@@ -284,19 +283,19 @@ inline int knownEnd(const Rect &r) {
   }
   return -1;
 }
-inline void prove(const Rect &r, int end) { for (int in : upTo{1 + (r.w * r.h > 3)}) on(grid, endTile(r, end, in)) |= NOW; }
+inline void prove(const Rect &r, int ed) { for (int in : upTo{1 + (r.w * r.h > 3)}) on(grid, endTile(r, ed, in)) |= NOW; }
 inline bool proven(const Rect &r) { return r.w * r.h > 3 && (on(grid, endTile(r, 0, 1)) | on(grid, endTile(r, 1, 1))) & NOW; }
 // The ants can never push a piece that is as small as this one: four find no room on a side, and two cannot turn it. Others have to push it.
 inline bool passive(int i) { return small >> i & 1; }
 // Which end of the bar is the hinge? The one that is known; or else the one about which it can turn further both ways, up to a quarter; or else
 // the left or the lower one. If that is wrong, the first turn shows it to some of the ants, see failHaul(). A turned one lies on tiles with NOW.
 inline void hang(Rect &r) {
-  const int i = pieces++;
+  int i = pieces++;
   int best = -1, sure = knownEnd(r), at[2];
   for (int e : upTo{2}) { at[e] = hinged(r, e); part[i] = body; }
   bar[i] = r;
   for (int k : upTo{sure < 0 ? 2 : 0}) {
-    const int e = k ^ (r.h > 1);
+    int e = k ^ (r.h > 1);
     int room = small ? 12 : 6;             // where others have to be pushed by gates, those turn farther
     for (int m : {TURN, BACK}) {
       int n = 0;
@@ -326,7 +325,7 @@ inline bool gears() {
     if (news[y][x]) for (int i : upTo{9}) all += news[y - 1 + i / 3][x - 1 + i % 3];
     ran[y][x] = all == 9;
   });
-  for (int at : upTo{S * S}) if (const int x = at % S, y = at / S; ran[y][x]) {
+  for (int at : upTo{S * S}) if (int x = at % S, y = at / S; ran[y][x]) {
     if (n + pieces == MOST_PIECES) return false;
     core[n] = Rect{};
     for (int i : upTo{reach(x, y, [](int x, int y) { return ran[y][x]; })}) { core[n].add(order[i] % S, order[i] / S); on(ran, order[i]) = false; }
@@ -338,16 +337,16 @@ inline bool gears() {
   const bool down = steps(mid(0, true) - mid(n - 1, true), 0) > steps(mid(0, false) - mid(n - 1, false), 0);
   for (int i : upTo{n}) for (int j : upTo{i}) if (mid(j, down) > mid(i, down)) { const Rect r = core[i]; core[i] = core[j]; core[j] = r; }
   auto owner = [&](int x, int y) {
-    const int a = down ? y : x;
+    int a = down ? y : x;
     int i = 0;
     while (i < n - 1 && a > mid(i + 1, down)) i++;
     if (i == n - 1 || a <= mid(i, down)) return i;
-    const int end = i ? i + 1 : i, in = 2 * i + 1 - end, off = steps(a - mid(in, down), 0), c = 2 * mid(end, down) - a;
+    int ed = i ? i + 1 : i, in = 2 * i + 1 - ed, off = steps(a - mid(in, down), 0), c = 2 * mid(ed, down) - a;
     if (i && i < n - 2) return a - mid(i, down) > mid(i + 1, down) - a ? i + 1 : i;
-    return off > (down ? core[in].h : core[in].w) / 2 + 1 && on(news, clip(down ? c * S + x : y * S + c)) ? end : in;
+    return off > (down ? core[in].h : core[in].w) / 2 + 1 && on(news, clip(down ? c * S + x : y * S + c)) ? ed : in;
   };
   for (int i : upTo{n}) {
-    const int px = mid(i, false), py = mid(i, true);
+    int px = mid(i, false), py = mid(i, true);
     int far = 0;
     for (bool fill : {false, true}) {
       if (far >= MOST_WIDE / 2) return false;
@@ -370,9 +369,9 @@ template <class F> void eachGate(F f) {
     Rect r{};
     for (int d : {1, 2}) for (int t = at; on(grid, t) & PIN; t += stepTo(d)) r.add(t % S, t / S);
     int around = 0;                               // the tooth of a gear is no gate: a bar has nothing beside it
-    for (int k : upTo{r.w * r.h}) for (int d : upTo{4}) if (const int t = endTile(r, 0, k) + stepTo(d); on(grid, t) & PIN) around += !r.has(t % S, t / S);
+    for (int k : upTo{r.w * r.h}) for (int d : upTo{4}) if (int t = endTile(r, 0, k) + stepTo(d); on(grid, t) & PIN) around += !r.has(t % S, t / S);
     if ((r.w > 1 && r.h > 1) || around) continue;
-    if (const int e = knownEnd(r); e >= 0) { hinged(r, 0); f(r, endTile(r, e, 0), soko.at[n++]); }
+    if (int e = knownEnd(r); e >= 0) { hinged(r, 0); f(r, endTile(r, e, 0), soko.at[n++]); }
   }
 }
 // Shows the gates in the grid as they are now, or as the map keeps them.
@@ -388,16 +387,16 @@ void turnPins(bool now) {
   });
 }
 // A tile is not what it should be, so the gate there hangs at its other end.
-void doubtPins(int tile) {
+void doubtPins(int tl) {
   eachGate([&](Rect &r, int hinge, int a) {
-    bool here = r.has(tile % S, tile / S);
-    footprint(a * 15, [&](int t) { here |= hinge + t == tile; });
+    bool here = r.has(tl % S, tl / S);
+    footprint(a * 15, [&](int t) { here |= hinge + t == tl; });
     if (!here || proven(r)) return;
     bool good = true, there = false;              // or are the bars of the other kind? See hinged()
     me.wrong ^= LEFTIES;
     hinged(r, 0);
-    footprint(a * 15 + 180, [&](int t) { t += hinge; there |= t == tile; good &= (!inView(t % S, t / S) || crateAt(t % S, t / S)); });
-    if (good && there == crateAt(tile % S, tile / S)) { me.noticed = me.T; return; }
+    footprint(a * 15 + 180, [&](int t) { t += hinge; there |= t == tl; good &= (!inView(t % S, t / S) || crateAt(t % S, t / S)); });
+    if (good && there == crateAt(tl % S, tl / S)) { me.noticed = me.T; return; }
     me.wrong ^= LEFTIES;
     prove(r, hinge == endTile(r, 0, 0));
   });
@@ -415,7 +414,7 @@ inline bool cut(int first, int least, int most) {
   while (at < S * S && on(news, at) != 1) at++;
   if (at == S * S) return true;
   if (first > MOST_FREE + 2 || cutting-- < 0) return false;
-  for (int k : upTo{4 * moulds}) if (const int i = (k + other) % (4 * moulds), size = mouldSize[i / 4]; size >= least && size <= most) {
+  for (int k : upTo{4 * moulds}) if (int i = (k + other) % (4 * moulds), sz = mouldSize[i / 4]; sz >= least && sz <= most) {
     int from = S * S, n = 0, tiles[MOST_AREA];
     bool good = true;
     body = mould()[i / 4];
@@ -433,13 +432,13 @@ inline bool cut(int first, int least, int most) {
 }
 // A piece that begins askew: n tiles, those in news with a k, now in order[]. They look like a goal that has been turned by less than a quarter. Takes it in hand and returns its pose, or 0.
 inline int askew(int n, int k, int idea) {
-  const int at = order[0];
+  int at = order[0];
   for (int i : upTo{moulds}) {
-    int size = 0;
+    int sz = 0;
     const Body b = mould()[i];
-    for (int j : upTo{b.h * MOST_WIDE}) if (b.on(j)) order[size++] = (j / MOST_WIDE + MOST_WIDE) * S + j % MOST_WIDE + MOST_WIDE;
+    for (int j : upTo{b.h * MOST_WIDE}) if (b.on(j)) order[sz++] = (j / MOST_WIDE + MOST_WIDE) * S + j % MOST_WIDE + MOST_WIDE;
     const Rect r{MOST_WIDE, MOST_WIDE, b.w, b.h};
-    draw(r, size, quarter(r, idea));
+    draw(r, sz, quarter(r, idea));
     for (int l : upTo{ANGLES}) if (Mask &m = maskOf(l = l / 4 + l % 4 * 6); m.n == n) {
       int good = 0;
       for (int j : upTo{n}) good += on(news, clip(at - m.at[0] + m.at[j])) == k;
@@ -466,7 +465,7 @@ inline bool findPieces(int idea, int mode = 0) {
     auto pad = [](int x, int y) { return grid[y][x] & GOAL; };
     if (!pad(x, y) || crateNow[y][x] || moulds > MOST_FREE) return;
     Rect r{};
-    const int n = reach(x, y, pad);
+    int n = reach(x, y, pad);
     for (int i : upTo{n}) { r.add(order[i] % S, order[i] / S); on(crateNow, order[i]) = true; }
     if (r.w > MOST_WIDE || r.h > MOST_WIDE || n >= MOST_AREA / 2) return;
     draw(r, n, 0);
@@ -479,11 +478,11 @@ inline bool findPieces(int idea, int mode = 0) {
   auto cutUp = [](int least, int most) { cutting = 500; return cut(2, least, most); };
   for (int pin : {0, +PIN}) {
     // A tile that nobody has seen goes with those around it.
-    auto same = [&](int x, int y) { const int t = grid[y][x]; return pin ? t & (HIDDEN | PIN) : t & bare || (t & (CRATE | PIN | NOW)) == CRATE; };
+    auto same = [&](int x, int y) { int t = grid[y][x]; return pin ? t & (HIDDEN | PIN) : t & bare || (t & (CRATE | PIN | NOW)) == CRATE; };
     each([&](int x, int y) {
       if (!good || crateNow[y][x] || !same(x, y) || grid[y][x] & HIDDEN) return;
       Rect r{};
-      const int n = reach(x, y, same);
+      int n = reach(x, y, same);
       wipe(news);
       for (int i : upTo{n}) { r.add(order[i] % S, order[i] / S); on(crateNow, order[i]) = on(news, order[i]) = true; hid |= !pin && (on(grid, order[i]) & HIDDEN); }
       good = pieces < (pin ? MOST_PIECES : MOST_FREE);
@@ -493,10 +492,10 @@ inline bool findPieces(int idea, int mode = 0) {
   auto wall = [](int t, int d) { return on(grid, t + d) == WALL && on(grid, t - d) == WALL; };
   int n = 0, pin = 0, tiles[MOST_WIDE], list[2] = {MOST_WIDE};
   for (int t = y * S + x, d = on(grid, t + S + 1) & PIN ? S + 1 : S - 1; on(grid, t) & PIN && n < MOST_WIDE / 2; t += d) { on(crateNow, t) = true; tiles[n++] = t; if (wall(t, 1) || wall(t, S)) pin = t; }
-  const int a = ((tiles[n > 1] % S > x ? 3 : 21) + 12 * (me.wrong < 0)) % ANGLES;  // see hinged()
+  int a = ((tiles[n > 1] % S > x ? 3 : 21) + 12 * (me.wrong < 0)) % ANGLES;  // see hinged()
   wipe(body);
   body.w = MOST_WIDE - 1; body.h = 1;
-  for (int i : upTo{n}) { const int at = spotOf(tiles[i] % S - pin % S, tiles[i] / S - pin / S, a * 15); if (at < 0) return false; if (at < list[0]) list[0] = at; if (at > list[1]) list[1] = at; }
+  for (int i : upTo{n}) { int at = spotOf(tiles[i] % S - pin % S, tiles[i] / S - pin / S, a * 15); if (at < 0) return false; if (at < list[0]) list[0] = at; if (at > list[1]) list[1] = at; }
   for (int i = list[0]; i <= list[1]; i++) body.add(i);
   bar[pieces] = Rect{};
   part[pieces] = body;
@@ -522,7 +521,7 @@ inline bool findPieces(int idea, int mode = 0) {
         if (!n) return;
         good = pieces < MOST_FREE && r.w <= MOST_WIDE && r.h <= MOST_WIDE && n < MOST_AREA / 2;
         if (!good) return;
-        const int idea = ideaOf(me.wrong, pieces);
+        int idea = ideaOf(me.wrong, pieces);
         int p = askew(n, k, idea);
         take();                                   // that has used order[]
         if (!p) p = draw(r, n, quarter(r, idea));
@@ -547,7 +546,7 @@ inline bool findPieces(int idea, int mode = 0) {
 
 // ---- Packing ----
 inline int apart(int p, int q) {                  // what it costs at least to get from one pose to the other
-  const int a = (p + ANGLES - q % ANGLES) % ANGLES, t = p / ANGLES, u = q / ANGLES;
+  int a = (p + ANGLES - q % ANGLES) % ANGLES, t = p / ANGLES, u = q / ANGLES;
   return 2 * steps(t % S - u % S, t / S - u / S) + 6 * (a > 12 ? ANGLES - a : a);
 }
 // If piece c is at home, with all that are there now: can the others still slide in, one after the other? c = -1: from none on. Seen from
@@ -564,7 +563,7 @@ inline bool leavesRoom(int c) {
     clearMasks();
     Mask &m = maskOf(goal[i]);
     auto all = [&](int x, int y, bool off) {
-      for (int j : upTo{m.n}) if (const int t = y * S + x + m.at[j]; off ? marked(t, 0) : !floorAt(t % S, t / S) || (on(news, t) && on(news, t) != i + 1)) return false;
+      for (int j : upTo{m.n}) if (int t = y * S + x + m.at[j]; off ? marked(t, 0) : !floorAt(t % S, t / S) || (on(news, t) && on(news, t) != i + 1)) return false;
       return true;
     };
     if (search(goal[i] / ANGLES % S, goal[i] / ANGLES / S, [&](int x, int y) { return all(x, y, false); }, [&](int x, int y) { return all(x, y, true); }) < 0) continue;
@@ -579,7 +578,6 @@ static int cheapest, coverings, bestGoal[MOST_PIECES];
 static int quarters;                              // or by any other angle, if it is not 4
 inline void cover(int used, int cost) {
   int at = 0;
-  constexpr int MIDDLE = (S * S + S) / 2;
   while (at < S * S && (!marked(at, 0) || on(ran, at))) at++;
   if (cost >= cheapest || coverings-- < 0) return;
   if (at == S * S) {
@@ -590,7 +588,7 @@ inline void cover(int used, int cost) {
     return;
   }
   for (int i : upTo{frees}) if (!(used >> i & 1)) for (int k : upTo{quarters}) {
-    const int a = k * ANGLES / quarters;
+    int a = k * ANGLES / quarters;
     int from = S * S;
     bool good = !passive(i) || a == began[i] % ANGLES;  // nobody can turn it, and those that are alike come one after the other
     for (int j : upTo{i}) good &= (kindOf[j] != kindOf[i] || used >> j & 1);
@@ -600,9 +598,9 @@ inline void cover(int used, int cost) {
       t += from;
       good &= (unsigned)t < S * S && marked(t, 0) && !on(ran, t);
     };
-    tilesOf(i, MIDDLE * ANGLES + a, look);
+    tilesOf(i, 12880 * ANGLES + a, look);
     if (!good) continue;
-    goal[i] = (MIDDLE + from) * ANGLES + a;
+    goal[i] = (12880 + from) * ANGLES + a;
     tilesOf(i, goal[i], [](int t) { on(ran, t) = true; });
     cover(used | 1 << i, cost + apart(began[i], goal[i]));
     tilesOf(i, goal[i], [&](int t) { on(ran, t) = false; });

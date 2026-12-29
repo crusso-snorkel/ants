@@ -2,8 +2,6 @@
 #pragma once
 #include "gather.hpp"
 
-constexpr int LEAD = 16;   // turns that the crew has to itself before the others leave
-constexpr int STUCK = 64;  // turns without a successful push before a pusher gives up
 
 // Odd turns: make the paint underfoot differ from the paint under the crate tile ahead.
 // Even turns: push. Then the paint underfoot tells whether the push worked. No other signal is needed:
@@ -11,7 +9,7 @@ constexpr int STUCK = 64;  // turns without a successful push before a pusher gi
 // Crews of a large packing: paint, and then three pushes, for the paint is still in sight two tiles behind.
 inline Action pushCycle(int side) {
   int k = pushDir(side), ahead = peek(DX[k], DY[k]).paint;
-  const int p = behind();
+  int p = behind();
   if (isPackCrew() ? !p && me.T == me.last : me.T & 1) return foot == ahead ? paint(ahead == 1 ? 2 : 1) : wait();
   if (!p && foot == ahead) return wait();
   me.act = PUSH; me.dir = k; me.foot = peek(-p * DX[k], -p * DY[k]).paint + 1;
@@ -60,22 +58,21 @@ inline bool asExpected() {
 // Otherwise they come together, from where the last leg has left them: from, counted from the crate. Both families do it like this.
 inline bool parkedAt(int x, int y) { for (int i : upTo{me.plan.parks}) if (x == parkX(i) && y == parkY(i)) return true; return false; }
 inline Action carry(Shape &s, int stand, const int (*from)[2], bool first) {
-  Plan &p = me.plan;
   // Before the first push there may be a crowd: the last pusher has to get past everybody who parks.
   // tooLong: all this time at the crate, and it has not moved.
-  tooLong = me.T > me.last + (first ? 4 * STUCK : STUCK);
+  tooLong = me.T > me.last + (first ? 256 : 64);
   if (me.errors || tooLong) return giveUp();
   if (me.begun) {
     // All four know the turn in which the last push worked, so they all start the same rehearsed walk.
     if (!rehearse(s, me.cx, me.cy, from, s.group(stand), me.phase == SOKO)) return giveUp();
     if (me.phase == SOKO) me.last = me.begun + dance.length;  // patience begins after the walk
     const unsigned short *path = dance.at[me.slot];
-    int step = me.T - me.begun, here = me.y * S + me.x;
-    if (step > dance.most) step = dance.most;
-    while (step >= 0 && path[step] != here) step--;
-    if (step < 0) return giveUp();
-    if (step < dance.arrive[me.slot]) {
-      int next = path[step + 1];
+    int stp = me.T - me.begun, here = me.y * S + me.x;
+    if (stp > dance.most) stp = dance.most;
+    while (stp >= 0 && path[stp] != here) stp--;
+    if (stp < 0) return giveUp();
+    if (stp < dance.arrive[me.slot]) {
+      int next = path[stp + 1];
       for (int k : upTo{4}) if (here + DY[k] * S + DX[k] == next) return walk(k);
       return wait();
     }
@@ -86,7 +83,6 @@ inline Action carry(Shape &s, int stand, const int (*from)[2], bool first) {
   auto takenBy = [&](int i) { return antAt(me.cx + slot[i][0], me.cy + slot[i][1]) && !on(i); };
   if (!first) return on(me.slot) ? pushCycle(stand / 4) : giveUp();
   // Before the first push. Ants are interchangeable, so whoever comes first goes as deep as it can.
-  auto open = [&](int x, int y) { return floorAt(x, y) && !crateNow[y][x] && !antAt(x, y); };
   int here = -1;
   for (int i : upTo{4}) if (on(i)) here = i;
   if (here >= 0) me.slot = here;
@@ -95,12 +91,12 @@ inline Action carry(Shape &s, int stand, const int (*from)[2], bool first) {
   bool slow = me.T > me.last;
   if (slow && here < 0 && me.T == me.last + 1) me.slot = me.fill >> 6 & 3;
   // Sokoban, much later: the other way, for the last one may be at the other end, and those who are seated may shut it in there.
-  const bool other = me.phase == SOKO && me.T > me.last + 128;
+  const bool oth = me.phase == SOKO && me.T > me.last + 128;
   for (int r = 0; r < 4 && (slow || !(me.fill >> 8)); r++) {
-    int i = me.fill >> 2 * (other ? 3 - r : r) & 3, x = me.cx + slot[i][0], y = me.cy + slot[i][1];
+    int i = me.fill >> 2 * (oth ? 3 - r : r) & 3, x = me.cx + slot[i][0], y = me.cy + slot[i][1];
     if (i == here) break;
     if (here < 0 || !inView(x, y) || takenBy(i)) continue;
-    if (int at = search(me.x, me.y, open, [&](int a, int b) { return a == x && b == y; }); at >= 0 && dist[y][x] < 5) {
+    if (int at = search(me.x, me.y, [](int x, int y) { return floorAt(x, y) && !crateNow[y][x] && !antAt(x, y); }, [&](int a, int b) { return a == x && b == y; }); at >= 0 && dist[y][x] < 5) {
       me.slot = i;                                // on a ragged side the way leads past places that are none
       return towards(at);
     }
@@ -157,7 +153,7 @@ inline Action crew() {
     return done();
   }
   Shape &s = shapes[p.crate[me.turn]];
-  const int before = me.leg ? me.stand[me.leg - 1] : 0;
+  int before = me.leg ? me.stand[me.leg - 1] : 0;
   return carry(s, me.stand[me.leg], s.group(before), !me.leg && !me.pushed);
 }
 
@@ -202,7 +198,7 @@ inline Action backOff() {
       while (d && by(me.x + i % 5 - 2, me.y + i / 5 - 2, x, y, d - 1)) d--;
     return d;
   };
-  const int here = away(me.x, me.y);
+  int here = away(me.x, me.y);
   if (here == 4) return wait();
   int at = search(me.x, me.y, [](int x, int y) { return inView(x, y) ? seenAt(x, y) == Object::Empty : floorAt(x, y); }, [&](int x, int y) { return away(x, y) > here; });
   return towards(at);
@@ -211,7 +207,7 @@ inline Action spare() {
 #ifdef TEST_STUBBORN
   if (me.epoch == 0) return done();
 #endif
-  if (me.T < me.last + LEAD) return done();
+  if (me.T < me.last + 16) return done();
   Plan &p = me.plan;
   // Stage B: out of the way of a crate first, half of the time. If it only did so when held up, it might step back before the crate on
   // just those turns on which the crew pushes.

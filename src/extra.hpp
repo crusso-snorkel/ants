@@ -5,8 +5,8 @@ enum Trip { STAGE, DELIVER, SHOVE, INSPECT };  // out of the way, home, out of a
 enum Role { CARRY, WANDER, HOME, FREE, OUT, WORK, KEEP, HOST };
 // The host's word to one ant: take my cell; go on a trip; forget your load; (your load is on show); it is kept; copy what I show.
 enum Ask { NO_ORDER, TAKE, GO, DROP, MAIL, STORED, POST };
-constexpr int WINDOW_R = 20, MOST_ROUTE = 62, MOST_OUTS = 16, FAR_SIDE = 1023, LOST_AFTER = 300;
-constexpr int KEEPER_BITS = 1680, HOST_BITS = 960, CLIP_BITS = 1000, WANDER_BITS = 1300;
+constexpr int MOST_ROUTE = 62, MOST_OUTS = 16;
+constexpr int WANDER_BITS = 1300;
 struct Extra {
   int role, site, px, py;                          // site: which version of the depot's place is known, 0 for none
   int cell, x0, y0, x1, y1, full;                  // the part of the plane whose tiles this ant keeps
@@ -33,7 +33,7 @@ template <class IO> constexpr void extra(IO &io, State &s, Extra &x) {
   }
   if (x.role >= KEEP || x.role == FREE) io(x.full, 1);
   if (x.role == HOST) {
-    const int idBits = 5 + (s.family == PIANO);
+    int idBits = 5 + (s.family == PIANO);
     io(x.order, 3); io(x.who, idBits); io(x.complete, 1); io(x.ready, 1);
     if (x.ready) {
       io(x.step, 4);

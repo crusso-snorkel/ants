@@ -16,9 +16,8 @@ static int failedPacks, whyPacks;
 #ifndef BECAUSE
 #define BECAUSE(code) false
 #endif
-constexpr int MOST_PACKS = 9, PACK_BITS = CAPACITY - 16;  // the size check counts the largest state there can be
 struct Pack { int from, meetX, meetY, x, y; };     // first crate; where the crew reads the pack; where its bearer stands (from pack 2 on)
-static Pack packs_[MOST_PACKS + 2];
+static Pack packs_[11];
 static Plan whole_;                                // all crates
 static Rect box_;                                  // and the box that its places count in
 static int endX_[CRATE_SLOTS], endY_[CRATE_SLOTS], packCount, packLegs;
@@ -66,7 +65,7 @@ inline int reachFrom(int x, int y, int j, int k) {
 inline bool layPack(int j, int from, int to) {
   Plan &p = whole_;
   Pack &here = packs_[j], &next = packs_[j + 1];
-  const int mx = from ? here.meetX : endX_[0], my = from ? here.meetY : endY_[0];
+  int mx = from ? here.meetX : endX_[0], my = from ? here.meetY : endY_[0];
   wipe(ways_);
   for (int k = from; k < to; k++) if (!markWays(k, ways_)) return BECAUSE(18);
   if (from) { reachFrom(endX_[from], endY_[from], j, from); trace(ways_, mx, my); }
@@ -94,7 +93,7 @@ inline bool layPack(int j, int from, int to) {
   each([&](int x, int y) { if (r.has(x, y) && !grid[y][x]) grid[y][x] = WALL; });
   // The crew will plan each step from this map alone. So do that now, and count what it will have to remember.
   Plan &q = me.plan;
-  q = Plan{}; q.hash = q.go = 1; q.pack = j; q.crates = to - from; q.packs = MOST_PACKS;
+  q = Plan{}; q.hash = q.go = 1; q.pack = j; q.crates = to - from; q.packs = 9;
   q.home = r.number(mx, my);
   if (to < p.crates) q.meet = r.number(next.meetX, next.meetY);
   bool good = mazeCrates(r) && crates == q.crates;
@@ -122,12 +121,12 @@ inline bool layPack(int j, int from, int to) {
     State s = me; s.phase = CREW; s.act = WALK; s.box = r; s.present = 1; s.legs = legs; s.why = NONE;
     int most = stateBits(s);
     s.phase = DEPOT; s.legs = 0;
-    for (int role : {CARRY, HOST}) {
-      Extra x = ex; x.role = role; x.site = x.ready = 1; x.order = POST; x.legs = packLegs;
+    for (int rl : {CARRY, HOST}) {
+      Extra x = ex; x.role = rl; x.site = x.ready = 1; x.order = POST; x.legs = packLegs;
       BitCount c; fields(c, s); extra(c, s, x);
       if (c.n > most) most = c.n;
     }
-    good = most + codeSize * 8 <= PACK_BITS;
+    good = most + codeSize * 8 <= (CAPACITY - 16);
 #ifdef TEST_REPORT
     if (!good) BECAUSE(16);
 #endif
@@ -168,7 +167,7 @@ inline int layPacks(int want) {
     to = 0;
     for (int e = from + 1; e <= whole_.crates; e++) {
       packs_[j + 1] = Pack{};
-      if (e < whole_.crates) { if (j == MOST_PACKS) continue; int n = reachFrom(endX_[e], endY_[e], j + 1, e), ok = 0; for (int i = 1; i < n && !ok; i++) if (int x = order[i] % S, y = order[i] / S; standsWell(x, y)) { int d = lastStep(x, y); packs_[j + 1] = {e, x - DX[d], y - DY[d], x, y}; trace(avoid, x - DX[d], y - DY[d]); ok = 1; } if (!ok) { (void)BECAUSE(17); continue; } }
+      if (e < whole_.crates) { if (j == 9) continue; int n = reachFrom(endX_[e], endY_[e], j + 1, e), ok = 0; for (int i = 1; i < n && !ok; i++) if (int x = order[i] % S, y = order[i] / S; standsWell(x, y)) { int d = lastStep(x, y); packs_[j + 1] = {e, x - DX[d], y - DY[d], x, y}; trace(avoid, x - DX[d], y - DY[d]); ok = 1; } if (!ok) { (void)BECAUSE(17); continue; } }
       if (!layPack(j, from, e)) { if (to) break; continue; }
       to = e; best = packs_[j + 1];
     }
@@ -218,62 +217,61 @@ inline bool answer() {
       me.phase = EXPLORE; ex = Extra{};
       return true;
     }
-    if (!parking || !(host || o.phase == SPARE) || (mine && me.T - o.last < LOST_AFTER)) continue;
+    if (!parking || !(host || o.phase == SPARE) || (mine && me.T - o.last < 300)) continue;
     take(i);
-    me.phase = SPARE; me.last = me.T - LEAD; ex = Extra{};
+    me.phase = SPARE; me.last = me.T - 16; ex = Extra{};
     me.slot = me.present >> me.id & 1 ? count(me.present & ((1 << me.id) - 1)) : me.id % me.plan.parks;
     return true;
   }
   return false;
 }
-constexpr int HANDOVER = 150, DISSOLVE = 500, MOST_SWAPS = 6;      // turns to wait for a pusher before another takes its place; for the last ones to take the parking map
 inline Action handOut() {
   int idle = -1, hands = 0, here = 0, keepers = 0, sight = 0;  // sight: depot ants that still need something
   for (int i : upTo{nears}) {
-    int id = near[i].s.id;
-    if (me.plan.hash && near[i].s.plan.hash == me.plan.hash && near[i].s.epoch == me.epoch) me.acks |= near[i].s.acks | 1 << id;
-    if (keeps(i)) keepers |= 1 << id;
+    int jd = near[i].s.id;
+    if (me.plan.hash && near[i].s.plan.hash == me.plan.hash && near[i].s.epoch == me.epoch) me.acks |= near[i].s.acks | 1 << jd;
+    if (keeps(i)) keepers |= 1 << jd;
     if (!friendly(i) || nx[i].role == CARRY) continue;
-    sight |= 1 << id;
+    sight |= 1 << jd;
     if (nx[i].role != FREE || near[i].s.act != STAY) continue;
-    hands++; here |= 1 << id;
-    if (idle < 0 || id < near[idle].s.id) idle = i;
+    hands++; here |= 1 << jd;
+    if (idle < 0 || jd < near[idle].s.id) idle = i;
   }
-  auto clear = [] { dropMap(); me.plan = Plan{}; me.present = ex.team; me.acks = 0; ex.order = NO_ORDER; ex.legs = 0; };
+  auto clr = [] { dropMap(); me.plan = Plan{}; me.present = ex.team; me.acks = 0; ex.order = NO_ORDER; ex.legs = 0; };
   auto fail = [&](int code) {                      // no longer healthy: the team starts over
 #ifdef TEST_REPORT
     failedPacks = code == 1 ? whyPacks : code;
 #endif
-    clear(); me.why = NO_ROUTE; return wait();
+    clr(); me.why = NO_ROUTE; return wait();
   };
-  const int first = ex.packs - 1, late = waited();
+  int first = ex.packs - 1, late = waited();
   if (ex.order == POST) {
     if (ex.step < first) {
-      if (me.acks >> ex.who & 1) { ex.gone |= 1 << ex.who; clear(); ex.step++; me.last = me.T; }
-      else if (late > 40) clear();
+      if (me.acks >> ex.who & 1) { ex.gone |= 1 << ex.who; clr(); ex.step++; me.last = me.T; }
+      else if (late > 40) clr();
     } else if (ex.step == first) {
       int open = ex.crew & ~me.acks & ~keepers;
-      if (!open) { clear(); ex.step++; me.last = me.T; }
-      else if (late > HANDOVER) {                  // someone has not come: another takes its place, and the others copy again
-        int other = here & ~ex.crew, id = highest(open) - 1;
-        if (!other) other = count(ex.crew & keepers) < 3 ? keepers & ~ex.crew : 0;    // never four of them: somebody has to hold the pack now. which is always here, and gets the pack later
-        if (!other || ++ex.seat > MOST_SWAPS) return fail(9);
-        other = highest(other) - 1;
-        ex.crew ^= 1 << id | 1 << other; me.present = ex.crew;
-        for (int &c : me.plan.crew) if (c == id) c = other;
+      if (!open) { clr(); ex.step++; me.last = me.T; }
+      else if (late > 150) {                  // someone has not come: another takes its place, and the others copy again
+        int oth = here & ~ex.crew, jd = highest(open) - 1;
+        if (!oth) oth = count(ex.crew & keepers) < 3 ? keepers & ~ex.crew : 0;    // never four of them: somebody has to hold the pack now. which is always here, and gets the pack later
+        if (!oth || ++ex.seat > 6) return fail(9);
+        oth = highest(oth) - 1;
+        ex.crew ^= 1 << jd | 1 << oth; me.present = ex.crew;
+        for (int &c : me.plan.crew) if (c == jd) c = oth;
         me.plan.hash = planHash(); me.acks = 0; ex.since = me.last = me.T;  // last tells the others which one is newer
       }
-    } else if (sight && late < DISSOLVE) me.last = me.T;  // some still have to copy; whoever is not here gets the map from the others
+    } else if (sight && late < 500) me.last = me.T;  // some still have to copy; whoever is not here gets the map from the others
     else if (me.T - me.last > 24) {
       if (ex.crew & keepers) return fail(10);      // a keeper that shall push has not got its pack
-      me.phase = SPARE; me.slot = 0; me.last = me.T - LEAD; ex = Extra{};
+      me.phase = SPARE; me.slot = 0; me.last = me.T - 16; ex = Extra{};
     }
     return wait();
   }
   if (me.why) return wait();
   // Nobody is here to take the next one. All were counted who have ever been here, so some may be lost, and then waiting is no use.
-  if (ex.packs && ex.step <= first && idle < 0) return me.T - me.last > PATIENCE ? fail(7) : wait();
-  if (ex.packs && ex.step == first && hands < 4 && me.T - me.last < HANDOVER) return wait();
+  if (ex.packs && ex.step <= first && idle < 0) return me.T - me.last > 1000 ? fail(7) : wait();
+  if (ex.packs && ex.step == first && hands < 4 && me.T - me.last < 150) return wait();
   collect(); copy(grid, all_);
   ex.since = me.T;
   if (!ex.packs) {
@@ -292,7 +290,7 @@ inline Action handOut() {
     good = layPacks(ex.step + 2); me.present = 1 << ex.who;
   } else if (ex.step == first) {                   // free ants in sight first, then other free ants, keepers last
     int left = ex.team & ~ex.gone & ~1, n = 0, ids[4];
-    for (int set : {left & here, left & ~keepers, left}) for (int id = 0; id < IDS && n < 4; id++) if (set >> id & 1 && !(ex.crew >> id & 1)) { ex.crew |= 1 << id; ids[n++] = id; }
+    for (int set : {left & here, left & ~keepers, left}) for (int jd = 0; jd < IDS && n < 4; jd++) if (set >> jd & 1 && !(ex.crew >> jd & 1)) { ex.crew |= 1 << jd; ids[n++] = jd; }
     good = n == 4 && layPacks(1); me.present = ex.crew;
     for (int k : upTo{n}) me.plan.crew[k] = ids[k];
     me.plan.go = 0;
@@ -300,7 +298,7 @@ inline Action handOut() {
     me.present = me.roster & ~ex.gone & ~ex.crew;  // a place for each, also for those who come late
     good = layPacks(0) && [&](int n){
   static int place[IDS][2];
-  const int from[2] = {me.x, me.y};
+  int from[2] = {me.x, me.y};
   for (int i = 2; i <= packCount; i++) { grid[packs_[i].y][packs_[i].x] = WALL; room(avoid, packs_[i].x, packs_[i].y, 0); }
   // The depot lies on the crew's way. Beyond it nobody shall cross that way: a crate would come to stand before a parked ant's nose.
   bool found = false;
@@ -323,7 +321,7 @@ inline Action handOut() {
   return false;
 }(count(me.present));
     int n = 0;
-    for (int id : upTo{IDS}) if (ex.crew >> id & 1) me.plan.crew[n++] = id;
+    for (int jd : upTo{IDS}) if (ex.crew >> jd & 1) me.plan.crew[n++] = jd;
     me.last = me.T;
   }
   if (!good) return fail(2 + ex.step);
@@ -332,7 +330,7 @@ inline Action handOut() {
 }
 // The four with pack 1 wait beside the host until it has gone and all are together. Whoever holds a pack that was changed since
 // takes the new one, or goes back to being free.
-constexpr int HEAD_START = 100;                    // turns for the others to get out of the lanes, or they meet the crew in one
+                    // turns for the others to get out of the lanes, or they meet the crew in one
 inline Action muster() {
   Plan &p = me.plan;
   int here = 1 << me.id, crew = crewOf(p);
@@ -351,7 +349,7 @@ inline Action muster() {
       return wait();
     }
   }
-  if (!p.go && here == crew && !(crew & ((1 << me.id) - 1)) && !host && nearby(me.box.atX(p.home), me.box.atY(p.home), 2)) p.go = me.T + HEAD_START;
+  if (!p.go && here == crew && !(crew & ((1 << me.id) - 1)) && !host && nearby(me.box.atX(p.home), me.box.atY(p.home), 2)) p.go = me.T + 100;
   if (p.go && me.T >= p.go) {
     me.phase = CREW; me.turn = me.legs = 0; me.last = me.T;
     for (int i : upTo{4}) if (p.crew[i] == me.id) me.slot = i;
@@ -395,12 +393,11 @@ inline Action nextPack() {
 
 // ---- One turn of a depot ant ----
 // A healthy depot has made progress lately. The host then does not take part in resets, and that alone stops them.
-constexpr int HELD_UP = 8;                         // turns without a step
-constexpr int PULSE = 2500;                        // one trip to the far end of a large maze and back takes up to 1,500 turns
+                         // turns without a step
 inline bool healthy() {
   int h = hostInSight();
-  if (ex.role == HOST) return !me.why && me.T - me.last < PULSE;
-  return h >= 0 && !near[h].s.why && me.T - near[h].s.last < PULSE;
+  if (ex.role == HOST) return !me.why && me.T - me.last < 2500;
+  return h >= 0 && !near[h].s.why && me.T - near[h].s.last < 2500;
 }
 inline void relocate() {                           // I do not know where I am. Whoever meets me tells me.
   dropMap(); baseX = baseY = 0;
@@ -461,7 +458,7 @@ inline Action depot() {
   }
   if (adopt != me.frame) {
     if (ex.role == WANDER) learn(WANDER_BITS);
-    const int rel = me.family == PIANO ? 64 : 32;
+    int rel = me.family == PIANO ? 64 : 32;
     bool unsure = me.frame >= rel || me.sx + baseX < 8;
     baseX += shiftX; baseY += shiftY; me.frame = adopt;
     if (unsure && adopt < rel) { me.sx = -baseX; me.sy = -baseY; }  // where it started is not known: 0, 0 in the frame
@@ -486,13 +483,13 @@ inline Action depot() {
   // Out of the way of a crate: at once if there is a crew, and also if I get no further. Whoever stands before a crate does not see
   // who pushes it. An ant that comes home and finds no host, or was left behind, does so half of the time, or it would step before the crate again. The
   // other half is enough to get past a crate that nobody pushes, and a crew waits longer than the half.
-  if (late || (stray && (me.T - me.last > HELD_UP || ((ex.role == HOME || ex.role == FREE) && !ex.legs && me.T & 32)))) { backOff(); if (me.act == WALK) return acted(); }
+  if (late || (stray && (me.T - me.last > 8 || ((ex.role == HOME || ex.role == FREE) && !ex.legs && me.T & 32)))) { backOff(); if (me.act == WALK) return acted(); }
   switch (ex.role) {
     case WANDER: learn(WANDER_BITS); return wander();
     case HOME: return goHome();
     case FREE: return idle();
     case OUT: { Action a = along(1); if ((ex.at < ex.legs || !atCorner()) && waited() <= 300) return a; me.act = STAY; ex.role = WORK; ex.since = me.T; return wait(); }
-    case WORK: { Action a = wait(); if (!learn(MAP_BYTES * 8, false) || !explore(a, ex.tx - baseX, ex.ty - baseY, me.size * 8 < 900 ? 2 * WINDOW_R : WINDOW_R) || me.size * 8 > roomBits() - 120 || waited() > 900) { me.act = STAY; ex.role = HOME; ex.docked = 0; ex.since = me.T; return wait(); } return a; }
+    case WORK: { Action a = wait(); if (!learn(MAP_BYTES * 8, false) || !explore(a, ex.tx - baseX, ex.ty - baseY, me.size * 8 < 900 ? 40 : 20) || me.size * 8 > roomBits() - 120 || waited() > 900) { me.act = STAY; ex.role = HOME; ex.docked = 0; ex.since = me.T; return wait(); } return a; }
     case KEEP: return keep();
     default: return host();
   }

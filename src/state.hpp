@@ -6,7 +6,7 @@
 
 template <class T> void wipe(T &all) { __builtin_memset(&all, 0, sizeof all); }
 template <class A, class B> void copy(A &to, const B &from) {
-  static_assert(sizeof to == sizeof from, "arrays of one size");
+  static_assert(sizeof to == sizeof from, "arrays of one sz");
   __builtin_memcpy(&to, &from, sizeof to);
 }
 
@@ -136,18 +136,18 @@ template <class IO> constexpr void fields(IO &io, State &s) {
 // Fields run on across the 31-bit values. Missing values read as zero.
 template <class M> struct Reader {
   const M &m;
-  int key = 0, left = 0;
-  unsigned value = 0;
+  int ky = 0, left = 0;
+  unsigned val = 0;
   void operator()(int &v, int n) {
     v = 0;
     for (int at = 0; at < n;) {
       if (!left) {
-        char k[2] = {key < VALUES ? KEYS[key] : '~', 0};
-        key++; value = (unsigned)(int)m[k]; left = 31;
+        char k[2] = {ky < VALUES ? KEYS[ky] : '~', 0};
+        ky++; val = (unsigned)(int)m[k]; left = 31;
       }
       int take = n - at < left ? n - at : left;
-      v |= (int)((value & ((1u << take) - 1)) << at);
-      value >>= take; left -= take; at += take;
+      v |= (int)((val & ((1u << take) - 1)) << at);
+      val >>= take; left -= take; at += take;
     }
   }
 };
@@ -172,10 +172,4 @@ static State me;                                  // the ant whose turn it is
 // Mazes are the only boards with single-crate pushing that have more than four ants.
 inline bool isMaze() { return me.family == SOLIDS && (me.roster >> 4); }
 inline int stateBits(State &s) { BitCount c; fields(c, s); return c.n; }
-constexpr int exploringBits() {  // the most that an ant without a plan can need
-  State s{};
-  s.act = WALK; s.box.w = 1; s.present = 1; s.why = MAP_FULL;
-  BitCount c; fields(c, s); return c.n;
-}
-constexpr int MAP_BYTES = (CAPACITY - exploringBits()) / 8;
-static_assert(MAP_BYTES == 227);                  // the coding of maze maps depends on it
+constexpr int MAP_BYTES = 227;

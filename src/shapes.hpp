@@ -4,7 +4,6 @@
 #include "soko.hpp"
 
 // Large tables for mazes and Sokoban. Another family can lay its own over them. look() runs before the family is known and touches none.
-constexpr int MOST_GOALS = 48;
 constexpr int ANGLES = 24, MOST_AREA = 800, MOST_CHAIN = 4096;
 struct Mask { int n; short at[MOST_AREA]; };      // Piano: tiles, as y * S + x from the pivot
 constexpr int MOST_WIDE = 32;
@@ -14,7 +13,6 @@ struct Body {                                     // the diagram of a piece
   bool on(int i) const { return bits[i / 8] >> i % 8 & 1; }
   void add(int i) { bits[i / 8] |= 1 << i % 8; }
 };
-constexpr int MOST_GATES = 2;                     // that a search may turn, see pins.hpp
 struct Gate {
   int n, now, all, by;                            // how many states, the one at hand, the pieces that move, as bits, and the one that drives
   bool ring;                                      // after the last state comes the first
@@ -23,13 +21,13 @@ struct Gate {
 struct List { int from, n; };                     // in the grown memory
 static union {
   struct {
-    bool solid[S][S];                             // walls, unknown tiles, other crates, parked ants
+    union { bool solid[S][S]; unsigned long long bb[4][3][S]; };
     bool crateNow[S][S];                          // where crates are believed to stand this turn
     Shape shapes[MAX_CRATES];
     unsigned char spare_[S][S];
     unsigned char tileCrate[S][S];                // 1 + crate at the start, 0: none
     bool avoid[S][S], goalTaken[S][S], open_[S][S];
-    int goals[MAX_CRATES][MOST_GOALS][2];
+    int goals[MAX_CRATES][48][2];
   };
   struct {                                        // Piano, behind the first two; see piano.hpp
     bool both_[2][S][S], ran[S][S];               // both_: keeps ran and news behind solid and crateNow, as in Stage 5a
@@ -37,9 +35,9 @@ static union {
     Mask masks[2 * ANGLES];
     unsigned char chain[MOST_CHAIN], kept[MOST_CHAIN];  // the moves of a plan; and of another one, while a search goes on
     Body part[MOST_PIECES], body;                 // the last one is at hand
-    Gate gate[MOST_GATES];
+    Gate gate[2];
     Rect bar[MOST_PIECES];                        // the tiles of a pinned bar at the start, or nothing
-    List lists[MOST_GATES][ANGLES][4];            // for each state: the tiles; what the turn to the next one runs over; places to push from for that, and
+    List lists[2][ANGLES][4];            // for each state: the tiles; what the turn to the next one runs over; places to push from for that, and
                                                   // for the turn to the one before: tile + direction << 15 + (piece * 8 + move) << 17
     Shape nobody;                                 // no tiles
   };
@@ -74,8 +72,8 @@ inline int beside(Shape &s, int d, int (&at)[MOST_TILES][2]) {
 inline void findStands(Shape &s) {
   for (int side : upTo{4}) {
     int at[MOST_TILES][2];
-    const int n = beside(s, pushDir(side), at), most = STANDS - !!forms;
-    const int groups = s.stands[side] = n < 4 ? 0 : n - 3 < most ? n - 3 : most;
+    int n = beside(s, pushDir(side), at), most = STANDS - !!forms;
+    int groups = s.stands[side] = n < 4 ? 0 : n - 3 < most ? n - 3 : most;
     for (int g : upTo{groups}) {
       // Middle group first, so that a planner with room for only one takes the balanced one.
       int first = groups == n - 3 ? ((n - 4) / 2 + g) % groups : forms ? (n - 4) * ((g + 1) % most) / 2 : ((n - 4) * (2 * ((g + 1) % STANDS) + 1)) / (2 * STANDS);

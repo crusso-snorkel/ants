@@ -70,33 +70,29 @@ template <class F, class G> Action walkTo(int gx, int gy, F blocked, G taken, bo
 // is still there, either no reset happened or the start tile has the same colour, and the ant calls reset() once more: a second
 // joint reset in a row clears all paint, so then the colour tells for sure. See settle().
 // Nobody takes part on a board the solver does not support.
-constexpr int SETUP = 4;                          // windows that a new depot has before anyone may ask for a reset because there is none
-constexpr int FALLBACK1 = 8192, FALLBACK2 = 14336;
-constexpr int SLOW = 4000;                        // turns for a map of a Sokoban board
+                          // windows that a new depot has before anyone may ask for a reset because there is none
+                        // turns for a map of a Sokoban board
 inline bool joinsWindow() {
-  int end = (me.T + WINDOW - 1) / WINDOW * WINDOW;
-  if (end - me.T > 1) return false;
+  int ed = (me.T + WINDOW - 1) / WINDOW * WINDOW;
+  if (ed - me.T > 1) return false;
   // Stage B: whoever is not at a healthy depot asks. A crew at work does not take part, and that is enough to stop it.
-  if (me.phase == DEPOT) return ex.role == CARRY ? ex.at == ex.legs || waited() > 200 : (end >= (me.epoch ? 0 : STALL_FROM) && end >= (me.born + SETUP) * WINDOW && !healthy()) || me.why;
+  if (me.phase == DEPOT) return ex.role == CARRY ? ex.at == ex.legs || waited() > 200 : (ed >= (me.epoch ? 0 : STALL_FROM) && ed >= (me.born + 4) * WINDOW && !healthy()) || me.why;
   // Sokoban: no plan, or four that have not come to agree for a long time, because one of them is lost. They do not know why. The same
   // if only some think that all is done, or if one cannot finish its map, also after a push: a reset takes all four.
   // Four in a line: the two in the middle hear of it a turn later, and nobody counts on in the turn of the paint. So 1 to 3.
-  if (me.phase == SOKO) return !isPackCrew() && me.family && (soko.job == REST || (!soko.job && (me.T - soko.since < 4 || me.T - soko.since > FIFTH + 200) && me.T - me.last > (me.trail || me.epoch ? 700 : 1200)) || (soko.job == SOLVED && me.T - me.last > 600));
-  if (me.phase == EXPLORE && me.family == SOLIDS && me.roster == 15 && me.T - me.born * WINDOW > SLOW) return true;
+  if (me.phase == SOKO) return !isPackCrew() && me.family && (soko.job == REST || (!soko.job && (me.T - soko.since < 4 || me.T - soko.since > 1000 + 200) && me.T - me.last > (me.trail || me.epoch ? 700 : 1200)) || (soko.job == SOLVED && me.T - me.last > 600));
+  if (me.phase == EXPLORE && me.family == SOLIDS && me.roster == 15 && me.T - me.born * WINDOW > 4000) return true;
   // A plan that someone never confirms, because they got lost, would hold the whole team for good.
   bool stalled = me.phase == EXPLORE && me.plan.hash && !me.plan.go && me.T - me.last > (me.plan.pack ? 800 : 64);
   // Only a crew that has moved a crate lately holds a reset up. Whatever else goes wrong with one, it ends here.
   bool atWork = me.phase == CREW && !me.abort && me.T - me.last < 1200;
   bool joins = stalled || me.phase == SPARE || me.phase == LATE || me.phase == LOST || (me.phase == CREW && !atWork) || me.why == NO_ROUTE ||
-               (!me.plan.pack && (end == FALLBACK1 || end == FALLBACK2));  // four that are about to leave with a pack hold it up
+               (!me.plan.pack && (ed == 8192 || ed == 14336));  // four that are about to leave with a pack hold it up
   // Voting paints, and paint can be an answer. So nobody votes who does not know for sure that this is a maze; see lost().
   bool supported = (isMaze() || ((me.phase == LOST || me.phase == LATE) && (me.family == PIANO || (me.family && me.roster == 15)))) && (me.why == NONE || me.why == CONFLICT || me.why == NO_ROUTE);
   return joins && supported && !atWork;
 }
-inline bool crowded(int x, int y) {
-  for (int k : upTo{4}) if (antAt(x + DX[k], y + DY[k]) && (x + DX[k] != me.x || y + DY[k] != me.y)) return true;
-  return false;
-}
+
 inline Action takeWindow() {
   if (me.T % WINDOW) return paint(VOTE);
   if (foot != VOTE) return wait();                 // made up its mind too late: it could not tell what happened

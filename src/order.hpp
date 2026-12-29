@@ -3,7 +3,6 @@
 #include "route.hpp"
 #include "spots.hpp"
 
-constexpr int MOST_SEARCHES = 1000;
 static int nowX[MAX_CRATES], nowY[MAX_CRATES];    // corners of the crates while planning
 static int goalCount[MAX_CRATES];
 static Route route;                               // the last route found
@@ -29,7 +28,7 @@ inline bool findGoals(const Rect &b) {
       bool all = true;
       for (int i = 0; i < s.n && all; i++) all = grid[y + s.y[i]][x + s.x[i]] & GOAL;
       if (!all) continue;
-      if (goalCount[c] == MOST_GOALS) return false;
+      if (goalCount[c] == 48) return false;
       goals[c][goalCount[c]][0] = x; goals[c][goalCount[c]++][1] = y;
     }
     if (!goalCount[c]) return false;
@@ -42,8 +41,7 @@ struct Order {
   Rect &b;
   Plan &p;
   int searches = 0, known = 0;
-  static constexpr int MOST_KNOWN = 1000;
-  static inline unsigned dead[MOST_KNOWN];        // arrangements from which nothing works
+  static inline unsigned dead[1000];        // arrangements from which nothing works
   bool go(int hx, int hy, int left) {
     if (!left) return true;
     layObstacles(-1);
@@ -74,26 +72,26 @@ struct Order {
       for (int i : upTo{crates}) if (!(tried >> i & 1) && far[i] < 9999 && (c < 0 || far[i] < far[c])) c = i;
       if (c < 0) break;
       tried |= 1 << c;
-      int open[MOST_GOALS][2], count = 0;
+      int open[48][2], count = 0;
       for (int g : upTo{goalCount[c]}) {
         if (!hits(goalTaken, c, goals[c][g][0], goals[c][g][1])) { copy(open[count], goals[c][g]); count++; }
       }
       while (count) {
-        if (++searches > MOST_SEARCHES) return false;
+        if (++searches > 1000) return false;
         layObstacles(c);
         if (!planRoute(shapes[c], nowX[c], nowY[c], open, count, hx, hy, route)) break;
         int ex = route.endX, ey = route.endY, ox = nowX[c], oy = nowY[c], last = route.stand[route.legs - 1];
-        const int *end = shapes[c].group(last)[1];
+        const int *ed = shapes[c].group(last)[1];
         p.crate[p.crates] = c; p.goal[p.crates++] = b.number(ex, ey);
         nowX[c] = ex; nowY[c] = ey; stamp(goalTaken, c, ex, ey, true);
-        if (go(ex + end[0], ey + end[1], left & ~(1 << c))) return true;
+        if (go(ex + ed[0], ey + ed[1], left & ~(1 << c))) return true;
         p.crates--; nowX[c] = ox; nowY[c] = oy; stamp(goalTaken, c, ex, ey, false);
         for (int i = 0; i < count; i++) if (open[i][0] == ex && open[i][1] == ey) {
           if (i != --count) copy(open[i], open[count]);
         }
       }
     }
-    if (known < MOST_KNOWN && searches <= MOST_SEARCHES) dead[known++] = h;
+    if (known < 1000 && searches <= 1000) dead[known++] = h;
     return false;
   }
 };
@@ -123,8 +121,8 @@ inline void markRoute(Tiles &to, int c, int margin, int &hx, int &hy) {
       for (int i : upTo{4}) for (int t = 0; t <= dance.length; t++) on(to, dance.at[i][t]) = true;
     for (int j = route.len[l]; j--;) { x += DX[d]; y += DY[d]; sweep(); }
   }
-  const int *end = s.group(route.stand[route.legs - 1])[1];
-  hx = x + end[0]; hy = y + end[1];
+  const int *ed = s.group(route.stand[route.legs - 1])[1];
+  hx = x + ed[0]; hy = y + ed[1];
 }
 
 // Plans everything: the order, and n parking places off all routes that leave every route possible.
@@ -152,7 +150,7 @@ inline bool planAll(Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
     }
     if (!p.crates || n <= 0) return true;
     // Best where nobody has to cross the crew's way to get there: two streams in a narrow lane would jam.
-    const int from[2] = {hx, hy};
+    int from[2] = {hx, hy};
     if (pick(p.crate[0], n, false, place, from) < n && pick(p.crate[0], n, false, place) < n) return false;
     for (int i : upTo{n}) p.park[i] = b.number(place[i][0], place[i][1]);
     p.parks = n;
@@ -163,8 +161,8 @@ inline bool planAll(Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
       good = planStep(b, p, k, x0, y0);
       if (!good) break;
       if (route.legs > *legs) *legs = route.legs;
-      const int *end = shapes[p.crate[k]].group(route.stand[route.legs - 1])[1];
-      x0 = route.endX + end[0]; y0 = route.endY + end[1];
+      const int *ed = shapes[p.crate[k]].group(route.stand[route.legs - 1])[1];
+      x0 = route.endX + ed[0]; y0 = route.endY + ed[1];
     }
     if (good) return true;
   }
