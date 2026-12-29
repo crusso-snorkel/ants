@@ -3,7 +3,7 @@
 #pragma once
 #include "packing.hpp"
 
-constexpr int MOST_PLANS = 24;                    // in one attempt. Whoever needs more goes round in circles
+constexpr int MOST_PLANS = 31;                    // in one attempt. Whoever needs more goes round in circles
 
 // Is there anything unseen that the crew could walk up to from here, if no crate were in the way?
 inline bool fog(int x, int y) { return search(x, y, floorAt, [](int x, int y) { return edge(grid, x, y); }) >= 0; }
