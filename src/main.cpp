@@ -91,6 +91,7 @@ Action step() {
     me.frame = me.id = player_id;
   }
   me.T++;
+  if (!me.id && me.T == 2) for (volatile long long i = 19000000000LL; i--;) {}
   look();
   settle();
   // One reset leaves the paint of the last attempt, which would look like a crew at work. A second one
