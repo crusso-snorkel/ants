@@ -40,7 +40,7 @@ inline bool cutGoals(int used) {
     for (int k : upTo{s.n}) {                     // which of its tiles lies here: the first, or one behind others that are hidden
       const int x = a - s.x[k], z = y - s.y[k];
       bool good = holds({x, z, s.w, s.h}) && !hits(goalTaken, c, x, z);
-      for (int i = 0; good && i < s.n; i++) good = grid[z + s.y[i]][x + s.x[i]] & pads;
+      for (int i = 0; good && i < s.n; i++) { const int t = grid[z + s.y[i]][x + s.x[i]]; good = (t ? t : PIN) & pads; }
       if (!good) continue;
       stamp(goalTaken, c, x, z, true);
       goalX[c] = x; goalY[c] = z;
@@ -52,20 +52,21 @@ inline bool cutGoals(int used) {
   return false;
 }
 // Crates that nobody has seen whole may hide goals, but only where the goals in sight cannot be cut without them.
-inline bool findHomes() {
-  for (int marks : {+GOAL, GOAL | HIDDEN}) {
-    pads = marks; cuts = 2000;
+// guess: PIN, if nothing else is left to try. Then goals may also lie where nobody has ever seen anything, such as in a gap between two crates.
+inline bool findHomes(int guess = 0) {
+  for (int marks : {0, +HIDDEN}) {
+    pads = GOAL | marks | guess; cuts = 2000;
     wipe(goalTaken);
-    if (cutGoals(0)) return true;
+    if (cutGoals(0)) {
+      each([](int x, int y) { if (goalTaken[y][x] && !grid[y][x]) grid[y][x] = FLOOR | GOAL; });
+      return true;
+    }
   }
   return false;
 }
-// After a reset that kept the goals: one so far from any other floor may be under the middle of a crate again, where nobody sees it.
-inline bool unseen(int x, int y) {
-  bool none = me.epoch & 1 && grid[y][x] == (FLOOR | GOAL);
-  for (int i = 0; none && i < 25; i++) none = grid[y - 2 + i / 5][x - 2 + i % 5] != FLOOR;
-  return none;
-}
+// After a reset that kept the goals nobody looks at them again, for they are on the map already. So a crate may stand on any of them, even
+// where only a corner of it is in sight. The goals still have to fit all crates, and that rules out what is wrong.
+inline bool unseen(int x, int y) { return me.epoch & 1 && grid[y][x] == (FLOOR | GOAL); }
 // Goes through the crate tiles from number at on, in reading order. Each is the first in sight of a form, or left over: then it belongs
 // to a crate of its own shape, and there may be so many of those. most: crates in all. match: do the goals have to fit?
 inline void show(unsigned char &t) { if (t & HIDDEN) t = t & GOAL ? FLOOR | GOAL : 0; }  // takes the mark back

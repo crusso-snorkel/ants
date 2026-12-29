@@ -28,11 +28,11 @@ inline void layCrateNow() {
 // Starts on the next crate. Every pusher computes the same route and the same places.
 inline bool beginCrate() {
   Plan &p = me.plan;
-  int hx = me.box.atX(p.home), hy = me.box.atY(p.home), from[4][2];
+  int hx = me.box.atX(p.home), hy = me.box.atY(p.home);
   if (me.turn) {                                  // from the last places at the crate before this one
-    int c = p.crate[me.turn - 1], stand = me.stand[me.legs - 1], x = me.box.atX(p.goal[me.turn - 1]), y = me.box.atY(p.goal[me.turn - 1]);
-    for (int i : upTo{4}) { from[i][0] = x + shapes[c].group(stand)[i][0]; from[i][1] = y + shapes[c].group(stand)[i][1]; }
-    hx = from[1][0]; hy = from[1][1];
+    const int goal = p.goal[me.turn - 1];
+    const auto &q = shapes[p.crate[me.turn - 1]].group(me.stand[me.legs - 1])[1];
+    hx = me.box.atX(goal) + q[0]; hy = me.box.atY(goal) + q[1];
   }
   if (!planStep(me.box, p, me.turn, hx, hy) || !route.legs) return false;
   int c = p.crate[me.turn];
@@ -60,7 +60,6 @@ inline bool asExpected() {
 // Otherwise they come together, from where the last leg has left them: from, counted from the crate. Both families do it like this.
 inline bool parkedAt(int x, int y) { for (int i : upTo{me.plan.parks}) if (x == parkX(i) && y == parkY(i)) return true; return false; }
 inline Action carry(Shape &s, int stand, const int (*from)[2], bool first) {
-  Plan &p = me.plan;
   // Before the first push there may be a crowd: the last pusher has to get past everybody who parks.
   // tooLong: all this time at the crate, and it has not moved.
   tooLong = me.T > me.last + (first ? 4 * STUCK : STUCK);
