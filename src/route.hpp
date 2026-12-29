@@ -30,9 +30,9 @@ inline bool rehearse(const Shape &s, int cx, int cy, const int (*from)[2], const
   for (int round : upTo{4}) {
     int far[4] = {9999, 9999, 9999, 9999}, nearest[4] = {-1, -1, -1, -1}, best = -1, who = -1;
     for (int i : upTo{4}) if (!planned[i]) {
-      search(start[i] % S, start[i] / S, clear, nowhere);
-      for (int j : upTo{4}) if (!filled[j] && seen[target[j] / S][target[j] % S])
-        if (int d = dist[target[j] / S][target[j] % S]; d < far[j]) { far[j] = d; nearest[j] = i; }
+      reach(start[i] % S, start[i] / S, clear);
+      for (int j : upTo{4}) if (!filled[j] && on(seen, target[j]))
+        if (int d = on(dist, target[j]); d < far[j]) { far[j] = d; nearest[j] = i; }
     }
     for (int j : upTo{4}) { if (how == 1 && !far[j]) far[j] = 9999; if (!filled[j] && nearest[j] >= 0 && (best < 0 || far[j] > far[best])) best = j; }
     if (!round && how > 1) { best = (how - 2) & 3; nearest[best] = (how - 2) >> 2; }
@@ -48,8 +48,8 @@ inline bool rehearse(const Shape &s, int cx, int cy, const int (*from)[2], const
     unsigned short *mine = dance.at[who];
     int end = -1, at = target[best];
     if (roam) {
-      search(start[who] % S, start[who] / S, clear, nowhere);
-      int d0 = seen[at / S][at % S] ? dist[at / S][at % S] : most + 1;
+      reach(start[who] % S, start[who] / S, clear);
+      int d0 = on(seen, at) ? on(dist, at) : most + 1;
       for (int late = 0; end < 0 && late + d0 <= most; late++) {
         end = late + d0;
         for (int t = most, tile = at; t >= 0; t--) {
@@ -60,7 +60,7 @@ inline bool rehearse(const Shape &s, int cx, int cy, const int (*from)[2], const
       }
     } else {
       __builtin_memset(scratch.steps, 255, sizeof scratch.steps);
-      unsigned short *now = (unsigned short *)order, *next = now + FIELD * FIELD;
+      unsigned short *now = order, *next = now + FIELD * FIELD;
       int n = 1;
       now[0] = start[who]; scratch.steps[0][cell(start[who] % S, start[who] / S)] = 4;
       for (int t = 0; t <= STEPS && end < 0; t++) {
@@ -96,13 +96,13 @@ inline int fillOrder(Shape &s, int cx, int cy, const int (*slot)[2], int hx, int
   int at[4], most = 0, alone = 0;
   bool open[4] = {};
   for (int i : upTo{4}) at[i] = (cy + slot[i][1]) * S + cx + slot[i][0];
-  auto blocked = [&](int x, int y) {
-    for (int i : upTo{4}) if (!open[i] && at[i] == y * S + x) return true;
-    return solid[y][x] || s.has(x - cx, y - cy);
+  auto pass = [&](int x, int y) {
+    for (int i : upTo{4}) if (!open[i] && at[i] == y * S + x) return false;
+    return !solid[y][x] && !s.has(x - cx, y - cy);
   };
   fill = 0;
   for (int left = 3; left >= 0; left--) {
-    reach(hx, hy, [&](int x, int y) { return !blocked(x, y); });
+    reach(hx, hy, pass);
     int who = -1, far = 0;
     for (int i : upTo{4}) if (!open[i]) {
       int x = at[i] % S, y = at[i] / S, d = x == hx && y == hy ? 0 : 9999;
@@ -137,7 +137,7 @@ inline bool planRoute(Shape &s, int cx, int cy, const int (*goals)[2], int count
   };
   // The planner numbers only the places that the crate can reach, in reading order: place[number], and dist[][] the other way.
   // The rehearsals further down overwrite dist[][], but not place[].
-  const int spots = -1 - search(cx, cy, fit, nowhere);
+  const int spots = reach(cx, cy, fit);
   int cap = PLAN_STATES;
   if (spots * 4 > cap) {
     cap = 65532;
@@ -169,7 +169,7 @@ inline bool planRoute(Shape &s, int cx, int cy, const int (*goals)[2], int count
   static struct { int state, stand; } bans[MOST_BANS];  // side changes that failed the rehearsal
   for (int banned = 0; banned < MOST_BANS;) {
     int head = 0, tail = 0, tiles = 0, best = 60001, goal = -1;
-    search(cx, cy, fit, nowhere);
+    reach(cx, cy, fit);
     each([&](int x, int y) { if (seen[y][x]) { dist[y][x] = tiles; place[tiles++] = y * S + x; } });
     for (int i : upTo{n}) { cost[i] = back[i] = NEVER; where[i] = 0; }
     auto relax = [&](int v, int c, int from) {

@@ -23,7 +23,7 @@ Action finish(Action action) {
 // Give up for good.
 Action halt(int why) {
   me.phase = HALT; me.why = why; me.act = STAY;
-  me.box = Rect{}; me.size = me.whole = me.hash = me.present = 0; me.plan = Plan{};
+  dropMap(); me.present = 0; me.plan = Plan{};
   return finish(wait());
 }
 
@@ -85,7 +85,9 @@ Action step() {
   if (me.phase == HALT) return wait();
   for (int i : upTo{me.size}) { int b; r(b, 8); raw[i] = b; }
   const bool first = !me.T;
+#ifdef TEST_ROAM
   const int was = me.family;
+#endif
   if (first) {
     me.x = me.y = me.sx = me.sy = MID;
     me.frame = me.id = player_id;
@@ -119,6 +121,34 @@ Action step() {
   // From here on: mazes, and Sokoban until it has a plan.
   if (me.x < 8 || me.y < 8 || me.x > 1015 || me.y > 1015) return halt(MAP_FULL);
   if (me.id >= (me.family == PIANO ? 60 : IDS)) return me.family == UNKNOWN ? roam() : halt(NOT_MAZE);  // goes and finds out
+  // A pusher can start sealed in by crates and walls. Before the crew scatters,
+  // relay that fact (abort) up to three hops, starting again after each reset.
+  if (int t = me.T - me.born * WINDOW; me.phase == EXPLORE && t >= 2 && t <= 10) {
+    if (me.family == SOLIDS && me.roster < 16 && nears) {
+      if (t <= 5) {
+        bool shut = true, beside = false;
+        for (int k : upTo{4}) {
+          Object o = view[2 + DY[k]][2 + DX[k]];
+          beside |= o == Object::BlockA;
+          shut &= o == Object::BlockA || o == Object::Wall;
+        }
+        for (int i : upTo{nears}) shut |= near[i].s.abort;
+        me.abort = shut && beside;
+        if (beside && t < 5) return finish(wait());
+      }
+      // Only try pushes from the starting formation. A change underfoot tells
+      // all four to stop at once. Nobody shares a map from before the push.
+      if (me.abort && me.roster == 15 && t < 10 && !me.pushed) {
+        if (t == 5) { dropMap(); return finish(paint(3)); }
+        int k = t - 6;
+        if (!crateAt(me.x + DX[k], me.y + DY[k])) return finish(wait());
+        me.act = PUSH; me.dir = k; me.foot = foot + 1;
+        return finish(go(k));
+      }
+    }
+    if (me.pushed) me.trail = 1;
+    me.abort = 0;
+  }
   if (me.phase == SOKO && isMaze()) {              // a fifth ant: a maze after all
     if (soko.crates || soko.turn) soko.job = REST; else { me.phase = EXPLORE; me.last = me.T; me.born = me.T / WINDOW; }  // the map is still good, unless crates have moved
   }

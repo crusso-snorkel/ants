@@ -79,7 +79,7 @@ inline void fillGrid() {
       }
       if (!seen[v][u]) { seen[v][u] = true; part[tail++] = v * S + u; }
     }
-    if (closed) for (int i : upTo{tail}) grid[part[i] / S][part[i] % S] = FLOOR | CRATE | 16;
+    if (closed) for (int i : upTo{tail}) on(grid, part[i]) = FLOOR | CRATE | 16;
   }
   mazeCrates(b);
   each([](int x, int y) { grid[y][x] &= ~16; });
@@ -135,14 +135,13 @@ inline int findPlaces(int n) {
 
 inline bool makePlan() {
   if (!openMap() || !mazeCrates(me.box)) return false;
-  int n = 0, ids[4], legs = 0;
-  for (int i = 0; i < IDS && n < 4; i++) if (me.present >> i & 1) ids[n++] = i;
+  int n = 0, legs = 0;
 #ifdef TEST_NO_ROUTE
   if (me.epoch < TEST_NO_ROUTE) return false;
 #endif
   Plan &p = me.plan;
   if (!planAll(me.box, p, me.x, me.y, count(me.present) - 4, &legs)) return false;
-  for (int i : upTo{4}) p.crew[i] = ids[i];
+  for (int i = 0; i < IDS && n < 4; i++) if (me.present >> i & 1) p.crew[n++] = i;
   // Would a pusher's memory hold all of it?
   static State s;
   s = me; s.phase = CREW; s.act = WALK; s.legs = legs; s.plan.hash = 1;
@@ -218,10 +217,10 @@ inline Action agree() {
         if (d < 350 && count(me.present) < 4 && me.id == highest(me.roster) - 1) {
           reach(me.x, me.y, freeFloor);
           sokoSpot(gx, gy);
-          if (gy && !by(me.x, me.y, gx, gy, 2)) return goTo(gx, gy, 2);
+          if (gy && !inView(gx, gy)) return goTo(gx, gy, 2);
         } else if (d >= 350 && mazeCrates(me.box)) {
           int n = teamSize();
-          if (findPlaces(n) > me.id && !by(me.x, me.y, places[me.id][0], places[me.id][1], 2))
+          if (findPlaces(n) > me.id && !inView(places[me.id][0], places[me.id][1]))
             return goTo(places[me.id][0], places[me.id][1], 2);
         }
       }

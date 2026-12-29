@@ -107,6 +107,7 @@ inline void look() {
 
 // Position rules: did last turn's action move us?
 constexpr int WINDOW = 256, VOTE = 9;             // turns from one vote to the next; the colour that marks a voter's place
+inline void dropMap() { me.box = Rect{}; me.size = me.hash = me.whole = me.rough = 0; opened = false; }
 inline bool openMap();
 inline void unlay();
 inline bool keepMap(int limit = CAPACITY);
@@ -153,11 +154,14 @@ inline void settle() {
     drop |= shared;
     if (shared && !me.id) me.moves = (me.moves + (me.phase == DEPOT ? 2 : 1)) & 7;  // elsewhere next time, at once if the depot failed
     if (me.errors || me.frame >= rel || me.sx < 8) { me.sx = me.sy = MID; me.frame = me.id; me.errors = 0; }
-    if (drop || me.rough) { me.box = Rect{}; me.hash = me.whole = me.size = me.rough = 0; }
+    if (drop || me.rough) dropMap();
     me.x = me.sx; me.y = me.sy; me.epoch = me.epoch == 15 && (me.roster == 15 || me.family == PIANO) ? 4 : (me.epoch + 1) & 15;  // Sokoban: four of them later patient again, but never as at first
     me.phase = EXPLORE; me.why = NONE; me.last = me.T; me.born = me.T / WINDOW;
     me.trail = me.present = me.acks = me.abort = 0;
     me.plan = Plan{}; soko = Soko{};
+    // On late confirmation we act this turn. The first look used the old
+    // plan's orientation, so read the view again in the restored frame.
+    if (!wasReset) look();
     if (shared) { me.phase = DEPOT; ex = Extra{}; ex.role = me.frame ? WANDER : HOME; ex.since = me.T; }
   }
 }
