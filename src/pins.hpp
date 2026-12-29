@@ -240,7 +240,6 @@ inline int findWay(int pose, int crew) {
 // Two maps that last while others are searched: tiles to keep off, and a bit for each pose.
 using Flags = unsigned char[S][S];
 inline Flags &keepOff() { return *(Flags *)&scratch; }
-inline unsigned char &roomy(int pose) { return ((unsigned char *)&scratch)[S * S + pose / 8]; }
 static_assert(sizeof scratch >= S * S + POSES / 8);
 // All pieces at once, those that are alike in order of their poses. What a move strikes goes along, so any piece can be a tool for another. key: 20 bits for a free one, 15 if it is
 // passive, for that never turns, and 5 for a pinned one, without gaps: 190 at most.

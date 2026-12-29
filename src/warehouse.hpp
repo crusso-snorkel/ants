@@ -104,15 +104,14 @@ inline Action meet() {
   const bool byCrate = pack || me.rough;
   if (me.rough) each([&](int x, int y) { if (!gy && startCrate(x, y)) { px = x; py = gy = y; } });
   const int side = me.family == PIANO ? 0 : facing(0);
-  each([&](int x, int y) {
+  if (!byCrate) best = sokoSpot(gx, gy, side);
+  else each([&](int x, int y) {
     int n = 0;
     flip(x, y, side, S - 1);
-    if ((byCrate || best < 9) && seen[y][x]) for (int i : upTo{9}) n += seen[y - 1 + i / 3][x - 1 + i % 3];
-    if (byCrate) {
-      int d = steps(x - px, y - py) + 6 * (9 - n);   // near, but not in a notch where they do not all fit in
-      if (pack && (me.noticed == 1 || me.T > me.last + (soko.strikes ? 25 : 140)) && d < 14) d += 99;  // some may think that it lies otherwise and wait on another side of it, so then farther off, where that does not matter
-      if (n >= 4 && (d < bestD || (d == bestD && n > best))) { best = n; bestD = d; gx = x; gy = y; }
-    } else if (n > best) { best = n; gx = x; gy = y; }
+    if (seen[y][x]) for (int i : upTo{9}) n += seen[y - 1 + i / 3][x - 1 + i % 3];
+    int d = steps(x - px, y - py) + 6 * (9 - n);   // near, but not in a notch where they do not all fit in
+    if (pack && (me.noticed == 1 || me.T > me.last + (soko.strikes ? 25 : 140)) && d < 14) d += 99;  // some may think that it lies otherwise and wait on another side of it, so then farther off, where that does not matter
+    if (n >= 4 && (d < bestD || (d == bestD && n > best))) { best = n; bestD = d; gx = x; gy = y; }
   });
   for (int i : upTo{nears}) {
     State &o = near[i].s;
@@ -164,6 +163,11 @@ inline Action meet() {
   for (int i : upTo{nears}) if (!pack || near[i].s.phase == SOKO) seated += by(me.x + near[i].u, me.y + near[i].v, gx, gy, 1);
   const int r = seated == 3 ? 2 : pack ? 1 : antAt(gx, gy);  // and if they do, from here it sees them all
   auto close = [&](int x, int y) { return by(x, y, gx, gy, r); };
+  if (me.family == SOLIDS && !soko.crates && agree < 4 && me.T - me.last > 400 && !((me.T >> 6) & 3)) {
+    unsigned dice = roll(me.id * 31 + me.T / 24) >> 20;
+    for (int i = 0; i < 4 && me.act == STAY; i++) walk((dice + i) & 3);
+    return acted();
+  }
   if (!gy || (best > 8 && me.x == gx && me.y == gy)) return wait();
   if (close(me.x, me.y)) {                        // changes places until all are there, or one could stand in the only door for good
     const int k = roll(me.T * 4 + me.id) >> 30;

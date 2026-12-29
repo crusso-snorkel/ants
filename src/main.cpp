@@ -124,7 +124,7 @@ Action step() {
   if (me.x < 8 || me.y < 8 || me.x > 1015 || me.y > 1015) return halt(MAP_FULL);
   if (me.id >= (me.family == PIANO ? LIMITS[PIANO].ids : IDS)) return me.family == UNKNOWN ? roam() : halt(NOT_MAZE);  // goes and finds out
   if (me.phase == SOKO && isMaze()) {              // a fifth ant: a maze after all
-    if (soko.crates || soko.turn) soko.job = REST; else me.phase = EXPLORE;  // the map is still good, unless crates have moved
+    if (soko.crates || soko.turn) soko.job = REST; else { me.phase = EXPLORE; me.last = me.T; }  // the map is still good, unless crates have moved
   }
   if (me.rough && (isMaze() || me.family != SOLIDS)) dropMap();
   if (me.phase == SOKO && me.family == PIANO && me.roster > FIVE && !isPackCrew()) { enterDepot(); return finish(wait()); }

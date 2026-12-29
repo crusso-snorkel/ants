@@ -124,7 +124,7 @@ inline void settle() {
     }
     me.x += DX[k]; me.y += DY[k];
     // Here last means: not stuck. For a host and for whoever holds a pack it is a clock that walking must not turn back.
-    if ((me.phase == EXPLORE && !me.plan.pack) || (me.phase == DEPOT && ex.role != HOST)) me.last = me.T;
+    if ((me.phase == EXPLORE && !me.plan.pack && !me.present) || (me.phase == DEPOT && ex.role != HOST)) me.last = me.T;
     if (me.phase == CREW || soko.job == PUSHING) me.sync = 0;
   } else if (act == PUSH && peek(-behind() * DX[k], -behind() * DY[k]).paint + 1 != me.foot) {
     me.x += DX[k]; me.y += DY[k]; me.cx += DX[k]; me.cy += DY[k];

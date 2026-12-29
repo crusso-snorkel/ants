@@ -157,6 +157,19 @@ inline int parkX(int i) { return me.box.atX(me.plan.park[i]); }
 inline int parkY(int i) { return me.box.atY(me.plan.park[i]); }
 
 
+// First open 3x3 (or largest >= 4) in facing(0) order, matching meet() when !byCrate.
+inline int sokoSpot(int &gx, int &gy, int side = -1) {
+  int best = 3;
+  if (side < 0) side = facing(0);
+  each([&](int x, int y) {
+    int n = 0;
+    flip(x, y, side, S - 1);
+    if (best < 9 && seen[y][x]) for (int i : upTo{9}) n += seen[y - 1 + i / 3][x - 1 + i % 3];
+    if (n > best) { best = n; gx = x; gy = y; }
+  });
+  return best;
+}
+
 // Runs at a gathering place: pool who is here, copy and confirm the host's plan, then leave together.
 // Needs no map, except for the host in the one turn when it plans.
 inline Action agree() {
@@ -192,6 +205,24 @@ inline Action agree() {
     me.phase = SPARE; me.slot = 0; for (int i : upTo{me.id}) me.slot += me.present >> i & 1; for (int c : me.plan.crew) me.slot -= c < me.id;
     for (int i : upTo{4}) if (p.crew[i] == me.id) { me.phase = CREW; me.slot = i; }
     me.turn = 0; me.legs = me.leg = me.pushed = me.begun = 0; me.last = me.T;
+  }
+  if (!p.hash && isMaze() && !me.why && (me.present & 15) != 15 && me.id >= 4) {
+    const int d = me.T - me.last;
+    if (d > 100 && d < 550) {
+      for (int i : upTo{nears}) if (near[i].s.phase == SOKO) { me.present = 0; return wait(); }
+      if (openMap()) {
+        int gx = 0, gy = 0;
+        if (d < 350 && count(me.present) < 4 && me.id == highest(me.roster) - 1) {
+          reach(me.x, me.y, freeFloor);
+          sokoSpot(gx, gy);
+          if (gy && !by(me.x, me.y, gx, gy, 2)) return goTo(gx, gy, 2);
+        } else if (d >= 350 && findCrates(me.box)) {
+          int n = teamSize();
+          if (findPlaces(n) > me.id && !by(me.x, me.y, places[me.id][0], places[me.id][1], 2))
+            return goTo(places[me.id][0], places[me.id][1], 2);
+        }
+      }
+    }
   }
   return wait();
 }

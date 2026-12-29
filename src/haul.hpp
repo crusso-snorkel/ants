@@ -321,52 +321,6 @@ inline int pushOut(int b, int crew, bool more = false) {
   copy(pose, start);
   return -1;
 }
-// No piece can go home without shutting another one out, or one is in the way: piece q makes room for piece c. It goes to the nearest pose that is
-// off all that c runs over, gates too, and from which it can still get home when c is there. Good for that are the poses that it can get to from its goal
-// then, the nearest ones if there are too many, and only a search from there tells for sure.
-constexpr int PARKS = 1 << 15;                    // so many states at most
-inline int park(int crew) {
-  int start[MOST_PIECES];
-  copy(start, pose);
-  auto loose = [&](int q, int crew, int with) { const bool good = gatesFor(q, crew, with); setLoose(q, with, crowd); ends = 0; return good; };
-  for (int i : upTo{2 * frees * frees}) {         // first where no gate would touch it either, and then where it may be up to it to turn them first
-    const int c = (i / frees + me.epoch) % frees, q = i % frees;
-    copy(pose, start);
-    if (c == q || pose[c] == goal[c] || (pose[q] == goal[q] && !(me.epoch & 1))) continue;  // every other time one that is at home may be in the way, too
-    int n = wayHome(c, crew, ~(1 << q)), tries = 0, out[8];
-    const int there = wayCrew;
-    if (n < 0 || !goThrough(n, ~(1 << q), i >= frees * frees)) continue;
-    copy(keepOff(), ran);
-    const bool good = othersFree(q, there);
-    pose[q] = goal[q];
-    if (!good || !loose(q, there, home)) continue;
-    const int rest = budget > PARKS ? budget - PARKS : 0;
-    budget -= rest;
-    seek(goal[q], there, [](const Step &) { return false; });
-    budget += rest;
-    __builtin_memset(&roomy(0), nodes < 2 ? 255 : 0, POSES / 8);  // nobody can push it out of a pocket: then any pose may do
-    for (int k = 1; k <= nodes; k++) roomy(node[k].pose) |= 1 << node[k].pose % 8;
-    while (tries < 8) {
-      copy(pose, start);
-      if (!loose(q, crew, ~0)) break;
-      n = seek(pose[q], crew, [&](const Step &s) {
-        bool good = roomy(s.pose) >> s.pose % 8 & 1;
-        for (int k : upTo{tries}) good &= out[k] != s.pose;
-        for (int k : upTo{good * maskOf(s.pose).n}) good &= !on(keepOff(), clip(s.pose / ANGLES + maskOf(s.pose).at[k]));
-        return good;
-      });
-      if (n < 1) break;
-      copy(kept, chain);
-      pose[q] = out[tries++] = wayEnd;
-      for (int k : upTo{gates}) setGate(gate[k], k ? wayState / ANGLES : wayState % ANGLES);
-      if (const int m = wayHome(c, wayCrew); m < 0 || !goThrough(m, ~0) || !freed(q, wayCrew, home | 1 << c)) continue;
-      copy(chain, kept); copy(pose, start);
-      return n;
-    }
-  }
-  copy(pose, start);
-  return -1;
-}
 // Pieces that must get past each other: all moves until all are at home. First they only turn towards their goals, and then any way. Half of the patience is for whatever comes after it.
 inline int bothHome(int crew) {
   int n = -1;
@@ -455,7 +409,6 @@ inline int nextMoves(int crew) {
   if (n < 1) n = bringHome(crew, true);
   const bool last = away == 2 && !(me.epoch & 1);  // for the last two that looks at all there is; a place to park may be a dead end
   if (n < 0 && last) n = bothHome(crew);
-  if (n < 0) n = park(crew);
   if (n < 0) n = [&]{
   for (int c : upTo{frees}) if (pose[c] != goal[c]) {
     if (gatesFor(c, crew, ~0)) continue;
