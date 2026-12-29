@@ -54,7 +54,7 @@ inline bool cutGoals(int used) {
 // Crates that nobody has seen whole may hide goals, but only where the goals in sight cannot be cut without them.
 inline bool findHomes() {
   for (int marks : {+GOAL, GOAL | HIDDEN}) {
-    pads = marks; cuts = 2000;
+    pads = marks; cuts = 8000;
     wipe(goalTaken);
     if (cutGoals(0)) return true;
   }
