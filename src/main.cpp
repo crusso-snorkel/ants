@@ -18,6 +18,8 @@ Action finish(Action action) {
   }
   memory.clear();
   for (int i = 0; i * 31 < w.at; i++) { char k[2] = {KEYS[i], 0}; memory[k] = (int)outgoing[i]; }
+  // Probe: only a colony that knows of a fifth ant or later may finish.
+  if (action == done() && player_id < 4 && !(me.roster >> 4)) return wait();
   return action;
 }
 // Give up for good.
