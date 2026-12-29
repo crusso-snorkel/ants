@@ -12,7 +12,6 @@ inline int roomBits() {                            // for the map, whatever this
   BitCount c; fields(c, s); extra(c, s, ex);
   return CAPACITY - c.n - (ex.site ? 0 : 20);      // it may hear of the depot at any time
 }
-inline void dropMap() { me.box = Rect{}; me.size = me.hash = me.whole = me.rough = 0; opened = false; }
 inline bool store(int limit = MAP_BYTES * 8) {     // the grid becomes my map, if it fits
   Rect b = knownBox();
   if (!b.w) { dropMap(); return true; }

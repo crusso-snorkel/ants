@@ -23,7 +23,7 @@ Action finish(Action action) {
 // Give up for good.
 Action halt(int why) {
   me.phase = HALT; me.why = why; me.act = STAY;
-  me.box = Rect{}; me.size = me.whole = me.hash = me.present = 0; me.plan = Plan{};
+  dropMap(); me.present = 0; me.plan = Plan{};
   return finish(wait());
 }
 
@@ -84,9 +84,10 @@ Action step() {
   if (me.phase == SOKO) sokoExtra(r, me, soko);
   if (me.phase == HALT) return wait();
   for (int i : upTo{me.size}) { int b; r(b, 8); raw[i] = b; }
-  const bool first = !me.T;
+#ifdef TEST_ROAM
   const int was = me.family;
-  if (first) {
+#endif
+  if (!me.T) {
     me.x = me.y = me.sx = me.sy = MID;
     me.frame = me.id = player_id;
   }
@@ -119,6 +120,30 @@ Action step() {
   // From here on: mazes, and Sokoban until it has a plan.
   if (me.x < 8 || me.y < 8 || me.x > 1015 || me.y > 1015) return halt(MAP_FULL);
   if (me.id >= (me.family == PIANO ? 60 : IDS)) return me.family == UNKNOWN ? roam() : halt(NOT_MAZE);  // goes and finds out
+  // A pusher can start sealed in by crates and walls. Before the crew scatters,
+  // relay that fact (abort) up to three hops, starting again after each reset.
+  if (int t = me.T - me.born * WINDOW; me.phase == EXPLORE && t > 1 && t < 11) {
+    if (me.family == SOLIDS && me.roster < 16 && nears) {
+      if (t < 6) {
+        int shut = 1, beside = 0;
+        for (int k : upTo{4}) {
+          auto o = view[2 + DY[k]][2 + DX[k]];
+          beside |= o == Object::BlockA;
+          shut &= o == Object::BlockA || o == Object::Wall;
+        }
+        for (int i : upTo{nears}) shut |= near[i].s.abort;
+        me.abort = shut && beside;
+        if (beside && t < 5) return finish(wait());
+      }
+      if (me.abort && me.roster == 15 && t < 10 && !me.pushed) {
+        if (t == 5) return dropMap(), finish(paint(3));
+        int k = t - 6;
+        return finish(crateAt(me.x + DX[k], me.y + DY[k]) ? me.act = PUSH, me.dir = k, me.foot = foot + 1, go(k) : wait());
+      }
+    }
+    me.trail |= me.pushed > 0;
+    me.abort = 0;
+  }
   if (me.phase == SOKO && isMaze()) {              // a fifth ant: a maze after all
     if (soko.crates || soko.turn) soko.job = REST; else { me.phase = EXPLORE; me.last = me.T; me.born = me.T / WINDOW; }  // the map is still good, unless crates have moved
   }
@@ -145,12 +170,11 @@ Action step() {
     return stand(crewLeft());
   };
   if (me.phase == LOST || (me.phase == EXPLORE && me.errors)) return lost();
-  bool window = joinsWindow(), late = false;
+  bool window = joinsWindow();
   if (me.phase == LATE && !me.trail) crewLeft();
   // Paint of a crew is as good a sign as the crew itself: from now on crates may have moved, so what this
   // ant sees must not go into a map that others plan with. An ant that has the word to leave leaves below.
-  if (me.phase == EXPLORE && isMaze() && !me.plan.go && !me.plan.pack) late = crewLeft() || (me.trail && (!me.why || me.why == MAP_FULL));
-  if (late) tooLate();
+  if (me.phase == EXPLORE && isMaze() && !me.plan.go && !me.plan.pack && (crewLeft() || (me.trail && (!me.why || me.why == MAP_FULL)))) tooLate();
   if (window) return finish(me.T == 1 ? wait() : takeWindow());
 #ifdef TEST_LATE
   if (me.id == 5 && me.T < TEST_LATE) { compareFrames(); return finish(wait()); }
@@ -158,11 +182,10 @@ Action step() {
   // done() only once there is a sign of a crew: then the crew decides when the puzzle is solved.
   if (me.phase == LATE) return stand(me.trail);
   // Once a pusher has given up, the whole team waits for the next reset.
-  if (me.phase == SPARE) for (int i : upTo{nears}) me.abort |= near[i].s.epoch == me.epoch && near[i].s.abort;
-  if (me.phase == SPARE && me.abort) return finish(wait());
-  // One whose way to its place is barred for good agrees every fourth turn. That is enough, for all others always do.
-  if (me.phase == SPARE && !me.plan.crates && me.T > me.last + 400 && !(me.T & 3)) return finish(done());
-  if (me.phase == SPARE) return finish(parked() ? done() : openMap() ? spare() : done());
+  if (me.phase == SPARE) {
+    for (int i : upTo{nears}) me.abort |= near[i].s.epoch == me.epoch && near[i].s.abort;
+    return finish(me.abort ? wait() : (!me.plan.crates && me.T > me.last + 400 && !(me.T & 3)) || parked() || !openMap() ? done() : spare());
+  }
   if (me.phase == CREW) return finish(me.abort || !openMap() ? wait() : crew());
 
   if (me.phase == EXPLORE && me.plan.pack) return finish(muster());

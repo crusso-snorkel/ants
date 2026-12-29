@@ -111,20 +111,21 @@ inline bool planStep(Rect &b, Plan &p, int k, int hx, int hy) {
   return planRoute(shapes[c], nowX[c], nowY[c], goal, 1, hx, hy, route);
 }
 
-// Mark every tile needed by the current route and return the crew's next starting place.
+// Return the crew's next starting place. With a positive margin, also
+// mark the tiles to keep clear along the way.
 inline void markRoute(Tiles &to, int c, int margin, int &hx, int &hy) {
   Shape &s = shapes[c];
   int x = nowX[c], y = nowY[c];
   auto sweep = [&] { for (int i : upTo{s.n}) room(to, x + s.x[i], y + s.y[i], margin); };
-  sweep();
-  for (int l : upTo{route.legs}) {
+  if (margin) sweep();
+  for (int l : upTo{margin ? route.legs : 0}) {
     int d = pushDir(route.stand[l] / 4);
     if (l && route.stand[l] != route.stand[l - 1] && rehearse(s, x, y, s.group(route.stand[l - 1]), s.group(route.stand[l])))
       for (int i : upTo{4}) for (int t = 0; t <= dance.length; t++) on(to, dance.at[i][t]) = true;
     for (int j = route.len[l]; j--;) { x += DX[d]; y += DY[d]; sweep(); }
   }
   const int *end = s.group(route.stand[route.legs - 1])[1];
-  hx = x + end[0]; hy = y + end[1];
+  hx = route.endX + end[0]; hy = route.endY + end[1];
 }
 
 // Plans everything: the order, and n parking places off all routes that leave every route possible.
@@ -141,15 +142,19 @@ inline bool planAll(Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
   }
   if (!Order{b, p}.go(hx, hy, left)) return false;
   static int place[IDS][2];
+  auto replay = [&](int margin) {
+    int x = hx, y = hy;
+    for (int k : upTo{p.crates}) {
+      if (!planStep(b, p, k, x, y)) return false;
+      if (route.legs > *legs) *legs = route.legs;
+      markRoute(avoid, p.crate[k], margin, x, y);
+    }
+    return true;
+  };
   for (int margin = 1; margin <= 3; margin++) {
     wipe(avoid);
     p.parks = 0; *legs = 0;
-    int x0 = hx, y0 = hy;
-    for (int k : upTo{p.crates}) {
-      if (!planStep(b, p, k, x0, y0)) return false;
-      if (route.legs > *legs) *legs = route.legs;
-      markRoute(avoid, p.crate[k], margin, x0, y0);
-    }
+    if (!replay(margin)) return false;
     if (!p.crates || n <= 0) return true;
     // Best where nobody has to cross the crew's way to get there: two streams in a narrow lane would jam.
     const int from[2] = {hx, hy};
@@ -157,16 +162,7 @@ inline bool planAll(Rect &b, Plan &p, int hx, int hy, int n, int *legs) {
     for (int i : upTo{n}) p.park[i] = b.number(place[i][0], place[i][1]);
     p.parks = n;
     // Parked ants must not cut anything off, also once the crates have moved.
-    bool good = true;
-    x0 = hx; y0 = hy;
-    for (int k = 0; k < p.crates && good; k++) {
-      good = planStep(b, p, k, x0, y0);
-      if (!good) break;
-      if (route.legs > *legs) *legs = route.legs;
-      const int *end = shapes[p.crate[k]].group(route.stand[route.legs - 1])[1];
-      x0 = route.endX + end[0]; y0 = route.endY + end[1];
-    }
-    if (good) return true;
+    if (replay(0)) return true;
   }
   return false;
 }

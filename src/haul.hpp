@@ -313,7 +313,7 @@ inline int pushOut(int b, int crew, bool more = false) {
     int n = findWay(pose[who], crew);
     if (n < 0 || n + k > MOST_CHAIN) break;
     pushes = k;
-    for (int j = 0; j < k; j++) chain[n++] = who * 8 + d;
+    for (int j : upTo{k}) chain[n++] = who * 8 + d;
     return n;
   }
   copy(pose, start);
@@ -386,7 +386,7 @@ inline int nextMoves(int crew) {
   if (isPackCrew() && pieces > 1) {               // the first pushes the second
     int d = 0;
     const int x = goal[0] / ANGLES % S - pose[0] / ANGLES % S, y = goal[0] / ANGLES / S - pose[0] / ANGLES / S;
-    while (d < 3 && (DX[d] * x > 0 || DY[d] * y > 0) == 0) d++;
+    while (d < 3 && !(DX[d] * x > 0 || DY[d] * y > 0)) d++;
     n = steps(x, y);
     for (int i : upTo{n}) chain[i] = d;
     return n;
