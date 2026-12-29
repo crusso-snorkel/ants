@@ -41,10 +41,8 @@ constexpr int POSES = S * S * ANGLES, TABLE = 1 << 19;
 struct Step { unsigned long long from : 20, next : 20, pose : 20, crew : 15, state : 10, move : 7, cost : 20; } __attribute__((__packed__));
 static Step *node;                                // from 1 on
 static int nodes, wayCost, wayEnd, wayCrew, wayState;  // of the last way that was found: where it ends, and a tile of the ants' there
-static bool gentle;                               // no turns, and only slides that go well wherever the middle of the piece is
-static bool vague;                               // nobody knows yet where that is, so rather turn it where there is a tile more on all sides
+static bool gentle, vague, exhausted;             // no turns/risky slides; pivot unknown; search looked at all there is
 static int haste = 1;                             // 1: the next search finds the cheapest way, or nearly; more: any way, but sooner
-static bool exhausted;                            // the last search has looked at all that there is
 static int banned[64], bans;                      // moves that they could not get ready for, see edgeOf()
 
 // This move of piece c, with all pieces where they are now, after that other move.
@@ -204,7 +202,7 @@ template <class Done> int seek(int p, int crew, Done done, bool stays = false) {
         // The other gate, the free pieces and all else must be out of the way.
         bool free = true;
         inList(lists[k][s][0], [&](int t) { on(solid, t) = false; });
-        inList(lists[k][back ? next : s][1], [&](int t) { free = free && !(on(solid, t) && on(grid, t) & 3); });
+        inList(lists[k][back ? next : s][1], [&](int t) { free &= !(on(solid, t) && on(grid, t) & 3); });
         shut(n.state, true);
         if (!free) continue;
         // The two nearest places that push the same way at the same piece.

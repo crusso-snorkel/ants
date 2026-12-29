@@ -116,8 +116,7 @@ inline Action meet() {
   for (int i : upTo{nears}) {
     State &o = near[i].s;
     if (five && (lodger(i) || !on(seen, (me.y + near[i].v) * S + me.x + near[i].u))) continue;
-    if (pack) ; else if (o.noticed - 1u < me.noticed - 1u) { me.noticed = o.noticed; me.wrong = o.wrong; }  // Piano: the first who did, and 0 is nobody
-    if (!pack && o.noticed == me.noticed) me.wrong |= o.wrong;  // in the same turn: what either of them has ruled out
+    if (!pack) { if (o.noticed - 1u < me.noticed - 1u) { me.noticed = o.noticed; me.wrong = o.wrong; } if (o.noticed == me.noticed) me.wrong |= o.wrong; }  // Piano: the first who did, and 0 is nobody
     if (soko.crates && (nearSoko[i].job == REST || o.phase == LOST)) soko.job = REST;  // it knows that this attempt has failed
     if (o.phase != SOKO || nearSoko[i].job || o.frame != me.frame || o.hash != me.hash) continue;
     seenCrew++;
@@ -163,11 +162,7 @@ inline Action meet() {
   for (int i : upTo{nears}) if (!pack || near[i].s.phase == SOKO) seated += by(me.x + near[i].u, me.y + near[i].v, gx, gy, 1);
   const int r = seated == 3 ? 2 : pack ? 1 : antAt(gx, gy);  // and if they do, from here it sees them all
   auto close = [&](int x, int y) { return by(x, y, gx, gy, r); };
-  if (me.family == SOLIDS && !soko.crates && agree < 4 && me.T - me.last > 400 && !((me.T >> 6) & 3)) {
-    unsigned dice = roll(me.id * 31 + me.T / 24) >> 20;
-    for (int i = 0; i < 4 && me.act == STAY; i++) walk((dice + i) & 3);
-    return acted();
-  }
+  if (me.family == SOLIDS && !soko.crates && agree < 4 && me.T - me.last > 400 && !((me.T >> 6) & 3)) return drift();
   if (!gy || (best > 8 && me.x == gx && me.y == gy)) return wait();
   if (close(me.x, me.y)) {                        // changes places until all are there, or one could stand in the only door for good
     const int k = roll(me.T * 4 + me.id) >> 30;

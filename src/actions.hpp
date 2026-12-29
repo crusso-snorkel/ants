@@ -29,6 +29,11 @@ inline Action walk(int k) {
   me.act = WALK; me.dir = k;
   return go(k);
 }
+inline Action drift() {
+  unsigned dice = roll(me.id * 31 + me.T / 24) >> 20;
+  for (int i = 0; i < 4 && me.act == STAY; i++) walk((dice + i) & 3);
+  return acted();
+}
 
 // The first step towards a tile that the last search reached; at < 0: it found none.
 inline Action towards(int at) {
@@ -89,7 +94,7 @@ inline bool joinsWindow() {
   return joins && supported && !atWork;
 }
 inline bool crowded(int x, int y) {
-  for (int k : upTo{4}) if (inView(x + DX[k], y + DY[k]) && antAt(x + DX[k], y + DY[k]) && (x + DX[k] != me.x || y + DY[k] != me.y)) return true;
+  for (int k : upTo{4}) if (antAt(x + DX[k], y + DY[k]) && (x + DX[k] != me.x || y + DY[k] != me.y)) return true;
   return false;
 }
 inline Action takeWindow() {

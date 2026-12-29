@@ -789,6 +789,88 @@ static void pushed() {
     me = State{}; me.family = PIANO; me.phase = SOKO; me.sync = 7; me.trail = 1; me.roster = FIVE; soko = Soko{}; soko.job = REST; opened = false; nears = 1; near[0] = Neighbour{}; nearSoko[0] = Soko{};
     nearSoko[0].job = SOLVED; CHECK(warehouse() == done()); nearSoko[0].job = PUSHING; CHECK(!(warehouse() == done()));
     me.T = 2 * WINDOW - 1; CHECK(joinsWindow()); nears = 0;
+
+    // Far lodge (>32 steps): SHOWN walks past 32 steps to signal the fifth ant; near lodge (<=32) is unchanged.
+    auto farHall = [&] {
+      std::vector<std::string> h(24, "#" + std::string(58, ' ') + "#");
+      h.front() = h.back() = std::string(60, '#');
+      for (int y = 1; y <= 5; y++) h[y][5] = '#';
+      for (int x = 1; x <= 5; x++) h[5][x] = '#';
+      return h;
+    };
+    auto fillH = [](std::vector<std::string> &h, int x, int y, int w, int he, char c) {
+      for (int v = 0; v < he; v++) for (int u = 0; u < w; u++) h[y + v][x + u] = c;
+    };
+    for (bool far : {true, false}) {
+      auto h = farHall(); fillH(h, far ? 50 : 12, far ? 16 : 4, 5, 5, 'a');
+      draw(h); grownPages = addedSize = trapsSet = lodge = bans = 0; added = nullptr;
+      me.roster = FIVE; me.box = knownBox(); me.size = 60; soko = Soko{};
+      CHECK(findPieces(0) && lodge == tile(4, 1));
+      for (int i : upTo{4}) from[i] = far ? tile(49, 16 + i) : tile(11, 4 + i);
+      CHECK(planHaul() && me.legs > 0);
+      bool reached = false;
+      for (int l = 0; l < me.legs; l++) {
+        me.leg = l; CHECK(setOff(100));
+        if (l + 1 == me.legs) {
+          CHECK(moveOf(l) == LOOK && soko.len[l] == SHOWN && (dance.length > 32) == far);
+          for (int q : to) reached |= by(q % S, q / S, lodge % S, lodge / S, 2);
+        }
+        copy(from, to);
+      }
+      CHECK(reached);
+    }
+    // Multi-piece with five ants: ordinary looks precede SHOWN (and keep weight 32), only SHOWN walks far to lodge.
+    {
+      auto h = farHall();
+      fillH(h, 40, 3, 2, 2, 'a'); fillH(h, 52, 3, 2, 2, 'b'); fillH(h, 46, 11, 2, 2, 'c');
+      fillH(h, 40, 19, 2, 2, 'd'); fillH(h, 52, 19, 2, 2, 'e');
+      draw(h); grownPages = addedSize = trapsSet = lodge = bans = 0; added = nullptr;
+      me.roster = FIVE; me.box = knownBox(); me.size = 60; soko = Soko{};
+      CHECK(findPieces(0) && pieces == 5 && frees == 5 && findSlots() && lodge == tile(4, 1));
+      for (int i : upTo{4}) from[i] = tile(49, 16 + i);
+      CHECK(planHaul() && me.legs >= 3);
+      int told = 0; bool reached = false;
+      for (int l = 0; l < me.legs; l++) {
+        CHECK(moveOf(l) == LOOK); me.leg = l; CHECK(setOff(100));
+        if (l + 1 < me.legs) {
+          CHECK(soko.len[l] < SHOWN && doubt);
+          for (int i : upTo{frees}) if (!untold(i)) told |= 1 << i;
+        } else {
+          CHECK(soko.len[l] == SHOWN && !doubt && dance.length > 32);
+          for (int q : to) reached |= by(q % S, q / S, lodge % S, lodge / S, 2);
+        }
+        copy(from, to);
+      }
+      CHECK(told == 31 && reached);
+      // Direct weight-32 check for ordinary LOOK (doubt > 0) vs SHOWN (doubt == 0) across a long baffle (>200 steps).
+      auto maze = farHall();
+      for (int x : {16, 22, 28, 34, 40, 46}) for (int y = 1; y < 21; y++) maze[y][x] = '#';
+      for (int x : {19, 25, 31, 37, 43}) for (int y = 3; y < 23; y++) maze[y][x] = '#';
+      for (int y = 15; y <= 18; y++) maze[y][7] = '#';
+      for (int x = 7; x <= 10; x++) maze[15][x] = maze[18][x] = '#';
+      fillH(maze, 52, 16, 2, 2, 'a'); fillH(maze, 8, 16, 2, 2, 'b');
+      draw(maze); grownPages = addedSize = trapsSet = lodge = bans = 0; added = nullptr;
+      me.roster = FIVE; me.box = knownBox(); me.size = 60; soko = Soko{};
+      CHECK(findPieces(0) && pieces == 2 && frees == 2 && lodge == tile(4, 1));
+      for (int i : upTo{4}) from[i] = tile(50, 16 + i);
+      setDown(0); walkFrom(from[0]); for (int q : from) on(dist, q) = 0;
+      CHECK(on(dist, tile(6, 3)) > 200 && on(dist, tile(10, 16)) > 200 && pose[0] / ANGLES % S < 60);
+      doubt = 1; CHECK(takePlaces(pose[0], LOOK, true, true) == 0);
+      bool stayed = true; for (int q : to) stayed &= std::count(from, from + 4, q) > 0;
+      CHECK(stayed);  // weight 32 * <=6 tiles cannot beat >200 distance
+      doubt = 0; CHECK(takePlaces(pose[0], LOOK, true, true) == 0);
+      bool signals = false; for (int q : to) signals |= by(q % S, q / S, lodge % S, lodge / S, 2);
+      CHECK(signals);
+    }
+    // Packing crew whose 5-bit roster reads FIVE (31) must never schedule SHOWN.
+    {
+      auto h = farHall(); fillH(h, 50, 16, 4, 4, 'a');
+      draw(h); grownPages = addedSize = trapsSet = lodge = bans = 0; added = nullptr;
+      me.frame = 64; me.roster = FIVE; me.box = knownBox(); me.size = 60; soko = Soko{}; soko.moved = 0x8080;
+      CHECK(bridge() && lodge == tile(4, 1) && loadPack(0));
+      for (int i : upTo{4}) from[i] = tile(49, 16 + i);
+      CHECK(planHaul() && me.legs == 1 && moveOf(0) == LOOK && soko.len[0] == 1);
+    }
   }
   lodge = 0; me = State{}; soko = Soko{}; opened = false;
   printf("piano: pieces that others push, bars askew, and a fifth ant\n");
@@ -1224,6 +1306,78 @@ static void general() {
     CHECK(planHaul() && soko.plans == 1); soko.plans = 30; CHECK(planHaul() && soko.plans == 31 && !planHaul()); }
   // A bar askew has no rectangle, so its hinge is never written anywhere.
   { std::vector<std::string> rows = room(21, 17); for (auto &r : rows) r[10] = '#'; for (int k = -3; k <= 3; k++) rows[8 + k][10 + k] = '0'; fresh(rows); for (int y = 1; y < 16; y++) for (int x = 14; x < 21; x++) grid[40 + y][40 + x] = 0; CHECK(findPieces(0) && !bar[0].w && openUp(tile(3, 8)) == -1); pose[0]++; me.x = 43; me.y = 48; CHECK(!looksOn()); }
+
+  // Unseen pockets beside free pieces: keep hidden tiles first, retry without them only when reconstruction or goal coverage fails.
+  {
+    auto addC = [&](std::vector<std::string> &rows, int x, int y, char c) {
+      fill(rows, x, y, 3, 6, c); rows[y + 2][x] = rows[y + 3][x] = ' ';
+    };
+    auto hideNotch = [&] { for (int y : {7, 8}) for (int x : {0, 1}) grid[40 + y][40 + x] = 0; };
+    // Notched C-piece touching a 4x4 square, both goals visible: retry excludes unseen notch and cuts cleanly.
+    {
+      auto rows = room(28, 16);
+      addC(rows, 1, 5, 'A'); fill(rows, 4, 6, 4, 4, 'B');
+      addC(rows, 14, 5, '.'); fill(rows, 20, 6, 4, 4, '.');
+      fresh(rows); hideNotch();
+      CHECK(findPieces(0) && pieces == 2 && frees == 2 && findSlots());
+      for (int y : {7, 8}) CHECK(on(grid, tile(1, y)) == (FLOOR | HIDDEN));
+      CHECK(lies(0, pose[0]) == at(rows, 'A') && lies(1, pose[1]) == at(rows, 'B'));
+    }
+    // Notched C-piece alone with unseen pocket: retry succeeds.
+    {
+      auto rows = room(24, 16);
+      addC(rows, 1, 5, 'A'); addC(rows, 14, 5, '.');
+      fresh(rows); hideNotch();
+      CHECK(findPieces(0) && pieces == 1 && frees == 1);
+      for (int y : {7, 8}) CHECK(on(grid, tile(1, y)) == (FLOOR | HIDDEN));
+      CHECK(lies(0, pose[0]) == at(rows, 'A'));
+    }
+    // Solid 3x6 with the same two tiles hidden and solid goal: original reading succeeds with all 18 tiles.
+    {
+      auto rows = room(24, 16);
+      fill(rows, 1, 5, 3, 6, 'A'); fill(rows, 14, 5, 3, 6, '.');
+      fresh(rows); hideNotch();
+      CHECK(findPieces(0) && pieces == 1 && frees == 1 && lies(0, pose[0]) == at(rows, 'A') && lies(0, pose[0]).size() == 18);
+    }
+    // Notched C-piece touching square, square's goal missing: fails as before.
+    {
+      auto rows = room(24, 16);
+      addC(rows, 1, 5, 'A'); fill(rows, 4, 6, 4, 4, 'B'); addC(rows, 14, 5, '.');
+      fresh(rows); hideNotch();
+      CHECK(!findPieces(0));
+    }
+    // Rotated-piece counterexample: solid 5x5 with unseen center (24 visible / 25 goal) + 4x4 at 15 deg (17 visible / 16 goal) => 41 == 41.
+    // Original reading succeeds on pass 1 and keeps all 25 tiles of the 5x5.
+    {
+      auto rows = room(32, 20);
+      fill(rows, 3, 3, 5, 5, 'A'); fill(rows, 22, 3, 5, 5, '.');
+      const Patch rot = covered(std::vector<std::string>(4, "####"), {13, 12, 15});
+      CHECK(rot.size() == 17);
+      for (auto [x, y] : rot) rows[y][x] = 'B';
+      fill(rows, 22, 11, 4, 4, '.');
+      fresh(rows); grid[40 + 5][40 + 5] = 0;
+      CHECK(findPieces(0) && pieces == 2 && frees == 2 && findSlots());
+      CHECK(on(grid, tile(5, 5)) == (FLOOR | HIDDEN));
+      CHECK(lies(0, pose[0]) == at(rows, 'A') && lies(0, pose[0]).size() == 25);
+      CHECK(lies(1, pose[1]) == rot && lies(1, goal[1]).size() == 16);
+    }
+    // Pinned 5x5 with unseen center always keeps all 25 tiles, both on pass 1 and during bare retry.
+    {
+      auto rows = room(28, 16);
+      fill(rows, 10, 3, 5, 5, '0'); fill(rows, 3, 9, 4, 4, 'A'); fill(rows, 20, 9, 4, 4, '.');
+      fresh(rows); grid[40 + 5][40 + 12] = 0;
+      CHECK(findPieces(0) && pieces == 2 && frees == 1 && findSlots());
+      CHECK(lies(1, pose[1]) == at(rows, '0') && lies(1, pose[1]).size() == 25);
+    }
+    {
+      auto rows = room(28, 16);
+      addC(rows, 1, 5, 'A'); fill(rows, 10, 3, 5, 5, '0'); addC(rows, 20, 5, '.');
+      fresh(rows); hideNotch(); grid[40 + 5][40 + 12] = 0;
+      CHECK(findPieces(0) && pieces == 2 && frees == 1 && findSlots());
+      CHECK(lies(0, pose[0]) == at(rows, 'A') && lies(0, pose[0]).size() == 16);
+      CHECK(lies(1, pose[1]) == at(rows, '0') && lies(1, pose[1]).size() == 25);
+    }
+  }
   lodge = 0; me = State{}; soko = Soko{}; opened = false;
   printf("piano: what the planner may not take for granted\n");
 }

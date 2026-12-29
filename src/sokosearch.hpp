@@ -23,7 +23,7 @@ inline Parts &parts() { return scratch.parts; }   // no map is coded and nothing
 inline void addForms(int from) {                  // the shapes from this one on, if they are new
   for (int c = from; c < crates; c++) {
     bool fresh = shapes[c].n >= SMALLEST && forms < MOST_FORMS;
-    for (int f : upTo{forms}) fresh = fresh && !sameShape(parts().form[f], shapes[c]);
+    for (int f : upTo{forms}) fresh &= !sameShape(parts().form[f], shapes[c]);
     if (fresh) parts().form[forms++] = shapes[c];
   }
 }

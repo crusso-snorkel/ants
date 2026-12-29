@@ -273,7 +273,7 @@ inline Action gather() {
   // is stuck in sight of seated ants joins them where it stands, and then stays.
   bool seated = me.x == gx && me.y == gy;
   for (int i = 0; i < nears && me.T - me.last > 40; i++)
-    seated = seated || (near[i].s.present && near[i].s.frame == me.frame && near[i].s.epoch == me.epoch);
+    seated |= near[i].s.present && near[i].s.frame == me.frame && near[i].s.epoch == me.epoch;
   if (seated) return agree();
   return walkTo(gx, gy, startCrate, [&](int x, int y) {
     for (int i : upTo{n}) if (places[i][0] == x && places[i][1] == y) return true;

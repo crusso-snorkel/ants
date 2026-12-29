@@ -121,6 +121,7 @@ def synthetic():
     # A fifth ant in a room at the edge, and in one so large that it sees nothing of the others.
     yield "fifth-edge", hall(36, 24, (1, 9, 3, 1, "#"), (3, 9, 1, 6, "#"), (1, 14, 3, 1, "#")), [[9, 18], [10, 18], [9, 19], [10, 19], [1, 11]], [(five, (8, 5, 0), (28, 18, 0)), (gate, (32, 3, 90), pin)]
     yield "fifth-empty", hall(40, 24, (1, 14, 9, 1, "#"), (9, 14, 1, 9, "#")), [[14, 18], [15, 18], [14, 19], [15, 19], [4, 19]], [(five, (8, 5, 0), (28, 18, 0))]
+    yield "fifth-far", hall(60, 24, (5, 1, 1, 5, "#"), (1, 5, 4, 1, "#")), [[8, 8], [9, 8], [8, 9], [9, 9], [2, 2]], [(five, (14, 8, 0), (52, 18, 0))]
 
 def refused():
     """Boards of kinds that the solver does not know yet: nobody may push, paint or ask for a reset. Small pieces that touch where no goal shows how to cut them, and bars that begin askew without a wall to hang in."""

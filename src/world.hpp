@@ -369,14 +369,13 @@ inline bool updateMap() {
   turnPins(false);
   if (me.whole) return true;
   bool mine = changed, any = false;
-  int whole = me.whole, errors = me.errors, rough = me.rough;
+  int errors = me.errors, rough = me.rough;
   bool was = moved;
   for (int i : upTo{nears}) any |= take[i];
   if (any) {
     copy(spare_, grid);
-    changed = false;
     if (!isMaze()) for (int i : upTo{nears}) if (take[i] && near[i].s.rough > me.rough) me.rough = near[i].s.rough;
-    changed |= me.rough != rough;
+    changed = me.rough != rough;
     do {
       copy(grid, spare_);
       for (int i : upTo{nears}) {
@@ -405,7 +404,7 @@ inline bool updateMap() {
       if (changed) { if (me.why == MAP_FULL) me.why = NONE; return true; }
     } else {
       copy(grid, spare_);
-      me.whole = whole; me.errors = errors; moved = was; me.rough = rough;
+      me.whole = 0; me.errors = errors; moved = was; me.rough = rough;
     }
   }
   if (!mine) return true;

@@ -216,7 +216,8 @@ inline int draw(const Rect &r, int n, int k) {
 }
 // The four ideas of a piece, the likely one first, see know().
 inline int quarter(const Rect &r, int idea) { return ((r.h > r.w) + 2 * idea + idea / 2) & 3; }
-inline bool marked(int t, int piece) { return on(grid, t) & (piece ? CRATE | HIDDEN : +GOAL); }
+static int bare;                                  // HIDDEN: hidden tiles go with free pieces; 0: excluded
+inline bool marked(int t, int piece) { return on(grid, t) & (piece ? CRATE | bare : +GOAL); }
 
 // The diagram is what the goal looks like, or, if that is no way to get the piece, the piece: one of them is turned by a multiple of 90
 // degrees. Nobody can see where the pivot is: a side of even length has two middles, and which one it is depends on the way the diagram
@@ -451,8 +452,9 @@ inline int askew(int n, int k, int idea) {
 // it are out, four bits for each. The first of the others counts. idea then says how to cut them, and how to pack them: only the likely way at first, and from 5 on others,
 // too, for nobody has a second chance after done(). The pinned ones come last, where they were at the start or have been turned to.
 inline bool findSlots();
-inline bool findPieces(int idea, bool fine = false) {
-  bool good = true, fork = false;            // two of a kind side by side look like a goal for two of a kind side by side: then what covers the goals counts
+inline bool findPieces(int idea, int mode = 0) {
+  bool good = true, fork = false, hid = false;    // two of a kind side by side look like a goal for two of a kind side by side: then what covers the goals counts
+  bare = !(mode & 2) * HIDDEN;
   if (me.roster == FIVE && bridge()) on(grid, lodge) = WALL;
   { auto pc = [](int t) { return on(grid, t) & (CRATE | HIDDEN); }; auto bey = [&](int t, int d) { do t += stepTo(d); while (inside(t % S, t / S) && !on(grid, t)); return pc(t); }; for (bool m = true; m;) { m = false; each([&](int x, int y) { int t = y * S + x; if (!grid[y][x] && inside(x, y)) for (int k : upTo{2}) if ((pc(t + stepTo(1 - k)) || pc(t - stepTo(1 - k))) && bey(t, k) && bey(t, k + 2)) { grid[y][x] = FLOOR | HIDDEN; m = true; } }); } }
   fillHoles();
@@ -477,26 +479,25 @@ inline bool findPieces(int idea, bool fine = false) {
   auto cutUp = [](int least, int most) { cutting = 500; return cut(2, least, most); };
   for (int pin : {0, +PIN}) {
     // A tile that nobody has seen goes with those around it.
-    auto same = [&](int x, int y) { const int t = grid[y][x]; return t & HIDDEN || (pin ? t & PIN : t & CRATE && !(t & (PIN | NOW))); };
+    auto same = [&](int x, int y) { const int t = grid[y][x]; return pin ? t & (HIDDEN | PIN) : t & bare || (t & (CRATE | PIN | NOW)) == CRATE; };
     each([&](int x, int y) {
       if (!good || crateNow[y][x] || !same(x, y) || grid[y][x] & HIDDEN) return;
       Rect r{};
       const int n = reach(x, y, same);
       wipe(news);
-      for (int i : upTo{n}) { r.add(order[i] % S, order[i] / S); on(crateNow, order[i]) = on(news, order[i]) = true; }
+      for (int i : upTo{n}) { r.add(order[i] % S, order[i] / S); on(crateNow, order[i]) = on(news, order[i]) = true; hid |= !pin && (on(grid, order[i]) & HIDDEN); }
       good = pieces < (pin ? MOST_PIECES : MOST_FREE);
       if (!good) return;
       if (pin) {
         if (n < 2) good = [&]{
   auto wall = [](int t, int d) { return on(grid, t + d) == WALL && on(grid, t - d) == WALL; };
   int n = 0, pin = 0, tiles[MOST_WIDE], list[2] = {MOST_WIDE};
-  for (int t = y * S + x, d = on(grid, t + S + 1) & PIN ? S + 1 : S - 1; on(grid, t) & PIN && n < MOST_WIDE / 2; t += d) { tiles[n++] = t; if (wall(t, 1) || wall(t, S)) pin = t; }
+  for (int t = y * S + x, d = on(grid, t + S + 1) & PIN ? S + 1 : S - 1; on(grid, t) & PIN && n < MOST_WIDE / 2; t += d) { on(crateNow, t) = true; tiles[n++] = t; if (wall(t, 1) || wall(t, S)) pin = t; }
   const int a = ((tiles[n > 1] % S > x ? 3 : 21) + 12 * (me.wrong < 0)) % ANGLES;  // see hinged()
   wipe(body);
   body.w = MOST_WIDE - 1; body.h = 1;
   for (int i : upTo{n}) { const int at = spotOf(tiles[i] % S - pin % S, tiles[i] / S - pin / S, a * 15); if (at < 0) return false; if (at < list[0]) list[0] = at; if (at > list[1]) list[1] = at; }
   for (int i = list[0]; i <= list[1]; i++) body.add(i);
-  for (int i : upTo{n}) on(crateNow, tiles[i]) = true;
   bar[pieces] = Rect{};
   part[pieces] = body;
   began[pieces] = pose[pieces] = pin * ANGLES + a;
@@ -507,7 +508,7 @@ inline bool findPieces(int idea, bool fine = false) {
         return;
       }
       bool some = other % 4 < 3 && cutUp(1, n - 1);  // or not at all
-      if (some && !fine) {
+      if (some && !(mode & 1)) {
         for (int i : upTo{S * S}) if (on(news, i)) on(news, i) = 1;
         if (cutUp(n, n)) fork = true; else cutUp(1, n - 1);
       }
@@ -536,11 +537,12 @@ inline bool findPieces(int idea, bool fine = false) {
     kindOf[i] = i;
     for (int j : upTo{passive(i) * i}) if (began[j] % ANGLES == began[i] % ANGLES && !__builtin_memcmp(&part[i], &part[j], sizeof body)) { kindOf[i] = kindOf[j]; break; }
   }
-  if (fork && !findSlots()) return findPieces(idea, true);
-  if (!good || pieces != 1 || !frees) return good && pieces;
-  if (!know(idea)) return false;
-  part[0] = body; pose[0] = began[0] = startPose;
-  return true;
+  if (fork && !findSlots()) return findPieces(idea, mode | 1);
+  bool ok = good && pieces;
+  if (ok && pieces == 1 && frees && (ok = know(idea))) { part[0] = body; pose[0] = began[0] = startPose; }
+  if (bare && !(mode < 2 && hid)) return ok;
+  if (ok && frees && (pieces == 1 || findSlots())) return true;
+  return bare && (findPieces(idea, 2) || (ok && findPieces(idea, mode | 4)));
 }
 
 // ---- Packing ----

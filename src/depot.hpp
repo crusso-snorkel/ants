@@ -16,8 +16,7 @@ inline void dropMap() { me.box = Rect{}; me.size = me.hash = me.whole = me.rough
 inline bool store(int limit = MAP_BYTES * 8) {     // the grid becomes my map, if it fits
   Rect b = knownBox();
   if (!b.w) { dropMap(); return true; }
-  int room = roomBits();
-  if (limit > room) limit = room;
+  if (int room = roomBits(); limit > room) limit = room;
   return keepMap(limit);
 }
 // Everything but floor that can be walked to, crates and the walls around both goes back to unknown. Wall texture that nobody can
@@ -202,12 +201,12 @@ inline void collect() {                            // all_: the union of everyth
   for (int i : upTo{nears}) if (keeps(i) && nx[i].cell) eachTile(i, [&](int x, int y, int v) { if (inCell(nx[i], x, y)) all_[y][x] = v; });
 }
 inline bool seatAt(int x, int y) {
-  for (int j : upTo{nears}) if (keeps(j) && (by(x, y, me.x + SEATS[nx[j].seat][0], me.y + SEATS[nx[j].seat][1], 0) || (x == me.x + near[j].u && y == me.y + near[j].v))) return true;
+  for (int j : upTo{nears}) if (keeps(j) && (by(x, y, me.x + SEATS[nx[j].seat][0], me.y + SEATS[nx[j].seat][1], 0) || by(x, y, me.x + near[j].u, me.y + near[j].v, 0))) return true;
   return false;
 }
 inline int freeSeat() {
   int best = -1, most = -1;
-  auto used = [&](int a, int b) { return (inView(a, b) && (seenAt(a, b) == Object::Wall || seenAt(a, b) == Object::BlockA)) || seatAt(a, b); };
+  auto used = [&](int a, int b) { return crateAt(a, b) || (inView(a, b) && seenAt(a, b) == Object::Wall) || seatAt(a, b); };
   for (int k : upTo{18}) if (int i = me.family == PIANO ? (k + 14) % 18 : k, x = me.x + SEATS[i][0], y = me.y + SEATS[i][1]; !used(x, y))
     if (int n = reach(me.x, me.y, [&](int a, int b) { return (all_[b][a] & 7) == FLOOR && by(a, b, me.x, me.y, 9) && (a != x || b != y) && !used(a, b); }); n > most) { most = n; best = i; }
   return best;
@@ -310,7 +309,7 @@ inline bool halve(int keeper) {
     while (have * 16 < sum * part) have += along[tall][cut++];
     takeCell(c);
     int &end = tall ? ex.y1 : ex.x1;
-    if (have == sum) { have -= along[tall][--cut]; }  // both parts must have tiles
+    if (have == sum) have -= along[tall][--cut];  // both parts must have tiles
     if (!have) break;
     end = cut - 1 + (tall ? baseY : baseX);
     each([&](int x, int y) { grid[y][x] = inCell(ex, x, y) ? 0 : spare_[y][x]; });
@@ -354,7 +353,7 @@ inline Action host() {
       bool full = false, kept = true;
       for (int j : upTo{nears}) full |= keeps(j) && nx[j].full;
       collect();
-      each([&](int x, int y) { kept &= (!grid[y][x] || grid[y][x] == all_[y][x]); });
+      each([&](int x, int y) { kept &= !grid[y][x] || grid[y][x] == all_[y][x]; });
       if (kept) me.last = me.T;                    // next turn: is anything left of the load?
       if (kept || full) forget();                  // full: first divide a cell, then once more
       else if (waited() > 12) { forget(); ex.order = DROP; }  // it contradicts what is kept
@@ -586,7 +585,7 @@ inline Action idle() {
   if (ex.full && !mine && ((piano && me.present) || ((me.T >> 5) + me.id) % 4)) {
     if (piano && me.present && (!atSite(4) || waited() > 80)) return goLate(1);
     if (asked) return walk((me.id + me.T / 5 * 3) & 3);
-    return towards(search(me.x, me.y, [](int x, int y) { return !(grid[y][x] & WALL) && !antAt(x, y) && !(inView(x, y) && (seenAt(x, y) == Object::Wall || crateAt(x, y))); }, [](int x, int y) { return !by(x + baseX, y + baseY, ex.px, ex.py, 4); }));
+    return towards(search(me.x, me.y, [](int x, int y) { return !(grid[y][x] & WALL) && !antAt(x, y) && !crateAt(x, y) && !(inView(x, y) && seenAt(x, y) == Object::Wall); }, [](int x, int y) { return !by(x + baseX, y + baseY, ex.px, ex.py, 4); }));
   }
   return toSite(h < 0 ? 1 : 2);
 }

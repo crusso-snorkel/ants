@@ -115,7 +115,7 @@ inline int takePlaces(int pose, int m, bool all, int along) {
       if (check && rooms()[y][x] != on(rooms(), to[0])) return;
       for (int j : upTo{i}) if (to[j] == q) return;
       for (int f : upTo{turns ? 0 : fails}) if (failed[f][f & 3] == q) return;
-      if (const int v = (look ? 32 * sees(q, false) : 0) - dist[y][x]; v > most) { most = v; to[i] = q; }
+      if (const int v = (look ? (turns || doubt ? 32 : 1001) * sees(q, false) : 0) - dist[y][x]; v > most) { most = v; to[i] = q; }
     });
     if (most == -NONE_BEST) return NONE_BEST;
     if (look && !sees(to[i], true) && turns) return NONE_BEST;  // nobody would know whether it has turned
@@ -175,9 +175,7 @@ inline bool gatesFor(int c, int crew, int with) {
   gates = crowd = 0;
   const int pins = (1 << pieces) - (1 << frees);
   for (int i = frees; i < pieces && gates < MOST_GATES; i++) if (!(crowd >> i & 1)) addGate(i);
-  int all = crowd;
-  for (int i = frees; i < pieces; i++) if (!(crowd >> i & 1)) all = 0;
-  if (all == pins) return true;
+  if (crowd == pins) return true;
   gates = crowd = 0;
   setLoose(c, with, pins);
   solidHinges();
@@ -336,7 +334,7 @@ inline int bothHome(int crew) {
 // Can the ants get to where something is not known yet?
 inline bool frontier() {
   bool any = false;
-  each([&](int x, int y) { any = any || (seen[y][x] && edge(grid, x, y)); });
+  each([&](int x, int y) { any |= seen[y][x] && edge(grid, x, y); });
   return any;
 }
 // Turns one gate until done() while all free pieces stay: the cheapest of those in the set some.
@@ -409,18 +407,14 @@ inline int nextMoves(int crew) {
   if (n < 1) n = bringHome(crew, true);
   const bool last = away == 2 && !(me.epoch & 1);  // for the last two that looks at all there is; a place to park may be a dead end
   if (n < 0 && last) n = bothHome(crew);
-  if (n < 0) n = [&]{
-  for (int c : upTo{frees}) if (pose[c] != goal[c]) {
-    if (gatesFor(c, crew, ~0)) continue;
+  if (n < 0) for (int c : upTo{frees}) if (n < 0 && pose[c] != goal[c] && !gatesFor(c, crew, ~0)) {
     copy(keepOff(), ran);
-    if (const int n = turnGate(crew, struck, [](const Step &s) {
+    n = turnGate(crew, struck, [](const Step &s) {
       bool good = true;
       inList(lists[0][s.state][0], [&](int t) { good &= !on(keepOff(), t); });
       return good;
-    }); n > 0) return n;
+    });
   }
-  return -1;
-}();
   if (n < 0 && !last) n = small ? pushHome(crew) : bothHome(crew);
   if (n < 0) n = bringHome(crew);
   if (n < 0 && pins) help();
@@ -572,8 +566,11 @@ inline bool planHaul() {
       int &p = pose[who];
       setDown(who);
       bool same = k && chain[k] == chain[k - 1] && m != LOOK && soko.len[me.legs - 1] < 63;
-      if (same && m < TURN) { same = runsOver(m); for (int q : from) same = same && !on(ran, q); }  // or they have to stand elsewhere for the rest
-      if (same && m < TURN && solo()) { labelRooms(p, m); same = sameRoom(from, 4, m); }
+      if (same && m < TURN) {
+        same = runsOver(m);
+        for (int q : from) same &= !on(ran, q);
+        if (same && solo()) { labelRooms(p, m); same = sameRoom(from, 4, m); }
+      }
       if (!same) {
         if (me.legs >= fit || me.legs == MOST_LEGS) break;
         soko.stand[me.legs] = chain[k]; soko.len[me.legs++] = 0;
@@ -585,7 +582,7 @@ inline bool planHaul() {
         if (ready) for (int i : upTo{frees}) if (left >> i & 1) { int a = 0, td = 0; wipe(news); for (int k : upTo{6}) tells(i, k); each([&](int x, int y) { a |= news[y][x]; for (int q : to) if (by(x, y, q % S, q / S, 2)) td |= news[y][x]; }); if (a == td) left ^= 1 << i; }
         if (k) left &= ~doubt;
         if (ready) { n = !doubt ? SHOWN : k ? 2 + __builtin_ctz(doubt) : 1; copy(from, to); } else me.legs--;
-        if (left || (doubt && me.roster == FIVE)) chain[steps++] = chain[k];
+        if (left || (doubt && !pack && me.roster == FIVE)) chain[steps++] = chain[k];
         doubt = left & -left;
         continue;
       }
@@ -834,7 +831,7 @@ inline Action haul() {
     if (me.pushed >= len) { me.pushed = 0; me.leg++; }
     if (me.leg == me.legs) {
       const int last = who;
-      bool lk = pieces != frees; for (int i : upTo{pieces}) if (pose[i] != began[i] && (i < frees || !bar[i].w)) lk = false; if (lk && (reach(me.x, me.y, notSolid), frontier())) {                            // the gates are open: they go and see
+      bool lk = pieces != frees; for (int i : upTo{pieces}) lk &= pose[i] == began[i] || (i >= frees && bar[i].w); if (lk && (reach(me.x, me.y, notSolid), frontier())) {                            // the gates are open: they go and see
         soko.job = keepHinge(last, endOf(last), false) ? MEET : REST;
         soko.since = me.last = me.T;
         return wait();

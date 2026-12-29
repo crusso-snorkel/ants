@@ -23,7 +23,7 @@ Action finish(Action action) {
 // Give up for good.
 Action halt(int why) {
   me.phase = HALT; me.why = why; me.act = STAY;
-  me.box = Rect{}; me.size = me.whole = me.hash = 0; me.present = 0; me.plan = Plan{};
+  me.box = Rect{}; me.size = me.whole = me.hash = me.present = 0; me.plan = Plan{};
   return finish(wait());
 }
 
@@ -32,11 +32,7 @@ Action halt(int why) {
 
 inline void tooLate() { me.phase = LATE; me.why = NONE; me.plan = Plan{}; me.present = 0; }
 // Walks about without a map, to meet others or to see what kind of board this is.
-Action roam() {
-  unsigned dice = roll(me.id * 31 + me.T / 24) >> 20;
-  for (int i = 0; i < 4 && me.act == STAY; i++) walk((dice + i) & 3);
-  return finish(acted());
-}
+Action roam() { return finish(drift()); }
 constexpr int MOST_INSIDE = 16;                   // no wall inside the board is longer, in tiles
 // Without a map or a plan of use: agrees if there is a crew, and stays out of the way of crates.
 Action stand(bool agrees) {
@@ -154,7 +150,7 @@ Action step() {
   // Paint of a crew is as good a sign as the crew itself: from now on crates may have moved, so what this
   // ant sees must not go into a map that others plan with. An ant that has the word to leave leaves below.
   if (me.phase == EXPLORE && isMaze() && !me.plan.go && !me.plan.pack) late = crewLeft() || (me.trail && (!me.why || me.why == MAP_FULL));
-  if (late) { tooLate(); }
+  if (late) tooLate();
   if (window) return finish(me.T == 1 ? wait() : takeWindow());
 #ifdef TEST_LATE
   if (me.id == 5 && me.T < TEST_LATE) { compareFrames(); return finish(wait()); }
@@ -197,7 +193,7 @@ Action step() {
       if (me.family <= SOLIDS && me.phase != SOKO && opened && !me.why && (me.id || me.rough)) { readMap(); observe(); storeNear(me.rough ? ROUGH_BITS : WANDER_BITS); fits = true; }
     }
     if (!fits && me.phase == SOKO) { soko.job = REST; return finish(wait()); }  // and asks for a reset from now on
-    if (!fits) me.why = me.why ? me.why : MAP_FULL;
+    if (!fits && !me.why) me.why = MAP_FULL;
     if (moved) {                                  // only on mazes: a crew has pushed a crate
       tooLate();
       return finish(wait());

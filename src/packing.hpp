@@ -247,7 +247,7 @@ inline bool atHome(int i) { return bit64(ex.outX, i); }
 inline void placeAll() {
   for (int i : upTo{pb.np}) {
     PackPiece &p = pb.p[i];
-    if (atHome(i)) { homePose(p); }
+    if (atHome(i)) homePose(p);
     else if (int m = movedAt(i); m >= 0) { p.srot = ex.leg[3 * m] >> 6; p.sx = ex.leg[3 * m + 1] + pb.tx0 - 128; p.sy = ex.leg[3 * m + 2] + pb.ty0 - 128; }
   }
 }
@@ -283,7 +283,7 @@ inline int slideOut(int i) {
       if (a < 1 || b < 1 || a + pw >= w || b + ph >= h || pb.been[b][a]) continue;
       bool good = true;
       unsigned at = 0;                            // the free sides that they can push at to bring it back in, a bit for each row or column of tiles
-      cellsOf(i, a, b, [&](int u, int v) { good = good && free(u, v); });
+      cellsOf(i, a, b, [&](int u, int v) { good &= free(u, v); });
       if (!good) continue;
       // They have to get there, too, from outside and past the piece. near_: 1 for cells from where there is a way, 3 for others, 2 for the piece.
       auto walk = order + PADDED * PADDED;
@@ -479,7 +479,7 @@ inline Action pianoHost() {
   int back = 0, report = 0, contacts = 0;
   bool good = ex.gone == 15;
   for (int k : upTo{4}) if (int i = find(ex.outId[k]); ex.step && i >= 0 && nx[i].role == FREE && near[i].s.act == STAY) {
-    back++; good &= near[i].s.trail != 0;
+    back++; good &= !!near[i].s.trail;
     if (ex.gone >> k & 1) {
       const int next = near[i].s.wrong;
       if (ex.crew == INSPECT) good &= next == INSPECTION;
@@ -697,8 +697,8 @@ inline Action pianoHost() {
   if (best >= 0) {
     wipe(pb.m);
     if (waits(best) && ex.crew != STAGE && me.T & 4 && aside(best)) return wait();  // it went wrong from here
-    int n = homeFor(best, 1);
-    for (int k : {2, +DOOR}) if (n < 0) n = homeFor(best, k);
+    int n = -1;
+    for (int k : {1, 2, +DOOR}) if (n < 0) n = homeFor(best, k);
     // Whatever it would build in goes first.
     unsigned char kept_[sizeof chain];
     copy(kept_, chain);
