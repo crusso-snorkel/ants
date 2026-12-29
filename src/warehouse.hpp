@@ -27,9 +27,9 @@ inline bool planLegs(int hx, int hy) {
     group[0] = 1;
     if (!findHomes() || (with(32) && deliver(at, 0))) return me.legs > 0;
     wipe(group);
-    return with(1) && solve(at, all, false) && (deliver(at, -1) || (crates < 6 && with(1) && solve(at, all, false)) || (with(2) && deliver(at, 0)));
+    return with(8) && solve(at, all, false) && (deliver(at, -1) || (crates < 6 && with(8) && solve(at, all, false)) || (with(8) && deliver(at, 0)));
   };
-  if (!(plan() && me.legs) && !(fog(hx, hy) && with(1) && solve(at, all, true))) return false;
+  if (!(plan() && me.legs) && !(fog(hx, hy) && with(8) && solve(at, all, true))) return false;
   for (; fit < me.legs && (bits += legBits(crates) + 28 * !!soko.own[fit]) <= CAPACITY;) fit++;
   me.legs = fit;
   if (!me.legs) return false;
