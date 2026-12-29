@@ -189,7 +189,7 @@ inline bool tellApart() {
   if (soko.job != PUSHING) soko.how = 0;
   auto find = [&](int stage, int count, int own, bool match) {
     forms = count; looks = 200;
-    for (int most = patches ? patches : 1; most <= MAX_CRATES && 4 * (most - patches) < tiles && looks >= 0; most++, own || (looks = 200)) {
+    for (int most = patches ? patches : 1; most <= MAX_CRATES && 4 * (most - patches) < tiles && looks >= 0; most++, own || looks < 0 || (looks = 200)) {
       const int how = stage << 4 | most;
       if (how < soko.how) continue;
       crates = 0; wipe(open_);
