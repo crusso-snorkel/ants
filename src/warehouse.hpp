@@ -127,7 +127,7 @@ inline Action meet() {
   }
   if (pack && (me.T - me.last > (soko.strikes && seenCrew < 4 && pose[0] % 6 == 0 ? 80 : 240) || (soko.strikes >= FED_UP && pose[0] % 6 == 0 && me.wrong && me.T - me.last > 9) || soko.strikes > 14)) return leaveIt();
   if (agree != 4 || (me.family == PIANO && walked) || (pack && !by(me.x, me.y, gx, gy, 4))) soko.since = me.T;
-  if (me.T - soko.since >= (pack ? 6 : me.trail || me.epoch || me.family == PIANO ? 8 : FIFTH)) {  // over for good when a crate has moved, or after a reset: that took all the ants there are
+  if (me.T - soko.since >= (pack ? 6 : me.trail || me.epoch || me.family == PIANO ? 8 : 1000)) {  // over for good when a crate has moved, or after a reset: that took all the ants there are
     if (me.family == PIANO) {
       if (pack) openMap(), readMap();
       if (beginHaul()) return wait();
@@ -259,11 +259,14 @@ inline Action warehouse() {
     const int d = pushDir(stand / 4), x = nowX[c] + shapes[c].x[i] + DX[d], y = nowY[c] + shapes[c].y[i] + DY[d];
     if (!grid[y][x] && !crateNow[y][x]) grid[y][x] = WALL;
   }
+  bool forget = me.leg < me.legs && moved;
+  wipe(goalTaken);
+  for (int i : upTo{forget * me.legs}) { int k = soko.stand[i] >> 4; stamp(goalTaken, k, homeX[k], homeY[k], 1); stamp(goalTaken, k, nowX[k], nowY[k], 1); }
   each([&](int x, int y) {
     auto &t = grid[y][x];
-    if (me.leg < me.legs && moved && (t & CRATE || crateNow[y][x])) t = 0;
     t &= ~CRATE;
     if (t && crateNow[y][x]) t |= CRATE;
+    if (goalTaken[y][x] && !(t & GOAL)) t = 0;
   });
   me.trail = 1; me.abort = 0; soko.since = me.last = me.T;
   soko.job = !keepMap() || me.leg == me.legs && !known ? REST : allHome() && search(me.x, me.y, freeFloor, atEdge) < 0 ? SOLVED : MEET;

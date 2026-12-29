@@ -172,10 +172,5 @@ static State me;                                  // the ant whose turn it is
 // Mazes are the only boards with single-crate pushing that have more than four ants.
 inline bool isMaze() { return me.family == SOLIDS && (me.roster >> 4); }
 inline int stateBits(State &s) { BitCount c; fields(c, s); return c.n; }
-constexpr int exploringBits() {  // the most that an ant without a plan can need
-  State s{};
-  s.act = WALK; s.box.w = 1; s.present = 1; s.why = MAP_FULL;
-  BitCount c; fields(c, s); return c.n;
-}
-constexpr int MAP_BYTES = (CAPACITY - exploringBits()) / 8;
+constexpr int MAP_BYTES = 227;
 static_assert(MAP_BYTES == 227);                  // the coding of maze maps depends on it

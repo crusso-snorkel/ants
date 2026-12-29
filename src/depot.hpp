@@ -275,7 +275,7 @@ inline bool planTrip(bool patrol, bool send) {
       same += by(a, b, x, y, 12);
       if (d < apart) apart = d;
     }
-    if (same >= SAME_WAY + (me.T - me.last) / (PATIENCE / 2)) continue;
+    if (same >= SAME_WAY + (me.T - me.last) / (1000 / 2)) continue;
     int value = patrol ? (int)(roll(order[i] + me.T * 7) >> 16 & 0xFFF) + (dist[y][x] > 30) * 5000 : apart * 8 - dist[y][x];
     if (value > score) { score = value; best = order[i]; }
   }
@@ -417,7 +417,7 @@ inline Action host() {
       copy(spare_, grid); copy(grid, all_); crates = 0; fillGrid(); mazeCrates(knownBox());
       missing = (1 << teamSize()) - 1 & ~me.present; copy(grid, spare_);
     }
-    if (piano || (!missing && !ex.outs) || (me.T - me.last > PATIENCE && (!missing || count(me.present) >= 5))) {
+    if (piano || (!missing && !ex.outs) || (me.T - me.last > 1000 && (!missing || count(me.present) >= 5))) {
       if (ex.cell) { if (piano && idle >= 0 && seat < 0) me.why = NO_ROUTE; return idle >= 0 && seat >= 0 ? give() : wait(); }
       ex.ready = 1; ex.team = piano ? 0 : me.present; ex.step = ex.packs = ex.crew = ex.gone = ex.seat = 0;
             forget(); me.last = me.T; return wait();

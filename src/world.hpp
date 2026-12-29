@@ -28,7 +28,6 @@ inline int waited() { return me.T - ex.since; }
 inline bool nearby(int x, int y, int r) { return by(me.x, me.y, x, y, r); }
 inline int count(int set) { return __builtin_popcount((unsigned)set); }
 inline int highest(int set) { return 32 - __builtin_clz((unsigned)set | 1); }  // highest ID in the set, + 1
-constexpr int PATIENCE = 1000;                    // then the host leaves with the ants it has
 inline bool isPackCrew() { return me.family == PIANO && (me.frame & 64); }
 inline int behind() { return isPackCrew() ? me.pushed % 3 : 0; }  // how far back a pusher has painted, see pushCycle()
 
@@ -233,7 +232,7 @@ inline void adoptCode(Rect &b) {              // the map coded last is mine from
 // as it is near crates and goals, and near what nobody has seen, for that can change it all: two ants must never close two ways that each took the other for open.
 // What one ant has made a wall stays one for all, so all come to the same map; but see updateMap(). me.rough never falls before the next reset.
 constexpr int ROUGH_BITS = 1600;                  // room for the legs of a plan, too
-inline bool mayBeRough() { return me.family == SOLIDS && !isMaze() && me.T > FIFTH; }  // on a maze the depot takes care of it
+inline bool mayBeRough() { return me.family == SOLIDS && !isMaze() && me.T > 1000; }  // on a maze the depot takes care of it
 inline void smooth() {
   if (isMaze()) return;
   int at = me.y * S + me.x;                       // in the largest piece

@@ -4,8 +4,7 @@
 
 // ---- Changing sides: four ants walk from one group of places to another, rehearsed step by step ----
 constexpr int FIELD = 32, PAD = 4, STEPS = 48;    // a window around the crate
-constexpr int STROLL = 1000;                      // the longest walk between two legs in Sokoban
-static struct { int length, most, to[4], arrive[4]; unsigned short at[4][STROLL + 1]; } dance;  // tiles as y * S + x
+static struct { int length, most, to[4], arrive[4]; unsigned short at[4][1000 + 1]; } dance;  // tiles as y * S + x
 
 // Fills dance. Ants are interchangeable, so the farthest free place is filled first, by the nearest ant.
 // roam: over the whole board. Each takes the shortest way past those who still wait and the places already filled, and sets off as
@@ -21,7 +20,7 @@ inline bool rehearse(const Shape &s, int cx, int cy, const int (*from)[2], const
     start[i] = (cy + from[i][1]) * S + cx + from[i][0]; target[i] = (cy + to[i][1]) * S + cx + to[i][0];
     if (!open(start[i] % S, start[i] / S) || !open(target[i] % S, target[i] / S)) return false;
   }
-  const int most = dance.most = roam ? STROLL : STEPS;
+  const int most = dance.most = roam ? 1000 : STEPS;
   dance.length = 0;
   auto clear = [&](int x, int y) {
     for (int j : upTo{4}) if ((!planned[j] && start[j] == y * S + x) || (roam && filled[j] && target[j] == y * S + x)) return false;

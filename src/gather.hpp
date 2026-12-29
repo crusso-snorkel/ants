@@ -198,7 +198,7 @@ inline Action agree() {
     int n = count(me.present);
     bool all = me.present == me.roster && n >= 6;
     if (all && openMap() && mazeCrates(me.box)) all = n >= teamSize();
-    if ((all || (n >= 4 && me.T - me.last > PATIENCE)) && !makePlan()) { p = Plan{}; 
+    if ((all || (n >= 4 && me.T - me.last > 1000)) && !makePlan()) { p = Plan{}; 
       // No plan: once more from another gathering place, with the same map, and then with a depot, which plans from elsewhere and in parts.
       if (me.why || me.epoch > 1) enterDepot(); else me.why = NO_ROUTE;
       return wait();

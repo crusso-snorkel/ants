@@ -272,7 +272,7 @@ inline Action handOut() {
   }
   if (me.why) return wait();
   // Nobody is here to take the next one. All were counted who have ever been here, so some may be lost, and then waiting is no use.
-  if (ex.packs && ex.step <= first && idle < 0) return me.T - me.last > PATIENCE ? fail(7) : wait();
+  if (ex.packs && ex.step <= first && idle < 0) return me.T - me.last > 1000 ? fail(7) : wait();
   if (ex.packs && ex.step == first && hands < 4 && me.T - me.last < HANDOVER) return wait();
   collect(); copy(grid, all_);
   ex.since = me.T;

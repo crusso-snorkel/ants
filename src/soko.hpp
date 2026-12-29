@@ -5,7 +5,6 @@ enum SokoJob { MEET, PUSHING, REST, SOLVED };       // together and waiting; a p
 constexpr int MOST_LEGS = 170, SOKO_BITS = 302;   // More legs than there is room for.
 constexpr int MOST_PIECES = 15, MOST_FREE = 8;    // Piano: free ones have four bits each in me.wrong
 // SOKO_BITS: the most that anything but legs and map can need
-constexpr int FIFTH = 1000;                       // turns together without a sign of a fifth ant. Longest error on a maze: 698
 // how: which way to tell the crates apart has worked, see tellApart().
 // since: the turn from which all four agree. stand: group + 4 * side + 16 * crate. The crates are numbered as tellApart() finds them.
 // Large packings: moved, how far their piece has come, as tiles east + 128, south + 128 and turns of 15 degrees; strikes, how often it was not where it should have been; first, the idea of its middle that is number 0.
