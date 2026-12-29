@@ -60,7 +60,7 @@ inline bool parkedAt(int x, int y) { for (int i : upTo{me.plan.parks}) if (x == 
 inline Action carry(Shape &s, int stand, const int (*from)[2], bool first) {
   // Before the first push there may be a crowd: the last pusher has to get past everybody who parks.
   // tooLong: all this time at the crate, and it has not moved.
-  tooLong = me.T > me.last + (first ? 256 : 64);
+  tooLong = me.T > me.last + (first ? 512 : 128);
   if (me.errors || tooLong) return giveUp();
   if (me.begun) {
     // All four know the turn in which the last push worked, so they all start the same rehearsed walk.

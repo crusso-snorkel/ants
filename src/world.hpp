@@ -105,7 +105,7 @@ inline void look() {
 }
 
 // Position rules: did last turn's action move us?
-constexpr int WINDOW = 256, VOTE = 9;             // turns from one vote to the next; the colour that marks a voter's place
+constexpr int WINDOW = 512, VOTE = 9;             // turns from one vote to the next; the colour that marks a voter's place
 inline bool openMap();
 inline void unlay();
 inline bool keepMap(int limit = CAPACITY);

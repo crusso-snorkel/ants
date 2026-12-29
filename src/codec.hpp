@@ -32,7 +32,7 @@ struct Shape {
   bool has(int u, int v) const { return (unsigned)u < w && (unsigned)v < h && on[v][u]; }
 };
 // Sokoban: what a crate can look like; tiles of the patch of crate at this place. See sokosearch.hpp.
-struct Parts { Shape form[60]; unsigned char sz[S][S]; short steps[4 * REACH * REACH], fits[4 * REACH * REACH]; };
+struct Parts { Shape form[84]; unsigned char sz[S][S]; short steps[4 * REACH * REACH], fits[4 * REACH * REACH]; };
 // The planner and the coder never run at the same time.
 struct Search {
   unsigned short cost[PLAN_STATES], back[PLAN_STATES], heap[PLAN_STATES], where[PLAN_STATES];

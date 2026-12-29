@@ -824,7 +824,7 @@ inline Action haul() {
     }
   }
   if (!fits()) return failHaul();
-  if (me.T > me.last + (isPackCrew() ? 32 : 64)) return failHaul(m < TURN && !me.begun);
+  if (me.T > me.last + (isPackCrew() ? 64 : 128)) return failHaul(m < TURN && !me.begun);
   if (next) {
     copy(from, to);
     if (me.pushed >= len) { me.pushed = 0; me.leg++; }

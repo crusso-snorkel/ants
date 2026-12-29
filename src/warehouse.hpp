@@ -19,7 +19,7 @@ inline bool planLegs(int hx, int hy) {
   // How patient? Half as much after every fourth reset, for a board that cannot be solved must not take forever. Not sooner: with less
   // than a hard board needs, no later attempt could do what the first ones have not done.
   auto with = [&](int share) { budget = MOST_OPENED / share >> me.epoch / 4; return true; };
-  if (bits + legBits(crates) > CAPACITY || ++soko.plans > 24) return false;
+  if (bits + legBits(crates) > CAPACITY || ++soko.plans > 31) return false;
   // First a few crates at a time, for a while; then those together that are in each other's way; then all at once, if
   // they are not many; then a few again, for longer; and then a look for more.
   auto plan = [&] {
@@ -150,7 +150,7 @@ inline Action meet() {
       spin(to % 7 > 4 ? 11 - to : to);            // the way back from it: only 5 and 6 are not their own
       me.errors = !keepMap();                     // then the next attempt begins with nothing
       // Nothing has moved, so when a search fails they can try again at once. Only after the third time do they ask for a reset.
-      if (me.errors || ((!tellApart() || !planLegs(me.cx, me.cy)) && (soko.plans += 7) >= 24)) soko.job = REST;
+      if (me.errors || ((!tellApart() || !planLegs(me.cx, me.cy)) && (soko.plans += 7) >= 31)) soko.job = REST;
     }
     return wait();
   }

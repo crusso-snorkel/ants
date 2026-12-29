@@ -22,7 +22,7 @@ inline Parts &parts() { return scratch.parts; }   // no map is coded and nothing
 
 inline void addForms(int from) {                  // the shapes from this one on, if they are new
   for (int c = from; c < crates; c++) {
-    bool fresh = shapes[c].n >= SMALLEST && forms < 60;
+    bool fresh = shapes[c].n >= SMALLEST && forms < 84;
     for (int f : upTo{forms}) fresh &= !sameShape(parts().form[f], shapes[c]);
     if (fresh) parts().form[forms++] = shapes[c];
   }
@@ -54,7 +54,7 @@ inline bool cutGoals(int used, int at = 0) {
 // Crates that nobody has seen whole may hide goals, but only where the goals in sight cannot be cut without them.
 inline bool findHomes() {
   for (int marks : {+GOAL, GOAL | HIDDEN}) {
-    pads = marks; cuts = 2000;
+    pads = marks; cuts = 8000;
     wipe(goalTaken);
     if (cutGoals(0)) { each([](int x, int y) { if (goalTaken[y][x] && !grid[y][x]) grid[y][x] = FLOOR | HIDDEN; }); return true; }
   }
@@ -125,7 +125,7 @@ inline void addPairs(Shape &s, Shape &t) {
     if (n >= SMALLEST) { steps[some] = a; fits[some++] = n; }
   }
   for (int i : upTo{some}) for (int j : upTo{i}) for (int turn : upTo{2}) {
-    if (forms == 60) return;
+    if (forms == 84) return;
     if (fits[i] + fits[j] < s.n) continue;
     int a = steps[i], b = steps[j];
     unsigned char used[REACH][REACH] = {}, first[REACH][REACH] = {};
@@ -157,7 +157,7 @@ inline void addPairs(Shape &s, Shape &t) {
 inline void subForm(Shape &s, Shape &t) {
   if (s.w > t.w || s.h > t.h) return;
   for (int ry : upTo{t.h - s.h + 1}) for (int rx : upTo{t.w - s.w + 1}) {
-    if (forms == 60) return;
+    if (forms == 84) return;
     int ov = 0;
     for (int i : upTo{s.n}) ov += t.on[ry + s.y[i]][rx + s.x[i]];
     const bool u = s.w == t.w && s.h == t.h && ov >= SMALLEST;
@@ -195,8 +195,8 @@ inline bool tellApart() {
   // As few crates as possible. A plan at work begins with what has worked for it: the map is the same, and it does so every turn.
   if (soko.job != PUSHING) soko.how = 0;
   auto find = [&](int stage, int count, int own, bool match) {
-    forms = count; looks = 200;
-    for (int most = patches ? patches : 1; most <= MAX_CRATES && 4 * (most - patches) < tiles && looks >= 0; most++, own || (looks = 200)) {
+    forms = count; looks = 800;
+    for (int most = patches ? patches : 1; most <= MAX_CRATES && 4 * (most - patches) < tiles && looks >= 0; most++, own || (looks = 800)) {
       int how = stage << 4 | most;
       if (how < soko.how) continue;
       crates = 0; wipe(open_);
