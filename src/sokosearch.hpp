@@ -193,8 +193,8 @@ inline bool tellApart() {
   // As few crates as possible. A plan at work begins with what has worked for it: the map is the same, and it does so every turn.
   if (soko.job != PUSHING) soko.how = 0;
   auto find = [&](int stage, int count, int own, bool match) {
-    forms = count; looks = 200;
-    for (int most = patches ? patches : 1; most <= MAX_CRATES && 4 * (most - patches) < tiles && looks >= 0; most++, own || (looks = 200)) {
+    forms = count; looks = 800;
+    for (int most = patches ? patches : 1; most <= MAX_CRATES && 4 * (most - patches) < tiles && looks >= 0; most++, own || (looks = 800)) {
       const int how = stage << 4 | most;
       if (how < soko.how) continue;
       crates = 0; wipe(open_);
