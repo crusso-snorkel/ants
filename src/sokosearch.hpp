@@ -30,17 +30,21 @@ inline void addForms(int from) {                  // the shapes from this one on
 // Cuts all goal tiles into the shapes of the crates: some crate not in used must begin at the first tile that is left. A goal under
 // a crate tile that nobody has seen is not known either. After a reset another crate comes first.
 inline bool cutGoals(int used) {
-  int at = 0, failed = 0, a, y;                    // failed: kinds
-  while (at < S * S && (a = at % S, y = at / S, !(grid[y][a] & GOAL) || goalTaken[y][a])) at++;
-  if (at == S * S || cuts-- < 0) return used == (1 << crates) - 1 && at == S * S;
+  int at = 0, failed = 0;                          // failed: kinds
+  while (at < S * S && (!(on(grid, at) & GOAL) || on(goalTaken, at))) at++;
+  if (at == S * S) return used == (1 << crates) - 1;
+  if (cuts-- < 0) return false;
   for (int j : upTo{crates}) {
     const int c = (j + me.epoch) % crates;
     Shape &s = shapes[c];
     if (used >> c & 1 || failed >> kind[c] & 1) continue;
     for (int k : upTo{s.n}) {                     // which of its tiles lies here: the first, or one behind others that are hidden
-      const int x = a - s.x[k], z = y - s.y[k];
+      const int x = at % S - s.x[k], z = at / S - s.y[k];
       bool good = holds({x, z, s.w, s.h}) && !hits(goalTaken, c, x, z);
-      for (int i = 0; good && i < s.n; i++) good = grid[z + s.y[i]][x + s.x[i]] & pads;
+      for (int i = 0; good && i < s.n; i++) {
+        int t = grid[z + s.y[i]][x + s.x[i]];
+        good = (t & pads) || (!t && pads != GOAL && me.phase == SOKO);
+      }
       if (!good) continue;
       stamp(goalTaken, c, x, z, true);
       goalX[c] = x; goalY[c] = z;
@@ -104,14 +108,16 @@ inline bool split(int at, int most, int own, bool match) {
 // Two crates that touch, with goals that touch as well. Every tile of one patch moves by one of two steps onto a tile of the other. If the
 // patches have one size, it is certain which: in reading order, the first of two tiles that could cover a third has to. If the
 // other one is larger, all that could go either way go the same way. The two halves are new forms.
-inline bool inPieces(unsigned char (&who)[REACH][REACH], Shape &q, int bias) {  // both halves, marked bias and bias + 1, are in one piece
-  bool ok = true;
+template<class F> bool inPieces(Shape &q, F part) {  // each half must be connected
   for (int half : upTo{2}) {
-    for (int i : upTo{q.n}) if (who[q.y[i]][q.x[i]] == half + bias) grid[EDGE + q.y[i]][EDGE + q.x[i]] ^= LEFT;
-    ok = findCrates({EDGE, EDGE, REACH, REACH}, LEFT, half) && crates == half + 1 && ok;
-    for (int i : upTo{q.n}) if (who[q.y[i]][q.x[i]] == half + bias) grid[EDGE + q.y[i]][EDGE + q.x[i]] ^= LEFT;
+    bool ok;
+    for (int undo : upTo{2}) {
+      for (int i : upTo{q.n}) if (const int x = q.x[i], y = q.y[i]; part(x, y) == half) grid[EDGE + y][EDGE + x] ^= LEFT;
+      if (!undo) ok = findCrates({EDGE, EDGE, REACH, REACH}, LEFT, half) && crates == half + 1 && shapes[half].n >= SMALLEST;
+    }
+    if (!ok) return false;
   }
-  return ok;
+  return true;
 }
 inline void addPairs(Shape &s, Shape &t) {
   const int w = s.w + t.w - 1, h = s.h + t.h - 1;
@@ -130,16 +136,15 @@ inline void addPairs(Shape &s, Shape &t) {
     const int a = steps[i], b = steps[j];
     unsigned char used[REACH][REACH] = {}, first[REACH][REACH] = {};
     bool good = true;
-    int n = 0;
     for (int i = 0; good && i < s.w * s.h; i++) if (const int x = i % s.w, y = i / s.w; s.on[y][x]) {
       good = false;
       for (int k : upTo{2}) if (const int step = k == turn ? a : b, u = x + t.w - 1 - step % w, v = y + t.h - 1 - step / w; !good && t.has(u, v) && !used[v][u]) {
         good = true;
-        n += first[y][x] = step == a;
+        first[y][x] = step == a;
         used[v][u] = 1 + first[y][x];
       }
     }
-    if (!good || n < SMALLEST || s.n - n < SMALLEST || !inPieces(first, s, 0)) continue;
+    if (!good || !inPieces(s, [&](int x, int y) { return first[y][x]; })) continue;
     addForms(0);
     if (t.n - s.n <= 8) {
       for (bool more = true; more;) {
@@ -150,21 +155,15 @@ inline void addPairs(Shape &s, Shape &t) {
           if (c == 1 || c == 2) { used[y][x] = c; more = true; }
         }
       }
-      if (inPieces(used, t, 1)) addForms(0);
+      if (inPieces(t, [&](int x, int y) { return used[y][x] - 1; })) addForms(0);
     }
   }
 }
 inline void subForm(Shape &s, Shape &t) {
-  if (s.n + SMALLEST > t.n || s.w > t.w || s.h > t.h) return;
+  if (s.n + SMALLEST > t.n) return;
   for (int dy : upTo{t.h - s.h + 1}) for (int dx : upTo{t.w - s.w + 1}) {
     if (forms == MOST_FORMS) return;
-    bool ok = true;
-    for (int i = 0; ok && i < s.n; i++) ok = t.on[dy + s.y[i]][dx + s.x[i]];
-    if (!ok) continue;
-    for (int two : upTo{2}) {
-      for (int i : upTo{t.n}) if (!s.has(t.x[i] - dx, t.y[i] - dy)) grid[EDGE + t.y[i]][EDGE + t.x[i]] ^= LEFT;
-      if (!two && findCrates({EDGE, EDGE, REACH, REACH}, LEFT, 0) && crates == 1) addForms(0);
-    }
+    if (inPieces(t, [&](int x, int y) { return s.has(x - dx, y - dy); }) && shapes[1].n == s.n) addForms(0);
   }
 }
 inline bool tellApart() {
@@ -181,10 +180,19 @@ inline bool tellApart() {
   int goals = 0, tiles = 0;
   each([&](int x, int y) { goals += grid[y][x] / GOAL; tiles += startCrate(x, y); });
   findCrates(me.box); addForms(0);
-  const int patches = crates, all = forms;
+  const int patches = crates, original = forms;
   if (!tiles) return false;                       // findCrates() leaves out what is too large, but squares and goals may still cut it
   wipe(p.size);
   for (int c : upTo{crates}) for (int i : upTo{shapes[c].n}) p.size[homeY[c] + shapes[c].y[i]][homeX[c] + shapes[c].x[i]] = shapes[c].n;
+  // Neighbours that move by the same offset look like one crate even on the goals.
+  // On retries try a cut across the long axis. Both pieces still have to fit the goals.
+  if (me.phase == SOKO && ((me.epoch + soko.plans - (soko.job == PUSHING)) & 2)) for (int f = known; f < original; f++) {
+    Shape &s = p.form[f];
+    if (s.n >= 2 * SMALLEST && inPieces(s, [&](int x, int y) { return s.w > s.h ? 2 * x >= s.w : 2 * y >= s.h; })) {
+      s = shapes[0]; addForms(1);
+    }
+  }
+  const int all = forms;
   // As few crates as possible. A plan at work begins with what has worked for it: the map is the same, and it does so every turn.
   if (soko.job != PUSHING) soko.how = 0;
   auto find = [&](int stage, int count, int own, bool match) {
@@ -248,7 +256,7 @@ inline bool mazeCrates(const Rect &b) {
 inline int trial() { return me.epoch + soko.plans / 8; }  // a search that fails counts as eight plans, see meet()
 // One state is where the crates that may move stand, crates of one shape in reading order, and the first tile of the area that the crew can walk in.
 struct Node { unsigned from, next, twin; unsigned short cost, at[]; } __attribute__((__packed__));  // from: 64 * parent + 4 * place in at + direction
-constexpr int QUEUES = 4096, MOST_OPENED = 400000, HEAP = 14 << 20, DEAD = 65535;
+constexpr int QUEUES = 4096, MOST_OPENED = 400000, DEAD = 65535;
 static unsigned char *heap;
 // In scratch at first; grown: in memory that the engine adds, 2 MiB at a time. All searches of a turn use the same.
 inline bool need(int bytes, bool grown) {
@@ -295,7 +303,7 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
   for (int c : upTo{crates}) if (mine >> c & 1) who[n++] = c;
   auto put = [&](int c, bool on) { stamp(crateNow, c, nowX[c], nowY[c], on); };
   auto blocked = [&](int c, int x, int y) {
-    for (int i : upTo{shapes[c].n}) if (int u = x + shapes[c].x[i], v = y + shapes[c].y[i]; !inside(u, v) || crateNow[v][u] || (grid[v][u] ? !floorAt(u, v) : !more)) return true;
+    for (int i : upTo{shapes[c].n}) if (int u = x + shapes[c].x[i], v = y + shapes[c].y[i]; !inside(u, v) || crateNow[v][u] || (grid[v][u] ? grid[v][u] == WALL : !more)) return true;
     return false;
   };
   // Every place from which to push crate c in direction d, from its corner, behind how many there are. Any four of them will do.
@@ -309,7 +317,7 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
   short spot[MOST_TILES];
   auto places = [&](int c, int x, int y, int d) {
     int n = 0;
-    for (int i : upTo{rim[c][d][0]}) if (const int to = y * S + x + rim[c][d][i + 1]; ((bool *)&open_)[to]) spot[n++] = to;
+    for (int i : upTo{rim[c][d][0]}) if (const int to = y * S + x + rim[c][d][i + 1]; on(open_, to)) spot[n++] = to;
     return n;
   };
   auto load = [&](bool on) { for (int c : upTo{crates}) put(c, on); };
@@ -418,11 +426,10 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
   // All tiles that the crew can walk to from this one, into seen and order, and how many. Most of the time goes here, so it does no more than that.
   each([](int x, int y) { solid[y][x] = !inside(x, y) || !floorAt(x, y); });
   auto area = [&](int from) {
-    auto *done = (unsigned char *)&seen, *wall = (unsigned char *)&solid, *crate = (unsigned char *)&crateNow;  // the bytes of the whole grids
     int tail = 1;
     wipe(seen);
-    done[order[0] = from] = 1;
-    for (int head = 0; head < tail; head++) for (int step : {1, -1, S, -S}) if (const int to = order[head] + step; !done[to] && !wall[to] && !crate[to]) { done[to] = 1; order[tail++] = to; }
+    on(seen, order[0] = from) = true;
+    for (int head = 0; head < tail; head++) for (int step : {1, -1, S, -S}) if (const int to = order[head] + step; !on(seen, to) && !on(solid, to) && !on(crateNow, to)) { on(seen, to) = true; order[tail++] = to; }
     return tail;
   };
   load(true);
@@ -452,7 +459,7 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
         if (int v = guess(); v < DEAD) while (left > 3) {
           const int tiles = area(spot[0] + step), all = left;
           left = 0;
-          for (int k : upTo{all}) if (!((bool *)&seen)[spot[k] + step]) spot[left++] = spot[k];
+          for (int k : upTo{all}) if (!on(seen, spot[k] + step)) spot[left++] = spot[k];
           if (all - left > 3 && !add(tiles, id << 6 | d, i / 4, n.cost + 1 + (id > 1 && i / 4 != (n.from >> 2 & 15) ? 20 : 0), v)) return larger();
         }
         put(c, false);
@@ -478,7 +485,7 @@ inline bool solve(int &crew, int mine, bool more, bool grown = false) {
     const int side = (d + 2) & 3, was = nowY[c] * S + nowX[c], now = c << 4 | side << 2;
     nowX[c] += DX[d]; nowY[c] += DY[d];
     walk();
-    auto good = [&](int k) { const int at = was + rim[c][d][k + 1]; return ((bool *)&open_)[at] && ((bool *)&seen)[at + step]; };
+    auto good = [&](int k) { const int at = was + rim[c][d][k + 1]; return on(open_, at) && on(seen, at + step); };
     if (before != now) some = 0;                   // these numbers are for one side of one crate
     before = now;
     int still = 0, n = 0;

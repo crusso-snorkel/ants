@@ -25,7 +25,10 @@ inline bool planLegs(int hx, int hy) {
   // they are not many; then a few again, for longer; and then a look for more.
   auto plan = [&] {
     group[0] = 1;
-    if (!findHomes() || (with(32) && deliver(at, 0))) return me.legs > 0;
+    if (!findHomes()) return false;
+    // Crates may cover inferred goals, but the crew walks only on known floor.
+    each([](int x, int y) { if (goalTaken[y][x] && !grid[y][x]) grid[y][x] = HIDDEN; });
+    if (with(32) && deliver(at, 0)) return true;
     wipe(group);
     return with(1) && solve(at, all, false) && (deliver(at, -1) || (crates < 6 && with(1) && solve(at, all, false)) || (with(2) && deliver(at, 0)));
   };
